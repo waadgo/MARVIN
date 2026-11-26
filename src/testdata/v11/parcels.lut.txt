@@ -1,0 +1,9 @@
+0  Unknown  0 0 0 0
+1  parcel_1  230 25 75 0
+2  parcel_2  60 180 75 0
+3  parcel_3  255 225 25 0
+4  parcel_4  0 130 200 0
+5  parcel_5  245 130 48 0
+6  parcel_6  145 30 180 0
+7  parcel_7  70 240 240 0
+8  parcel_8  240 50 230 0

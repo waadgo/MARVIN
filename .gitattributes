@@ -1,0 +1,14 @@
+# Keep every file byte for byte (no line-ending conversion), so that a checkout on any
+# computer rebuilds the app identically. Diffs of text files still work.
+* -text
+
+# Binary files
+*.png binary
+*.woff2 binary
+*.nii.gz binary
+*.mnc binary
+
+# Built pages: left out of GitHub's language statistics and folded in diffs
+marvin.html linguist-generated=true
+src/THIRD_PARTY_NOTICES.md linguist-generated=true
+src/vendor/** linguist-vendored=true

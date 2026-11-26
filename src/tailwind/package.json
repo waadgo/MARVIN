@@ -1,0 +1,9 @@
+{
+  "name": "marvin-tailwind-build",
+  "private": true,
+  "description": "Build-time tool only (MARVIN 1.0, LP3): compiles the page's Tailwind classes into CSS. Nothing from node_modules is shipped in the page except the CSS that tailwindcss writes.",
+  "license": "MIT",
+  "devDependencies": {
+    "tailwindcss": "3.4.17"
+  }
+}

@@ -1,0 +1,179 @@
+# MARVIN
+
+**MARVIN: Walter's MAgnetic Resonance images Visualization INterface.** MARVIN 1.0 is the successor of
+*MNI DisplayPad* 5.0d: the same app under a new name, with the version numbers starting again at 1.0.
+
+A neuroimaging viewer and segmentation tool in **one HTML file**, made for the iPad with Apple Pencil and
+also working in desktop browsers. It works offline, with no installation.
+
+- Opens NIfTI (`.nii`, `.nii.gz`) and MINC (`.mnc`, `.mnc.gz`, MINC 1 and 2) volumes, up to about 500³ voxels.
+- Opens label maps with colour tables (FreeSurfer `…ColorLUT.txt`, ITK-SNAP, BIDS `dseg.tsv`, CSV, JSON).
+- Handles affine transforms: MINC `.xfm`, FreeSurfer `.lta`, ITK/ANTs `.txt`, FSL `.mat`.
+- Segmentation with any number of labels, in project folders with autosave and version history.
+- Its way of working follows the MINC Display and Register programs.
+
+**Latest version: 1.3 (2026-11-22).** The app is [`marvin.html`](marvin.html).
+Only MARVIN 1.3 is distributed; the earlier versions (MNI DisplayPad 3.0 to 5.0d and MARVIN 1.0–1.2) are listed below for reference.
+
+## Opening the app
+
+- **Desktop:** open `marvin.html` in Chrome, Edge, Firefox or Safari.
+- **iPad:** Safari and Chrome on the iPad will not run an HTML file opened from the Files app. They
+  show a preview without the program. So serve the file on the iPad itself (not yet tested on a real iPad):
+  1. Install **a-Shell** (free, App Store).
+  2. Copy the HTML into a folder `marvin` in Files ▸ On My iPad ▸ a-Shell.
+  3. In a-Shell: `cd marvin`, then `python3 -m http.server 8000 --bind 127.0.0.1`.
+  4. Keep a-Shell open beside Safari (Split View). In Safari open `http://127.0.0.1:8000/` and tap the file.
+
+  Always use the same address. The browser keeps unsaved segmentation work per address.
+
+## The command `marvin` (Linux, WSL)
+
+The launcher opens files from a terminal without any file dialog: `marvin scan.mnc` starts a small web server on
+127.0.0.1 (only your own browser can reach it, with a random key) and opens the files in MARVIN.
+
+Install it once, for you only (no admin rights), from the release archive:
+
+```bash
+curl -LO https://github.com/waadgo/MARVIN/releases/download/v1.3/marvin-1.3.tar.gz
+tar -xzf marvin-1.3.tar.gz
+bash marvin-1.3/install_marvin.sh      # copies MARVIN into ~/.local/share/marvin, makes ~/.local/bin/marvin
+marvin                                 # open MARVIN, then choose files in it
+marvin -v scan.mnc -l labels.mnc --lut colours.txt
+```
+
+The unpacked folder `marvin-1.3` can be deleted afterwards. From a clone, `bash MARVIN/src/launcher/install_marvin.sh`
+makes the same copy (`git clone https://github.com/waadgo/MARVIN.git` first).
+
+- `-v` = a scan, `-l` = a label map, `--lut` = the colour table of the label map before it. `marvin --help` lists
+  every option; `--dry-run` checks the files without opening them. Stop it with Ctrl+C.
+- Files on another computer: run `marvin --port 8765 scan.mnc` there (through ssh). It prints an address and an
+  `ssh -L ...` line; run that line on your own computer, then open the address in your browser. The address holds a
+  private key to your files: do not pass it on.
+- It needs Python 3.8 or higher (standard library only). When none is found on an x86_64 Linux computer, the
+  installer shows the commands that would install one for you only (in `~/.local/share/marvin`) and asks yes/no.
+- Updates: at most once a day, and only when `marvin` runs in a terminal, the copy asks GitHub whether a newer
+  release exists. If one does, it asks yes/no before it downloads anything; the download's SHA-256 checksum is
+  checked before any file is replaced. `marvin --update` checks at once; `marvin --version` prints the version.
+  No check with `--png`, `--dry-run`, in scripts and batch jobs, or with `MARVIN_NO_UPDATE_CHECK=1`; turn the checks
+  off for good with `install_marvin.sh --no-update-check`.
+- A `marvin` that links into a shared folder you may only read (for example a lab folder) makes your own copy in
+  `~/.local/share/marvin` the first time it runs in a terminal, with no question, so that it can update itself.
+- `install_marvin.sh --install-dir DIR` copies into another folder; `--dry-run` shows what it would do;
+  `--uninstall` removes the command; `--help` lists every option. Run it from a clone with
+  `--install-dir <the clone's src/launcher>` to link the clone instead of copying (update it with `git pull`).
+  Without Bash: `python3 src/launcher/marvin_open.py scan.mnc`.
+- More in [`src/launcher/README.md`](src/launcher/README.md) (the README inside the release archive).
+
+Settings, keys, pen choice and layout made with MNI DisplayPad 5.0d in the same browser (same address) are
+copied once to MARVIN at its first start; projects, versions and remembered folders are kept as they were.
+
+## Versions
+
+MARVIN 1.3 is the version distributed. The earlier versions (MARVIN 1.0–1.2 and MNI DisplayPad 3.0–5.0d) are not
+part of this release (the SHA-256 lets you recognise a copy you already have).
+
+| Version | Date | Main changes | SHA-256 of the page |
+|---|---|---|---|
+| **MARVIN 1.3** | 2026-11-22 | fixed View menu & unified verified safe file saving across all 16 exports (`marvin_open.py` `/api/save_check` + atomic mode-600 verified write, OS picker verification, honest unverified warning with Local/SSH launcher commands); synchronized `Cross \| Ptr \| Both` readout toggle & Register crosshair drag fix; workstation folder browser (`/api/browse`), auto-roots & `host:/path` Paste paths normalization; right-bar Inspector redesign (tabs, flat hairlines, SVG icons, 9 right-bar bug fixes); dedicated Register label columns with dimmed host underlay & overlay toggle | `b6227412…` |
+| MARVIN 1.2 | 2026-11-21 | Register with Link zoom alone no longer moves other views; both links on at the start; "Use these colours for all volumes" from any volume; volumes with NaN (transparent or a colour); colours below Mmin, above Mmax and for NaN; volume calculator (masks such as `q_fdr < 0.05`, saved next to the source through the launcher); choose the Register rows; messages in a strip at the bottom, never over a picture; calmer look | `b4e04cad…` |
+| MARVIN 1.1 | 2026-11-16 | launcher options per file (`-v` / `-l` / `-s`, `--lut`, `--colormap`, `--opacity`), `--view` and `--png` (a picture written with no window to click); files without a role flag become label maps by name and contents; Save picture (PNG), Save view and Open view (View menu) | `287836c6…` |
+| MARVIN 1.0 | 2026-11-16 | new name (settings, keys and layout of 5.0d copied once); no FreeSurfer data inside (load your own colour table once, it is remembered); Jet from Matplotlib and Turbo from Google; styling compiled at build time; every third-party licence notice and the references in the About tab | `a2c9964a…` |
+| 5.0d | 2026-11-15 | Register follows the Files list and the colour map; file numbers everywhere; label files in Register; pasted full paths (Windows, network, WSL); the launcher; the transform types of MNI `register` and the full thin-plate spline; your own keys; new look of the Mouse layout | `fb616eb5…` |
+| 5.0c | 2026-11-12 | fixes and features asked for after 5.0b (section headers fold only their section, Fine-tune by hand, one Steps record with Undo / Redo, paste a list of paths, Register columns setting); 3D view in world mm; label surfaces (marching cubes) and surface files (FreeSurfer, GIFTI, .obj) in 3D and on the slices; .mgh / .mgz; .tag export for MINC tools | `4d2e7b68…` |
+| 5.0b | 2026-11-12 | new interface (Display / Register, one tool strip, menus, settings, themes, touch layout); Display grid at the finest voxel step; Register columns with Merged views; landmark fitting; view-only crop box; intensity profile; demo-only features and the Oblique Plane removed | `5b823064…` |
+| 4.6 | 2026-11-10 | every transform is seen on screen: while Transform is open the views are fixed in the world, so a moved file (also the segmented one, with its labels) moves; painting pauses while the segmented file is shown moved | `1652e22e…` |
+| 4.5 | 2026-11-10 | new segmentations start with numbered labels (Label 1 … Label 6, no anatomical names); X = brush or eraser | `dd7594de…` |
+| 4.4 | 2026-11-10 | a project folder renamed or moved outside the app is never created again (Find project folder…); Rename… for folder, files and name together; typed Mmin / Mmax, also beyond the scan's range; Examples tab; copyright and memory text | `7421bb40…` |
+| 4.3 | 2026-11-10 | mouse wheel = zoom (no inertia), slices with ↑ ↓ + −; full paths of files and folders shown everywhere | `04f331b3…` |
+| 4.2 | 2026-11-10 | About tab: author, licence, references, all third-party notices | `5344187d…` |
+| 4.1 | 2026-11-10 | standard neurological orientation and orientation letters; left bar with Files, Visualization, Transform and Segmentation sections; − / + step buttons; automatic slots; Save moved volume | `4986099f…` |
+| 4   | 2026-11-10 | label maps with colour tables; affine transforms (load, edit, save); several files as layers; project folders with autosave; 8-bit mode; works offline | `7f1ff7b7…` |
+| 3.1 | 2026-11-10 | any number of labels and a Labels window; 25 colour palettes; no overlapping inputs; fix for the "array buffer allocation" error; version history and backups | `8057a634…` |
+| 3.0 | before 2026-11-10 | the original page | `6d5e9d50…` |
+
+Details: [`CHANGELOG.md`](CHANGELOG.md).
+
+## Building from source
+
+The sources of the latest version are in [`src/`](src). The build needs Python 3 and, for the styling step,
+Node.js with npm (Tailwind CSS 3.4.17 is installed once into `src/tailwind/`; build time only, the app does not use it).
+
+```bash
+cd src
+(cd tailwind && npm ci --ignore-scripts)   # once: installs tailwindcss 3.4.17 into src/tailwind/node_modules
+python3 build.py     # writes dist.html (the app) and THIRD_PARTY_NOTICES.md
+```
+
+`dist.html` is byte for byte the same as `marvin.html`. [`src/README.md`](src/README.md)
+lists the source files and explains the tests.
+
+A new version: change the sources in `src/`; set the new number in `VERSION` and `VERSION_DATE` (`src/build.py`),
+in `APP_VERSION` (`src/js/01_core.js`) and in the version check at the start of the About test
+(`src/tests_v42.js`); build and run the tests; copy `src/dist.html` to `marvin.html` and
+`src/THIRD_PARTY_NOTICES.md` to the top folder; add the version to `CHANGELOG.md`, to the table above and to
+`CITATION.cff`; set `MARVIN_VERSION` in `src/launcher/marvin_open.py` to the same number, and the archive name
+in the install lines above.
+
+A release: `python3 src/make_release.py --output <new folder>` writes `marvin-<version>.tar.gz`,
+`marvin_update.json` and `marvin.html`; attach all three to the GitHub release `v<version>`
+(`gh release create v<version> <folder>/*`). Installed copies read `marvin_update.json` of the newest release
+only: when the newest release lacks it, no copy is offered any update.
+
+## Templates and data
+
+No images or templates are kept here; the test volumes in `src/testdata/` are synthetic.
+
+## Author and citation
+
+**Walter Adame Gonzalez**, VANDAlab and AGINGlab – Douglas Mental Health University Institute
+([walter.adamegonzalez@mail.mcgill.ca](mailto:walter.adamegonzalez@mail.mcgill.ca)). Coding assistance from Claude (Anthropic).
+
+How to cite (also in [`CITATION.cff`](CITATION.cff)):
+
+> Walter Adame Gonzalez. *MARVIN: Walter's MAgnetic Resonance images Visualization INterface*, version 1.3 [software]. 2026.
+
+If you publish results obtained with MARVIN, please also cite the tools below whose file formats and methods
+it uses (the full list, with the methods and colour maps, is in the app's **About** tab).
+
+## Tools it builds on
+
+- **MINC and minc-toolkit** (McConnell Brain Imaging Centre, Montreal Neurological Institute, McGill University).
+  - The viewer, labelling and hand alignment follow the minc-toolkit programs Display and Register by David MacDonald.
+  - The MINC Display colour maps come from bicpl.
+  - MINC files are read and written; results were tested against minc-toolkit 1.9.18.
+  - The landmark fits follow the transform families of `tagtoxfm` (mni_autoreg).
+  - References: Vincent RD, Neelin P, Khalili-Mahani N, et al. MINC 2.0: a flexible format for multi-modal images.
+    *Frontiers in Neuroinformatics*. 2016;10:35. [doi:10.3389/fninf.2016.00035](https://doi.org/10.3389/fninf.2016.00035)
+    · Collins DL, Neelin P, Peters TM, Evans AC. Automatic 3D intersubject registration of MR volumetric data in
+    standardized Talairach space. *Journal of Computer Assisted Tomography*. 1994;18(2):192–205.
+    [doi:10.1097/00004728-199403000-00005](https://doi.org/10.1097/00004728-199403000-00005)
+- **FreeSurfer and Freeview** (Laboratory for Computational Neuroimaging, Athinoula A. Martinos Center, Massachusetts General Hospital).
+  - MARVIN reads and writes `.lta` transforms and FreeSurfer colour tables.
+  - It contains no FreeSurfer code or data: load your own `FreeSurferColorLUT.txt` once ("Load colour table…") and it is remembered as the default for label files opened without their own table.
+  - The Files list follows Freeview.
+  - Results were tested against FreeSurfer 8.1.0.
+  - Reference: Fischl B. FreeSurfer. *NeuroImage*. 2012;62(2):774–781.
+    [doi:10.1016/j.neuroimage.2012.01.021](https://doi.org/10.1016/j.neuroimage.2012.01.021)
+
+- **Methods and colour maps:** marching cubes (Lorensen WE, Cline HE, 1987,
+  [doi:10.1145/37402.37422](https://doi.org/10.1145/37402.37422)); thin-plate splines (Bookstein FL, 1989,
+  [doi:10.1109/34.24792](https://doi.org/10.1109/34.24792)); Matplotlib colour maps (Hunter JD, 2007,
+  [doi:10.1109/MCSE.2007.55](https://doi.org/10.1109/MCSE.2007.55); viridis family by Smith N and van der Walt S,
+  SciPy 2015); cividis (Nuñez JR et al., 2018, [doi:10.1371/journal.pone.0199239](https://doi.org/10.1371/journal.pone.0199239));
+  Turbo (Mikhailov A, Google Research blog, 2019).
+
+The tests also used NiBabel, SciPy and ANTs (`antsApplyTransforms`). These are not part of the app.
+
+MARVIN is an independent research tool. It is not a product of, and is not endorsed by:
+- the Montreal Neurological Institute, McGill University or the McConnell Brain Imaging Centre;
+- The General Hospital Corporation or the FreeSurfer developers.
+
+## Licence
+
+- **MARVIN's own code:** MIT License, see [`LICENSE`](LICENSE).
+- **Third-party parts inside the page** (code, fonts and colour-map data): each keeps its own licence. The parts
+  and their full licence texts are listed in [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) and in the
+  app's **About** tab.
+
+This is research software, not a medical device. Do not use it for diagnosis or treatment.

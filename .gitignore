@@ -1,0 +1,20 @@
+# written by the build and the tests in src/ (the app itself is marvin.html)
+src/dist.html
+src/test.html
+src/test_ipad.html
+src/testout/
+src/test_log.txt
+src/serve.out
+src/chrome*.out
+src/testdata/big500.nii.gz
+# MARVIN 1.0: this machine's own paths for env.sh (private, never in a release)
+src/env.local.sh
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
+# MARVIN 1.0 (LP3): the Tailwind build tool and its per-build files (package.json and package-lock.json are kept)
+src/tailwind/node_modules/
+src/tailwind/content_snapshot.html
+src/tailwind/build_theme.json
+src/tailwind/compiled.css

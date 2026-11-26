@@ -1,0 +1,44 @@
+{
+  "kind": "marvin-view",
+  "version": 1,
+  "app": "mkdata11.py",
+  "saved": "2026-11-16T00:00:00Z",
+  "crosshair_mm": [
+    12.0,
+    14.0,
+    8.0
+  ],
+  "layout": {
+    "large": null,
+    "fourth": "3d"
+  },
+  "views": [
+    {
+      "plane": "sagittal",
+      "zoom": 1,
+      "centre_mm": [
+        12.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "plane": "coronal",
+      "zoom": 1,
+      "centre_mm": [
+        0.0,
+        14.0,
+        0.0
+      ]
+    },
+    {
+      "plane": "axial",
+      "zoom": 2,
+      "centre_mm": [
+        12.0,
+        14.0,
+        8.0
+      ]
+    }
+  ]
+}

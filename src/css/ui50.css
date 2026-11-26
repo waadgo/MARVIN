@@ -1,0 +1,3778 @@
+      /* =====================================================================
+         v5.0 interface: top bar, workspaces, tool strip, view heads and slice
+         bars, start screen, menus, tooltips, status line, Settings, shortcut
+         sheet, Files drag, Touch and Mouse layouts. Colours are theme
+         variables (themes.py); font sizes are multiples of --ts (text size).
+         ===================================================================== */
+
+      /* ---------- what is shown in which state ---------- */
+      body:not(.dp-has-seg) .dp-seg-only,
+      body.dp-has-seg .dp-noseg-only,
+      body[data-ws="register"] .dp-ws-display-only,
+      body:not([data-ws="register"]) .dp-ws-register-only,
+      body:not(.dp-touch) .dp-touch-only {
+        display: none !important;
+      }
+      body[data-ws="register"] #labelsBar {
+        display: none !important;
+      }
+      /* Instructions, Examples and About: the tab bar comes back with "Back to the views" */
+      body:not(.dp-guide-open) .workspace-tabs,
+      body.dp-guide-open #toolStrip {
+        display: none !important;
+      }
+      #workspacePanel::after {
+        display: none;
+      }
+
+      /* ---------- top bar ---------- */
+      .dp-topbar {
+        min-height: 0;
+      }
+      #historyText {
+        display: inline-block;
+        max-width: 220px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        vertical-align: bottom;
+      }
+      @media (max-width: 1100px) {
+        .dp-copy-name {
+          display: none;
+        }
+        #historyText {
+          /* "Saved 12:19 PM · v12" fits in any monospace font (130 px clipped it with
+             DejaVu Sans Mono at XL text, and would with Safari's Courier) */
+          max-width: 20ch;
+        }
+      }
+      .dp-ws-switch {
+        display: inline-flex;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 9px;
+        background: rgb(var(--c-slate-950));
+        border: 1px solid rgb(var(--b-slate-700));
+      }
+      .dp-ws-switch button {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 26px;
+        padding: 0 10px;
+        border-radius: 7px;
+        color: rgb(var(--t-slate-400));
+        font-size: calc(12px * var(--ts, 1));
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .dp-ws-switch button:hover {
+        color: rgb(var(--t-slate-100));
+      }
+      .dp-ws-switch button[aria-selected="true"] {
+        background: rgb(var(--c-sky-500) / 0.22);
+        color: rgb(var(--t-sky-200));
+        box-shadow: inset 0 0 0 1px rgb(var(--b-sky-400) / 0.55);
+      }
+      .dp-tb {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 30px;
+        padding: 0 9px;
+        border-radius: 8px;
+        background: rgb(var(--c-slate-800));
+        border: 1px solid rgb(var(--b-slate-700));
+        color: rgb(var(--t-slate-200));
+        font-size: calc(12px * var(--ts, 1));
+        font-weight: 500;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .dp-tb:hover {
+        background: rgb(var(--x-273449));
+      }
+      .dp-tb-group {
+        display: inline-flex;
+      }
+      .dp-tb-group .dp-tb:first-child {
+        border-radius: 8px 0 0 8px;
+      }
+      .dp-tb-group .dp-tb + .dp-tb {
+        border-radius: 0 8px 8px 0;
+        border-left: 0;
+      }
+      @media (max-width: 1180px) {
+        .dp-tb-label {
+          display: none;
+        }
+      }
+
+      /* ---------- menus (Help, right-click / long press) ---------- */
+      .dp-menu {
+        position: absolute;
+        right: 0;
+        top: calc(100% + 4px);
+        z-index: 75;
+        min-width: 230px;
+        max-width: min(360px, calc(100vw - 8px));
+        max-height: calc(100dvh - 16px);
+        overflow-y: auto;
+        padding: 4px;
+        display: flex;
+        flex-direction: column;
+        background: rgb(var(--c-slate-900));
+        border: 1px solid rgb(var(--b-slate-700));
+        border-radius: 10px;
+        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+      }
+      .dp-menu.hidden {
+        display: none;
+      }
+      #helpMenu,
+      #viewStateMenu {
+        position: fixed; /* top / right set from their top-bar buttons (20_ui50.js / 36_viewstate.js); header has overflow-x: auto */
+        left: auto;
+        z-index: 85;
+      }
+      /* MARVIN 1.3: Safe Save Destination modal */
+      .dp-ss-tier {
+        font-size: calc(11.5px * var(--ts, 1));
+        line-height: 1.4;
+        padding: 7px 10px;
+        border-radius: 6px;
+        border: 1px solid rgb(var(--b-slate-700));
+        background: rgb(var(--c-slate-800) / 0.5);
+        color: rgb(var(--t-slate-200));
+      }
+      .dp-ss-tier-ok {
+        border-color: rgb(var(--dpc-ok) / 0.45);
+        background: rgb(var(--dpc-ok) / 0.09);
+      }
+      .dp-ss-tier-warn {
+        border-color: rgb(var(--dpc-target) / 0.55);
+        background: rgb(var(--dpc-target) / 0.12);
+      }
+      .dp-ss-status {
+        font-size: calc(11.5px * var(--ts, 1));
+        padding: 6px 9px;
+        border-radius: 5px;
+        border: 1px solid rgb(var(--b-slate-700));
+        word-break: break-word;
+      }
+      .dp-ss-info { color: rgb(var(--t-slate-300)); background: rgb(var(--c-slate-800) / 0.45); }
+      .dp-ss-ok { color: rgb(var(--dpc-ok)); border-color: rgb(var(--dpc-ok) / 0.45); background: rgb(var(--dpc-ok) / 0.09); }
+      .dp-ss-warn { color: rgb(var(--dpc-target)); border-color: rgb(var(--dpc-target) / 0.5); background: rgb(var(--dpc-target) / 0.11); }
+      .dp-ss-err { color: rgb(var(--t-rose-300)); border-color: rgb(var(--b-rose-700)); background: rgb(var(--c-rose-950) / 0.45); }
+      .dp-ss-warnbtn {
+        border-color: rgb(var(--dpc-target) / 0.6);
+        background: rgb(var(--dpc-target) / 0.16);
+        color: rgb(var(--t-slate-100));
+      }
+      .dp-ss-cmdbox {
+        border: 1px solid rgb(var(--b-slate-700));
+        border-radius: 6px;
+        background: rgb(var(--c-slate-950) / 0.65);
+        padding: 7px 9px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .dp-ss-cmdhead {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+        font-size: calc(11px * var(--ts, 1));
+        color: rgb(var(--t-slate-300));
+      }
+      .dp-ss-cmdtabs { display: inline-flex; gap: 4px; align-items: center; }
+      .dp-ss-tab, .dp-ss-copy, .dp-ss-chip {
+        padding: 2px 7px;
+        border-radius: 4px;
+        border: 1px solid rgb(var(--b-slate-700));
+        background: rgb(var(--c-slate-800));
+        color: rgb(var(--t-slate-200));
+        font-size: calc(10.5px * var(--ts, 1));
+        cursor: pointer;
+      }
+      .dp-ss-tab.dp-on, .dp-ss-chip.dp-on {
+        border-color: rgb(var(--dpc-accent));
+        background: rgb(var(--dpc-accent) / 0.16);
+        color: rgb(var(--dpc-accent-text));
+      }
+      .dp-ss-pre {
+        margin: 0;
+        padding: 6px 8px;
+        border-radius: 4px;
+        background: rgb(var(--c-slate-900));
+        border: 1px solid rgb(var(--b-slate-800));
+        font: calc(10.5px * var(--ts, 1)) / 1.4 var(--font-mono, ui-monospace, monospace);
+        color: rgb(var(--t-slate-100));
+        white-space: pre-wrap;
+        word-break: break-all;
+        user-select: all;
+      }
+      .dp-ss-cmdnote { font-size: calc(10.5px * var(--ts, 1)); color: rgb(var(--t-slate-400)); }
+      .dp-ss-details summary { cursor: pointer; font-size: calc(11px * var(--ts, 1)); color: rgb(var(--t-slate-400)); padding: 2px 0; }
+      .dp-ss-browse {
+        border: 1px solid rgb(var(--b-slate-700));
+        border-radius: 6px;
+        background: rgb(var(--c-slate-950) / 0.65);
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .dp-ss-bhead { display: flex; align-items: center; justify-content: space-between; gap: 6px; font-size: calc(11px * var(--ts, 1)); color: rgb(var(--t-slate-300)); }
+      .dp-ss-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+      .dp-ss-blist { max-height: 150px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+      .dp-ss-bitem {
+        text-align: left;
+        padding: 4px 7px;
+        border-radius: 4px;
+        font-size: calc(11.5px * var(--ts, 1));
+        color: rgb(var(--t-slate-200));
+        background: transparent;
+      }
+      .dp-ss-bitem:hover { background: rgb(var(--c-slate-800)); }
+      .dp-ctx {
+        position: fixed;
+        right: auto;
+        top: 0;
+        left: 0;
+      }
+      .dp-menu button {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+        border-radius: 7px;
+        text-align: left;
+        color: rgb(var(--t-slate-200));
+        font-size: calc(12px * var(--ts, 1));
+      }
+      .dp-menu button:hover,
+      .dp-menu button:focus-visible {
+        background: rgb(var(--c-slate-800));
+        outline: none;
+      }
+      .dp-menu button:disabled {
+        opacity: 0.45;
+      }
+      .dp-menu-title {
+        padding: 5px 10px 3px;
+        font-size: calc(10px * var(--ts, 1));
+        font-weight: 600;
+        color: rgb(var(--t-slate-400));
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dp-menu-sep {
+        height: 1px;
+        margin: 3px 6px;
+        background: rgb(var(--c-slate-800));
+      }
+      .dp-menu kbd,
+      .dp-tip kbd,
+      .dp-keys kbd {
+        margin-left: auto;
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: rgb(var(--c-slate-800));
+        border: 1px solid rgb(var(--b-slate-600));
+        color: rgb(var(--t-slate-200));
+        font: 600 calc(10px * var(--ts, 1)) "JetBrains Mono", monospace;
+        white-space: nowrap;
+      }
+      .dp-keys kbd {
+        margin-left: 0;
+      }
+
+      /* ---------- tooltips (Mouse layout) ---------- */
+      .dp-tip {
+        position: fixed;
+        z-index: 95;
+        pointer-events: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        max-width: 340px;
+        padding: 5px 8px;
+        border-radius: 7px;
+        background: rgb(var(--c-slate-950));
+        border: 1px solid rgb(var(--b-slate-600));
+        color: rgb(var(--t-slate-100));
+        font-size: calc(11.5px * var(--ts, 1));
+        line-height: 1.35;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+      }
+      .dp-tip.hidden {
+        display: none;
+      }
+
+      /* ---------- tool strip ---------- */
+      .dp-toolstrip {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 3px 8px;
+        background: rgb(var(--c-ink-bar));
+        border-bottom: 1px solid rgb(var(--b-slate-800));
+        flex-shrink: 0;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: thin;
+        z-index: 29;
+      }
+      .dp-tool-group {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        padding-right: 6px;
+        border-right: 1px solid rgb(var(--b-slate-800));
+        flex-shrink: 0;
+      }
+      .dp-tool {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        height: 28px;
+        padding: 0 8px;
+        border-radius: 7px;
+        border: 1px solid transparent;
+        color: rgb(var(--t-slate-300));
+        font-size: calc(12px * var(--ts, 1));
+        font-weight: 500;
+        white-space: nowrap;
+        flex-shrink: 0;
+      }
+      .dp-tool:hover {
+        background: rgb(var(--c-slate-800));
+        color: rgb(var(--t-slate-100));
+      }
+      .dp-tool.dp-on {
+        background: rgb(var(--c-sky-500) / 0.22);
+        border-color: rgb(var(--b-sky-400) / 0.6);
+        color: rgb(var(--t-sky-200));
+        font-weight: 600;
+      }
+      .dp-tool-opt.dp-on {
+        background: rgb(var(--c-indigo-500) / 0.2);
+        border-color: rgb(var(--b-indigo-400) / 0.5);
+        color: rgb(var(--t-indigo-200));
+      }
+      .dp-tool-cta {
+        background: rgb(var(--c-emerald-500) / 0.16);
+        border-color: rgb(var(--b-emerald-500) / 0.45);
+        color: rgb(var(--t-emerald-300));
+      }
+      .dp-tool-cta:hover {
+        background: rgb(var(--c-emerald-500) / 0.26);
+      }
+      .dp-tool-note {
+        padding: 0 4px;
+        color: rgb(var(--t-slate-400));
+        font-size: calc(11px * var(--ts, 1));
+        white-space: nowrap;
+      }
+      .dp-tool-menu {
+        margin-left: auto;
+      }
+      /* Mouse layout on narrow screens: icons only (the tooltip says the name and the key). v5.0d (stage D, WP6,
+         step 10): the key badges of the rail (.dpc-kbadge, also spans) stay; before, they vanished below 1280 px */
+      @media (max-width: 1279px) {
+        body.dp-mouse .dp-tool:not(.dp-tool-cta) > span:not(.dpc-kbadge) {
+          display: none;
+        }
+        body.dp-mouse .dp-tool-note {
+          display: none;
+        }
+      }
+
+      /* ---------- views: head, picture, slice bar beside the picture ---------- */
+      .dp-view-body {
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+      }
+      .dp-view-pic {
+        position: relative;
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+      }
+      .dp-slicebar {
+        flex: 0 0 22px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 2px;
+        padding: 4px 0;
+        background: rgb(var(--c-slate-900) / 0.9);
+        border-left: 1px solid rgb(var(--b-slate-800));
+      }
+      .dp-slicebar-end {
+        color: rgb(var(--t-slate-400));
+        font-size: calc(10px * var(--ts, 1));
+        line-height: 1;
+      }
+      .dp-vrange {
+        writing-mode: vertical-lr;
+        direction: rtl;
+        flex: 1 1 auto;
+        min-height: 0;
+        width: 18px;
+        margin: 0;
+        padding: 0;
+        cursor: ns-resize;
+        touch-action: none;
+      }
+      .dp-view-head {
+        user-select: none;
+        -webkit-user-select: none;
+        container-type: inline-size;
+        overflow: hidden;
+      }
+      /* the title side gives way first (ellipsis), the buttons stay whole */
+      .dp-view-head > div:first-child {
+        overflow: hidden;
+      }
+      .dp-view-head > div:first-child > span:not(.rounded-full) {
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      #controls4th3D {
+        overflow-x: auto;
+        scrollbar-width: none;
+      }
+      #controls4th3D > * {
+        flex-shrink: 0;
+      }
+      /* thresholds in em of the head's text, so that they follow the text size (S … XL) */
+      @container (max-width: 36em) {
+        .dp-view-head [id^="lbl"][id$="MM"] {
+          display: none;
+        }
+      }
+      @container (max-width: 30em) {
+        .dp-view-head .dp-slice-word {
+          display: none;
+        }
+      }
+      .dp-view-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 20px;
+        height: 20px;
+        padding: 0 4px;
+        border-radius: 5px;
+        background: rgb(var(--c-slate-800));
+        border: 1px solid rgb(var(--b-slate-700));
+        color: rgb(var(--t-slate-300));
+        font-size: calc(11px * var(--ts, 1));
+        line-height: 1;
+        flex-shrink: 0;
+      }
+      .dp-view-btn:hover {
+        background: rgb(var(--x-273449));
+        color: rgb(var(--t-slate-100));
+      }
+      .dp-view-btn.dp-on {
+        background: rgb(var(--c-sky-500) / 0.25);
+        border-color: rgb(var(--b-sky-400) / 0.55);
+        color: rgb(var(--t-sky-200));
+      }
+      .dp-seg-tabs button {
+        padding: 1px 8px;
+        border-radius: 6px;
+        color: rgb(var(--t-slate-400));
+        font-size: calc(11px * var(--ts, 1));
+        font-weight: 500;
+        white-space: nowrap;
+      }
+      .dp-seg-tabs button:hover {
+        color: rgb(var(--t-slate-100));
+      }
+      .dp-seg-tabs button.dp-on {
+        background: rgb(var(--c-sky-500) / 0.2);
+        color: rgb(var(--t-sky-300));
+        box-shadow: inset 0 0 0 1px rgb(var(--b-sky-500) / 0.45);
+        font-weight: 600;
+      }
+      /* one view large (maximise button, double-click on the title bar, Esc returns) */
+      .dp-viewgrid.dp-maxed {
+        grid-template-columns: minmax(0, 1fr) !important;
+        grid-template-rows: minmax(0, 1fr) !important;
+      }
+      .dp-viewgrid.dp-maxed > .viewport-panel:not(.dp-max) {
+        display: none !important;
+      }
+
+      /* ---------- start screen ---------- */
+      .dp-start {
+        position: absolute;
+        inset: 0;
+        z-index: 26;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        overflow-y: auto;
+        background: rgb(var(--c-ink-app) / 0.94);
+      }
+      .dp-start.hidden {
+        display: none;
+      }
+      .dp-start-inner {
+        width: 100%;
+        max-width: 780px;
+        margin: auto;
+      }
+      .dp-start-title {
+        color: rgb(var(--t-slate-100));
+        font-size: calc(26px * var(--ts, 1));
+        font-weight: 700;
+        line-height: 1.2;
+      }
+      .dp-start-sub {
+        margin: 4px 0 18px;
+        color: rgb(var(--t-slate-400));
+        font-size: calc(13px * var(--ts, 1));
+      }
+      .dp-start-tiles {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+      .dp-tile {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+        min-height: 118px;
+        padding: 16px;
+        border-radius: 14px;
+        text-align: left;
+        background: rgb(var(--c-slate-900));
+        border: 1px solid rgb(var(--b-slate-700));
+        color: rgb(var(--t-slate-200));
+      }
+      .dp-tile svg {
+        color: rgb(var(--t-sky-300));
+      }
+      .dp-tile b {
+        color: rgb(var(--t-slate-100));
+        font-size: calc(15px * var(--ts, 1));
+      }
+      .dp-tile span {
+        color: rgb(var(--t-slate-400));
+        font-size: calc(12px * var(--ts, 1));
+        line-height: 1.4;
+      }
+      .dp-tile:hover,
+      .dp-tile:focus-visible {
+        background: rgb(var(--c-slate-800));
+        border-color: rgb(var(--b-sky-400) / 0.7);
+        outline: none;
+      }
+      .dp-start-recent {
+        margin-top: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .dp-start-recent-head {
+        color: rgb(var(--t-slate-400));
+        font-size: calc(11px * var(--ts, 1));
+        font-weight: 600;
+      }
+      .dp-start-proj {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 10px;
+        align-items: baseline;
+        padding: 6px 10px;
+        border-radius: 9px;
+        text-align: left;
+        background: rgb(var(--c-slate-900) / 0.8);
+        border: 1px solid rgb(var(--b-slate-800));
+        color: rgb(var(--t-slate-200));
+        font-size: calc(12px * var(--ts, 1));
+      }
+      .dp-start-proj span {
+        color: rgb(var(--t-slate-400));
+        font-size: calc(11px * var(--ts, 1));
+      }
+      .dp-start-proj:hover {
+        border-color: rgb(var(--b-sky-400) / 0.6);
+      }
+      .dp-start-foot {
+        margin-top: 14px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        color: rgb(var(--t-slate-400));
+        font-size: calc(12px * var(--ts, 1));
+      }
+      .dp-linkbtn {
+        color: rgb(var(--t-sky-300));
+        text-decoration: underline;
+        text-underline-offset: 3px;
+      }
+      @media (max-width: 640px) {
+        .dp-start-tiles {
+          grid-template-columns: minmax(0, 1fr);
+        }
+      }
+
+      /* ---------- footer: labels bar (segmentation) + status line ---------- */
+      #editingFooter.dp-footer {
+        min-height: 0;
+      }
+      .dp-labelsbar {
+        border-bottom: 1px solid rgb(var(--b-slate-800) / 0.7);
+      }
+      .dp-status {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        min-height: 24px;
+        padding: 3px 10px;
+        color: rgb(var(--t-slate-300));
+        font-size: calc(11px * var(--ts, 1));
+      }
+      .dp-hint {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .dp-status .dp-hud {
+        flex-shrink: 0;
+        color: rgb(var(--t-slate-300));
+      }
+      /* narrow screens: the hint gets its own line above the readout */
+      @media (max-width: 1365px) {
+        .dp-status {
+          flex-wrap: wrap;
+          row-gap: 2px;
+        }
+        .dp-hint {
+          flex-basis: 100%;
+        }
+        .dp-status .dp-hud {
+          flex-shrink: 1;
+          overflow-x: auto;
+          scrollbar-width: none;
+        }
+      }
+      .dp-status-item {
+        flex-shrink: 0;
+        color: rgb(var(--t-slate-400));
+        font: calc(11px * var(--ts, 1)) "JetBrains Mono", monospace;
+        white-space: nowrap;
+      }
+      .dp-status #nativeSize {
+        margin-left: 0;
+      }
+      .dp-status .dp-mem {
+        padding: 0;
+      }
+      @media (max-width: 1100px) {
+        .dp-status #nativeSize {
+          display: none;
+        }
+      }
+
+      /* ---------- guiding text in empty places ---------- */
+      .dp-guide-note {
+        display: flex;
+        align-items: flex-start;
+        gap: 6px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        background: rgb(var(--c-sky-500) / 0.08);
+        border: 1px dashed rgb(var(--b-sky-500) / 0.45);
+        color: rgb(var(--t-slate-300));
+        font-size: calc(11px * var(--ts, 1));
+        line-height: 1.4;
+      }
+      .dp-guide-note.hidden {
+        display: none;
+      }
+
+      /* ---------- Files list: drag by the grip ---------- */
+      #layersPanelBody {
+        position: relative;
+      }
+      .dp-grip {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 14px;
+        align-self: stretch;
+        cursor: grab;
+        touch-action: none;
+        color: rgb(var(--t-slate-400));
+        font-size: calc(14px * var(--ts, 1));
+        line-height: 1;
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      .dp-grip:hover {
+        color: rgb(var(--t-sky-300));
+      }
+      .dp-layer-row.dp-dragging {
+        opacity: 0.55;
+        outline: 1px dashed rgb(var(--b-sky-400));
+      }
+      body.dp-files-dragging,
+      body.dp-files-dragging * {
+        cursor: grabbing !important;
+      }
+      .dp-drop-line {
+        position: absolute;
+        left: 4px;
+        right: 4px;
+        height: 3px;
+        border-radius: 2px;
+        background: rgb(var(--c-sky-400));
+        box-shadow: 0 0 0 2px rgb(var(--c-sky-400) / 0.25);
+        pointer-events: none;
+        z-index: 5;
+      }
+      .dp-drop-line.hidden {
+        display: none;
+      }
+
+      /* ---------- dialogs: Settings and the shortcut sheet ---------- */
+      .dp-modal .dp-dialog {
+        max-height: 90vh;
+      }
+      .dp-modal .dp-dialog > .dp-scroll-y {
+        min-height: 0;
+      }
+      .dp-keys-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 18px;
+      }
+      .dp-keys-grid h4,
+      .dp-set-sec h4 {
+        margin: 8px 0 4px;
+        color: rgb(var(--t-slate-200));
+        font-size: calc(11px * var(--ts, 1));
+        font-weight: 600;
+      }
+      .dp-keys {
+        width: 100%;
+        border-collapse: collapse;
+      }
+      .dp-keys td {
+        padding: 3px 6px;
+        vertical-align: top;
+        border-bottom: 1px solid rgb(var(--b-slate-800));
+        color: rgb(var(--t-slate-300));
+      }
+      .dp-keys td:first-child {
+        width: 1%;
+        white-space: nowrap;
+        /* v5.0d (stage D, WP6, extra): one key-column width for every group of the sheet, so the action
+           names of all groups start at the same place (a longer key still widens its own table) */
+        min-width: 8.5em; /* em follows the text size */
+      }
+      .dp-set-sec {
+        padding: 8px 0 10px;
+        border-bottom: 1px solid rgb(var(--b-slate-800));
+      }
+      .dp-set-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px 12px;
+        padding: 4px 0;
+      }
+      .dp-set-label {
+        color: rgb(var(--t-slate-200));
+        font-size: calc(12px * var(--ts, 1));
+      }
+      .dp-seg {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 9px;
+        background: rgb(var(--c-slate-950));
+        border: 1px solid rgb(var(--b-slate-700));
+      }
+      .dp-seg button {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 7px;
+        color: rgb(var(--t-slate-300));
+        font-size: calc(12px * var(--ts, 1));
+        white-space: nowrap;
+      }
+      .dp-seg button:hover {
+        color: rgb(var(--t-slate-100));
+      }
+      .dp-seg button.dp-on {
+        background: rgb(var(--c-sky-500) / 0.22);
+        color: rgb(var(--t-sky-200));
+        box-shadow: inset 0 0 0 1px rgb(var(--b-sky-400) / 0.55);
+        font-weight: 600;
+      }
+      .dp-set-note {
+        margin: 2px 0;
+        color: rgb(var(--t-slate-400));
+        font-size: calc(11px * var(--ts, 1));
+        line-height: 1.4;
+      }
+      .dp-set-num {
+        min-width: 3.2em;
+        color: rgb(var(--t-slate-300));
+        font: calc(11px * var(--ts, 1)) "JetBrains Mono", monospace;
+      }
+      .dp-set-select {
+        padding: 3px 6px;
+        border-radius: 6px;
+        background: rgb(var(--c-slate-950));
+        border: 1px solid rgb(var(--b-slate-700));
+        color: rgb(var(--t-slate-200));
+        font-size: calc(12px * var(--ts, 1));
+        max-width: 100%;
+      }
+      .dp-set-color {
+        width: 34px;
+        height: 24px;
+        padding: 0;
+        border-radius: 5px;
+        border: 1px solid rgb(var(--b-slate-600));
+        background: transparent;
+      }
+      .dp-set-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        border-bottom: 0;
+      }
+      /* v5.0d (stage D, WP1d): Settings ▸ Keys (35_keys.js renderKeysSettings). One row per action:
+         name, workspace, key chips, Change / + / ↺; the listening box, the "is used by" question and the
+         message take a line of their own under the row. Theme variables only (src/themes.py). */
+      .dp-key-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 10px;
+        padding: 4px 0;
+        border-bottom: 1px solid rgb(var(--b-slate-800));
+      }
+      .dp-key-name {
+        flex: 1 1 14em;
+        min-width: 0;
+        color: rgb(var(--t-slate-200));
+        font-size: calc(12px * var(--ts, 1));
+      }
+      .dp-key-ws {
+        color: rgb(var(--t-slate-400));
+        font-size: calc(11px * var(--ts, 1));
+        white-space: nowrap;
+      }
+      .dp-key-chips {
+        display: inline-flex;
+        flex-wrap: wrap;
+        gap: 3px;
+        min-width: 4em;
+      }
+      .dp-key-chips kbd {
+        padding: 1px 5px;
+        border-radius: 4px;
+        background: rgb(var(--c-slate-800));
+        border: 1px solid rgb(var(--b-slate-600));
+        color: rgb(var(--t-slate-200));
+        font: 600 calc(10px * var(--ts, 1)) "JetBrains Mono", monospace;
+        white-space: nowrap;
+      }
+      .dp-key-none {
+        color: rgb(var(--t-slate-400));
+        font-size: calc(11px * var(--ts, 1));
+        font-style: italic;
+      }
+      .dp-key-btns {
+        display: inline-flex;
+        gap: 4px;
+      }
+      .dp-key-btns .dp-btn {
+        padding: 2px 8px;
+      }
+      .dp-key-listen,
+      .dp-key-ask {
+        flex: 1 1 100%;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 8px;
+        border-radius: 8px;
+        color: rgb(var(--t-slate-200));
+        font-size: calc(12px * var(--ts, 1));
+      }
+      .dp-key-listen {
+        background: rgb(var(--c-sky-500) / 0.12);
+        border: 1px solid rgb(var(--b-sky-400) / 0.55);
+      }
+      .dp-key-ask {
+        background: rgb(var(--b-amber-500) / 0.14);
+        border: 1px solid rgb(var(--b-amber-500) / 0.65);
+      }
+      .dp-key-msg {
+        flex: 1 1 100%;
+      }
+      .dp-key-msg:empty {
+        display: none;
+      }
+      .dp-keys-search {
+        width: 18em;
+      }
+      /* fixed preview colours of the four themes (the same in every theme) */
+      .dp-theme-sw {
+        display: inline-block;
+        width: 14px;
+        height: 14px;
+        border-radius: 4px;
+        border: 1px solid rgba(128, 128, 128, 0.7);
+      }
+      .dp-theme-sw-dark { background: linear-gradient(135deg, #0b101b 50%, #38bdf8 50%); }
+      .dp-theme-sw-light { background: linear-gradient(135deg, #eef2f8 50%, #0369a1 50%); }
+      .dp-theme-sw-contrast { background: linear-gradient(135deg, #000000 50%, #ffffff 50%); }
+      .dp-theme-sw-dim { background: linear-gradient(135deg, #2c2f35 50%, #7dd3fc 50%); }
+
+      /* ---------- Touch layout: 44 px targets, tool strip at the bottom, sliding left bar ---------- */
+      body.dp-touch #editingFooter {
+        order: 1;
+      }
+      body.dp-touch #toolStrip {
+        order: 2;
+        border-bottom: 0;
+        border-top: 1px solid rgb(var(--b-slate-800));
+        padding: 3px 6px calc(3px + env(safe-area-inset-bottom, 0px));
+        gap: 4px;
+      }
+      body.dp-touch .dp-tool {
+        flex-direction: column;
+        gap: 2px;
+        height: auto;
+        min-height: 50px;
+        min-width: 56px;
+        padding: 4px 6px;
+        font-size: calc(10.5px * var(--ts, 1));
+      }
+      body.dp-touch .dp-tool svg {
+        width: 20px;
+        height: 20px;
+      }
+      body.dp-touch .dp-tool-note {
+        white-space: normal;
+        max-width: 160px;
+      }
+      body.dp-touch .dp-tb,
+      body.dp-touch .dp-ws-switch button {
+        height: 44px;
+        min-width: 44px;
+        justify-content: center;
+      }
+      body.dp-touch .dp-view-head {
+        height: 52px;
+      }
+      body.dp-touch .dp-view-btn {
+        min-width: 44px;
+        height: 44px;
+        font-size: calc(14px * var(--ts, 1));
+      }
+      body.dp-touch .dp-seg-tabs button {
+        min-height: 44px;
+        padding: 0 10px;
+      }
+      /* every other button of a view head and of the labels bar: 44 px high as well */
+      body.dp-touch .dp-view-head button,
+      body.dp-touch #labelsBar button,
+      body.dp-touch #leftBar button,
+      body.dp-touch #leftBar select {
+        min-height: 44px;
+        min-width: 44px;
+      }
+      body.dp-touch #labelsBar input:not([type="checkbox"]):not([type="color"]) {
+        min-height: 44px;
+      }
+      body.dp-touch .dp-slicebar {
+        flex-basis: 44px;
+      }
+      body.dp-touch .dp-vrange {
+        width: 40px;
+      }
+      body.dp-touch .dp-menu button {
+        min-height: 44px;
+      }
+      body.dp-touch .dp-grip {
+        min-width: 36px;
+        min-height: 44px;
+      }
+      body.dp-touch .dp-icon-btn {
+        min-width: 44px;
+        height: 44px;
+      }
+      body.dp-touch #leftBar {
+        position: absolute;
+        left: 0;
+        top: 0;
+        bottom: 0;
+        z-index: 40;
+        width: min(380px, 88vw);
+        max-width: 88vw;
+        transform: translateX(-102%);
+        transition: transform 0.18s ease-out;
+        box-shadow: 8px 0 30px rgba(0, 0, 0, 0.45);
+      }
+      body.dp-touch.dp-left-open #leftBar {
+        transform: none;
+      }
+      body.dp-touch #leftBarResizer {
+        display: none;
+      }
+      .dp-scrim {
+        display: none;
+      }
+      body.dp-touch.dp-left-open .dp-scrim {
+        display: block;
+        position: absolute;
+        inset: 0;
+        z-index: 39;
+        background: rgba(0, 0, 0, 0.4);
+      }
+
+      /* ---------- MARVIN 1.2: the bottom strip and the status box (#toastBanner) ----------
+         A message must never cover a picture.
+         Mouse layout: the window keeps a strip at its bottom that no view reaches (#workspacePanel ends
+         --dpc-foot-h above the window's bottom edge, so the Display views, the Register columns and the dock all
+         stop there). The hint pill (left), the palette (centre) and the readout (right) sit in that strip, 4 px
+         from the bottom. The status box takes the hint pill's place while a message shows (the hint pill is
+         hidden meanwhile) and ends 8 px before the readout (placeToastBox, js/01e_ui.js), at most 2 lines; the
+         whole text is its tip. --dpc-foot-h = one 30 px pill (scaled with the text size --ts) + 4 px above and
+         below it. Touch layout: the status line (#statusLine) is already a strip under the views; the box lies
+         exactly over its hint text (#hintLine, hidden meanwhile), 1 line.
+         DEBUG CHECK: in the Mouse layout, document.getElementById("workspacePanel").getBoundingClientRect().bottom
+         is window.innerHeight - 38 (text size M), and every rect of #toastBanner, #dpHint and #dpReadout lies
+         below it. */
+      body.dp-mouse {
+        --dpc-foot-h: calc(30px * var(--ts, 1) + 8px);
+      }
+      body.dp-mouse #workspacePanel {
+        margin-bottom: var(--dpc-foot-h);
+        /* a 1 px line between the pictures and the strip (no shadow) */
+        box-shadow: 0 1px 0 rgb(var(--dpc-line));
+      }
+      #toastBanner,
+      .dp-status-toast {
+        position: fixed;
+        left: calc(var(--dpc-rail-w, 44px) + 2 * var(--dpc-gap, 12px));
+        bottom: 2px;
+        z-index: 44;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        box-sizing: border-box;
+        width: max-content;
+        min-width: 200px;
+        /* placeToastBox narrows it to end 8 px before the readout */
+        max-width: min(640px, 60vw);
+        height: calc(var(--dpc-foot-h, 38px) - 4px);
+        padding: 0 9px;
+        border-radius: 6px;
+        background: rgb(var(--dpc-panel));
+        border: 1px solid rgb(var(--dpc-line));
+        border-left: 3px solid rgb(var(--dpc-accent));
+        color: rgb(var(--dpc-text));
+        font-size: calc(11.5px * var(--ts, 1));
+        line-height: 1.3;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        white-space: normal;
+        transition: opacity 160ms ease;
+      }
+      /* the message itself: at most 2 lines in the Mouse strip, cut with "…" (the whole text is the box's tip).
+         -webkit-box + -webkit-line-clamp is the CSS way to cut a text after N lines; every current browser
+         reads it (Chrome, Safari on the iPad, Firefox) */
+      #toastBanner .dp-toast-msg {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        overflow: hidden;
+      }
+      /* Touch layout: placeToastBox sets left, top, width and height to the rectangle of #hintLine; 1 line */
+      body:not(.dp-mouse) #toastBanner,
+      body:not(.dp-mouse) .dp-status-toast {
+        left: 10px;
+        bottom: 2px;
+        min-width: 0;
+        height: auto;
+        padding: 0 8px;
+        border-radius: 4px;
+        font-size: calc(11px * var(--ts, 1));
+        line-height: 1.25;
+      }
+      body:not(.dp-mouse) #toastBanner .dp-toast-msg {
+        -webkit-line-clamp: 1;
+        line-clamp: 1;
+      }
+      #toastBanner .dp-toast-act {
+        flex: 0 0 auto;
+        max-width: 50%;
+        padding: 1px 7px;
+        height: 20px;
+        line-height: 16px;
+        border-radius: 4px;
+        background: rgb(var(--dpc-accent) / 0.16);
+        border: 1px solid rgb(var(--dpc-accent) / 0.45);
+        color: rgb(var(--dpc-accent-text));
+        font-size: calc(10.5px * var(--ts, 1));
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        cursor: pointer;
+      }
+      /* while a message shows, the hint it replaces is not drawn (Mouse: the hint pill; Touch: the hint text) */
+      body.dp-mouse.dp-toast-shown #dpHint {
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 120ms ease;
+      }
+      body:not(.dp-mouse).dp-toast-shown #hintLine {
+        visibility: hidden;
+      }
+
+      /* ---------- MARVIN 1.2: < Mmin, > Mmax, NaN colour controls & Register plane checkboxes ---------- */
+      .dp-rc-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 2px;
+        background: rgb(var(--t-slate-400));
+        flex: none;
+        display: inline-block;
+      }
+      .dpc-rc-grid {
+        display: grid;
+        grid-template-columns: 44px minmax(0, 1fr) 26px;
+        align-items: center;
+        gap: 4px 6px;
+        font-size: calc(11px * var(--ts, 1));
+      }
+      .dpc-rc-lbl {
+        color: rgb(var(--dpc-muted));
+        font-family: "JetBrains Mono", monospace;
+        font-size: calc(10px * var(--ts, 1));
+        white-space: nowrap;
+      }
+      .dpc-rc-sel {
+        height: 22px;
+        padding: 0 4px;
+        font-size: calc(11px * var(--ts, 1));
+      }
+      .dpc-rc-col {
+        width: 24px;
+        height: 22px;
+        padding: 1px;
+        border-radius: 4px;
+        border: 1px solid rgb(var(--dpc-line));
+        background: rgb(var(--dpc-panel2));
+        cursor: pointer;
+      }
+      .dp-reg-planes {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .dp-reg-planechk {
+        gap: 4px;
+      }
+
+      /* ---------- MARVIN 1.2: Volume Calculator modal ---------- */
+      .dp-vc-tabs {
+        display: flex;
+        gap: 4px;
+        border-bottom: 1px solid rgb(var(--dpc-line));
+        padding-bottom: 6px;
+      }
+      .dp-vc-tab {
+        padding: 4px 9px;
+        border-radius: 5px;
+        border: 1px solid transparent;
+        color: rgb(var(--dpc-muted));
+        font-size: calc(12px * var(--ts, 1));
+        font-weight: 500;
+      }
+      .dp-vc-tab:hover {
+        color: rgb(var(--dpc-text));
+      }
+      .dp-vc-tab.dp-on {
+        background: rgb(var(--dpc-accent) / 0.14);
+        border-color: rgb(var(--dpc-accent) / 0.45);
+        color: rgb(var(--dpc-accent-text));
+      }
+      .dp-vc-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: flex-end;
+      }
+      .dp-vc-row label {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        color: rgb(var(--dpc-muted));
+      }
+      /* the rule above (class + element) outranks Tailwind's plain .hidden, so a hidden label
+         (the "to" value of "between" in Threshold / Mask) needs its own, more specific rule */
+      .dp-vc-row label.hidden {
+        display: none;
+      }
+      .dp-vc-num {
+        width: 96px;
+      }
+      .dp-vc-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+      .dp-vc-chip {
+        padding: 2px 7px;
+        border-radius: 4px;
+        border: 1px solid rgb(var(--dpc-line));
+        background: rgb(var(--dpc-panel2));
+        color: rgb(var(--dpc-text));
+        font-size: calc(11px * var(--ts, 1));
+        font-family: "JetBrains Mono", monospace;
+      }
+      .dp-vc-chip:hover {
+        border-color: rgb(var(--dpc-accent) / 0.6);
+      }
+      .dp-vc-primary {
+        background: rgb(var(--dpc-accent) / 0.2);
+        border-color: rgb(var(--dpc-accent) / 0.55);
+        color: rgb(var(--dpc-accent-text));
+        font-weight: 600;
+      }
+
+      /* short labels in a narrow view head (fourth view) */
+      .dp-short {
+        display: none;
+      }
+      @container (max-width: 43em) {
+        .dp-view-head .dp-long {
+          display: none;
+        }
+        .dp-view-head .dp-short {
+          display: inline;
+        }
+      }
+      @container (max-width: 34em) {
+        .dp-view-head .dp-tiny-hide {
+          display: none;
+        }
+      }
+      /* Touch: larger buttons, so the labels shorten earlier */
+      @container (max-width: 66em) {
+        body.dp-touch .dp-view-head .dp-long {
+          display: none;
+        }
+        body.dp-touch .dp-view-head .dp-short {
+          display: inline;
+        }
+      }
+      @container (max-width: 52em) {
+        body.dp-touch .dp-view-head .dp-tiny-hide {
+          display: none;
+        }
+      }
+
+      /* the Objects drawer slides over the views (it never makes them narrower) */
+      #objectsDrawer {
+        position: absolute;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 25;
+        box-shadow: -10px 0 18px -6px rgb(0 0 0 / 0.55);
+      }
+
+      /* ---------- Register columns (v5.0 stage B, 5.3) ---------- */
+      body.dp-reg-on #viewGrid {
+        display: none !important;
+      }
+      .dp-reg {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 6px 8px 8px;
+        overflow: hidden;
+      }
+      .dp-reg.hidden {
+        display: none !important;
+      }
+      /* one line that never wraps: opening or changing anything keeps the views where they are */
+      .dp-reg-bar {
+        display: flex;
+        flex-wrap: nowrap;
+        flex-shrink: 0;
+        align-items: center;
+        gap: 4px 14px;
+        font-size: calc(11px * var(--ts, 1));
+        color: rgb(var(--t-slate-300));
+        min-height: 26px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        scrollbar-width: thin;
+        white-space: nowrap;
+      }
+      .dp-reg-bar .dp-seg button {
+        padding: 2px 10px;
+      }
+      .dp-reg-lab {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        white-space: nowrap;
+        cursor: pointer;
+      }
+      .dp-reg-select {
+        background: rgb(var(--c-slate-900));
+        color: rgb(var(--t-slate-200));
+        border: 1px solid rgb(var(--b-slate-700));
+        border-radius: 4px;
+        padding: 1px 4px;
+        font-size: inherit;
+        max-width: 190px;
+      }
+      .dp-reg-hint {
+        color: rgb(var(--t-amber-300));
+      }
+      .dp-reg-cols {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        gap: 6px;
+        overflow-x: auto;
+        overflow-y: hidden;
+        overscroll-behavior-x: contain;
+      }
+      .dp-reg-col {
+        flex: 0 0 calc((100% - (var(--reg-cols, 2) - 1) * 6px) / var(--reg-cols, 2));
+        min-width: 200px;
+        min-height: 0;
+        display: grid;
+        /* the head: one fixed height for all columns (set by regFitHeads); the rows: their fractions
+           (drag the gap between two rows; double-click = equal) */
+        grid-template-rows: var(--reg-head-h, max-content) var(--reg-row-tpl, repeat(var(--reg-rows, 3), minmax(0, 1fr)));
+        row-gap: 7px;
+        column-gap: 4px;
+        padding: 4px;
+        border-radius: 6px;
+        border: 1px solid rgb(var(--b-slate-800));
+        background: rgb(var(--c-slate-950));
+      }
+      /* The target's column stays on screen while the others scroll. v5.0d: the columns stand in the
+         order of the Files list, so the target may be any of them: it sticks to the left edge when the
+         row is scrolled past it and to the right edge when it would lie beyond that edge. */
+      .dp-reg-col.dp-reg-target {
+        position: sticky;
+        left: 0;
+        right: 0;
+        z-index: 3;
+        border-color: rgb(var(--b-amber-500) / 0.65);
+        box-shadow:
+          6px 0 10px -6px rgb(0 0 0 / 0.6),
+          -6px 0 10px -6px rgb(0 0 0 / 0.6);
+      }
+      /* v5.0d: the grip of a volume column head (drag sideways: the column and its file move) */
+      .dp-reg-grip {
+        flex: none;
+        align-self: center;
+      }
+      .dp-reg-col.dp-reg-dragging {
+        opacity: 0.55;
+        outline: 1px dashed rgb(var(--b-sky-400));
+      }
+      /* the line that shows where a dragged column will land (screen coordinates, set by regColDragShow) */
+      .dp-reg-drop-line {
+        position: fixed;
+        width: 3px;
+        border-radius: 2px;
+        background: rgb(var(--c-sky-400));
+        box-shadow: 0 0 0 2px rgb(var(--c-sky-400) / 0.25);
+        pointer-events: none;
+        z-index: 30;
+      }
+      .dp-reg-drop-line.hidden {
+        display: none;
+      }
+      .dp-reg-col.dp-reg-merged {
+        border-color: rgb(var(--b-sky-400) / 0.5);
+      }
+      /* Merged is shown briefly highlighted when Move / Rotate is asked for elsewhere (v5.0c) */
+      .dp-reg-col.dp-reg-merged.dp-reg-flash {
+        border-color: rgb(var(--b-sky-400));
+        box-shadow: inset 0 0 0 2px rgb(var(--b-sky-400) / 0.8);
+      }
+      .dp-reg-col.dp-reg-rowdrag {
+        cursor: row-resize;
+      }
+      .dp-reg-off {
+        visibility: hidden;
+      }
+      .dp-reg-head {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        font-size: calc(11px * var(--ts, 1));
+        color: rgb(var(--t-slate-300));
+      }
+      .dp-reg-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .dp-reg-name {
+        font-weight: 700;
+        color: rgb(var(--t-slate-100));
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+        text-align: left;
+      }
+      button.dp-reg-name:hover {
+        color: rgb(var(--t-sky-300));
+      }
+      .dp-reg-sub {
+        color: rgb(var(--t-slate-400));
+        white-space: nowrap;
+      }
+      .dp-reg-badge {
+        flex: none;
+        font-size: calc(9px * var(--ts, 1));
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        padding: 1px 5px;
+        border-radius: 3px;
+        color: rgb(var(--c-slate-950));
+        background: rgb(var(--c-amber-500));
+      }
+      .dp-reg-cbar {
+        position: relative;
+        display: block;
+        width: 100%;
+        height: 16px;
+        border-radius: 3px;
+        border: 1px solid rgb(var(--b-slate-700));
+        overflow: hidden;
+        cursor: pointer;
+      }
+      .dp-reg-cbar canvas {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .dp-reg-cbar-lo,
+      .dp-reg-cbar-hi {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        padding: 0 4px;
+        font-size: calc(10px * var(--ts, 1));
+        font-family: "JetBrains Mono", monospace;
+        color: #fff;
+        text-shadow: 0 0 3px #000, 0 0 2px #000;
+      }
+      .dp-reg-cbar-lo {
+        left: 0;
+      }
+      .dp-reg-cbar-hi {
+        right: 0;
+      }
+      .dp-reg-read {
+        font-family: "JetBrains Mono", monospace;
+        font-size: calc(10px * var(--ts, 1));
+        line-height: 1.35;
+        min-height: 2.7em;
+        overflow: hidden;
+      }
+      .dp-reg-val {
+        color: rgb(var(--dpc-accent-text, var(--t-sky-300)));
+        font-weight: 700;
+      }
+      .dp-reg-pos {
+        color: rgb(var(--t-slate-400));
+      }
+      .dp-reg-mode {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 3px;
+      }
+      .dp-reg-mode button {
+        padding: 1px 6px;
+        border-radius: 4px;
+        border: 1px solid rgb(var(--b-slate-700));
+        color: rgb(var(--t-slate-300));
+        font-size: calc(10px * var(--ts, 1));
+      }
+      .dp-reg-mode button.dp-on {
+        background: rgb(var(--c-sky-500) / 0.22);
+        color: rgb(var(--t-sky-300));
+        border-color: rgb(var(--b-sky-400) / 0.6);
+      }
+      .dp-reg-mrow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 10px;
+        min-height: 2.7em;
+      }
+      .dp-reg-mrow label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .dp-reg-mrow input[type="range"] {
+        width: 90px;
+      }
+      .dp-reg-cell {
+        position: relative;
+        min-height: 0;
+        min-width: 0;
+        border-radius: 4px;
+        overflow: hidden;
+        background: #05070a;
+      }
+      .dp-reg-canvas,
+      .dp-reg-pcanvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        touch-action: none;
+      }
+      .dp-reg-plane {
+        position: absolute;
+        right: 5px;
+        bottom: 3px;
+        font-size: calc(9px * var(--ts, 1));
+        color: rgb(255 255 255 / 0.55);
+        pointer-events: none;
+      }
+      .dp-reg-prof {
+        background: transparent;
+      }
+      .dp-reg-pop {
+        position: fixed;
+        z-index: 60;
+        width: 296px;
+        padding: 8px;
+        border-radius: 8px;
+        border: 1px solid rgb(var(--b-slate-700));
+        background: rgb(var(--c-slate-900));
+        color: rgb(var(--t-slate-200));
+        font-size: calc(11px * var(--ts, 1));
+        box-shadow: 0 12px 30px rgb(0 0 0 / 0.5);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .dp-reg-pop-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+      }
+      .dp-reg-pop-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+      }
+      .dp-reg-pop-row label {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .dp-reg-pop-row input[type="number"] {
+        width: 86px;
+      }
+      .dp-reg-hist {
+        width: 280px;
+        height: 90px;
+        border-radius: 4px;
+      }
+      .dp-reg-pop-note {
+        color: rgb(var(--t-slate-400));
+        font-size: calc(10px * var(--ts, 1));
+      }
+      /* v5.0 stage B: the landmark table (Register, tool K) */
+      .dp-lm-top {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+      }
+      .dp-lm-top .dp-btn.dp-on {
+        color: rgb(var(--t-amber-300));
+        border-color: rgb(var(--b-amber-500) / 0.7);
+      }
+      .dp-lm-kind {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        font-size: calc(10px * var(--ts, 1));
+        color: rgb(var(--t-slate-400));
+      }
+      /* v5.0d (stage D, WP4): the "Transform type" menu takes a line of its own, because register's
+         names are long ("10 · 3 rotations, 3 translations, 3 scales, X shear"); its second line, the
+         greyed types and the Parameters fold use the theme's existing colours only */
+      .dp-lm-top .dp-lm-kind {
+        flex: 1 1 100%;
+        min-width: 0;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 2px;
+      }
+      .dp-lm-top .dp-lm-kind select {
+        width: 100%;
+        min-width: 0;
+        max-width: none;
+      }
+      .dp-lm-kind-line {
+        flex: 1 1 100%;
+        font-size: calc(10px * var(--ts, 1));
+        line-height: 1.35;
+      }
+      .dp-lm-params {
+        font-size: calc(10px * var(--ts, 1));
+        color: rgb(var(--t-slate-400));
+      }
+      .dp-lm-params > summary {
+        cursor: pointer;
+        color: rgb(var(--t-slate-300));
+      }
+      .dp-lm-matrix {
+        margin: 2px 0;
+        padding: 2px 4px;
+        overflow-x: auto;
+        white-space: pre;
+        background: rgb(var(--c-slate-950));
+        border: 1px solid rgb(var(--b-slate-700));
+        border-radius: 4px;
+        color: rgb(var(--t-slate-200));
+      }
+      .dp-lm-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: calc(10px * var(--ts, 1));
+        font-variant-numeric: tabular-nums;
+      }
+      .dp-lm-table th {
+        text-align: left;
+        font-weight: 600;
+        color: rgb(var(--t-slate-400));
+        padding: 2px 3px;
+        border-bottom: 1px solid rgb(var(--t-slate-400) / 0.25);
+      }
+      .dp-lm-table td {
+        padding: 1px 3px;
+        border-bottom: 1px solid rgb(var(--t-slate-400) / 0.12);
+      }
+      .dp-lm-table tr {
+        cursor: pointer;
+      }
+      .dp-lm-table tr.dp-lm-active td {
+        background: rgb(var(--b-amber-500) / 0.14);
+      }
+      .dp-lm-table tr.dp-lm-worst .dp-lm-num[data-lm-err] {
+        color: rgb(var(--t-amber-300));
+        font-weight: 700;
+      }
+      .dp-lm-table tr.dp-lm-off td {
+        opacity: 0.5;
+      }
+      .dp-lm-num {
+        text-align: right;
+        white-space: nowrap;
+      }
+      .dp-lm-yes {
+        color: rgb(var(--t-emerald-300));
+        text-align: center;
+      }
+      .dp-lm-no {
+        color: rgb(var(--t-slate-400));
+        text-align: center;
+      }
+      .dp-lm-name {
+        width: 100%;
+        min-width: 44px;
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 3px;
+        color: inherit;
+        font: inherit;
+        padding: 0 2px;
+      }
+      .dp-lm-name:focus {
+        border-color: rgb(var(--t-slate-400) / 0.5);
+        outline: none;
+      }
+      .dp-lm-sum {
+        font-size: calc(10px * var(--ts, 1));
+      }
+      .dp-lm-btns {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      /* v5.0c: the Steps section (js/27_record.js), newest step first; undone steps dimmed */
+      .dp-rec-btns {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+      }
+      .dp-rec-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        max-height: 260px;
+        overflow-y: auto;
+      }
+      .dp-rec-step {
+        display: grid;
+        grid-template-columns: auto auto 1fr;
+        gap: 6px;
+        width: 100%;
+        text-align: left;
+        padding: 2px 4px;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        font-size: calc(10px * var(--ts, 1));
+        color: rgb(var(--t-slate-200));
+        background: transparent;
+      }
+      .dp-rec-step:hover { background: rgb(var(--t-slate-400) / 0.12); }
+      .dp-rec-step.dp-rec-undone { color: rgb(var(--t-slate-500)); text-decoration: line-through; }
+      .dp-rec-step.dp-rec-here { border-color: rgb(var(--b-sky-400) / 0.7); }
+      .dp-rec-time { font-variant-numeric: tabular-nums; color: rgb(var(--t-slate-400)); }
+      .dp-rec-area { color: rgb(var(--t-sky-400)); }
+      .dp-rec-what { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+      .dp-rec-start { grid-template-columns: 1fr; color: rgb(var(--t-slate-400)); }
+      /* v5.0 stage B: crop box button while on */
+      #btnCropToggle.dp-crop-on {
+        color: rgb(var(--t-emerald-300));
+        border-color: rgb(var(--b-emerald-500) / 0.7);
+        background: rgb(var(--b-emerald-500) / 0.18);
+      }
+      #cropBlock button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+
+      /* =====================================================================
+         v5.0d (stage D, WP6): style D "Canvas+" (from the design mock-up, with the prefix dpc-).
+         Step 2 of 5.6.9: the colours and sizes and the shared parts. Every colour is a theme variable of
+         themes.py (--dpc-*, "R G B" triples, defined in all four themes); a tint is the variable with an
+         alpha, rgb(var(--dpc-accent) / 0.12). Text sizes are multiples of --ts (Settings ▸ Text size):
+         13 px for names and values, 11.5 px for secondary text (rule 7 of 5.6.0: two text sizes).
+         ===================================================================== */
+      :root {
+        --dpc-gap: 12px; /* margin of every floating part from the window edge and from each other */
+        --dpc-top-h: 44px; /* height of the floating top bar */
+        --dpc-rail-w: 44px; /* width of the tool rail */
+        --dpc-dock-w: 292px; /* width of the dock of pinned cards (260 px in windows up to 1250 px) */
+        --dpc-radius: 14px; /* corners of floating parts */
+        --dpc-fs: calc(13px * var(--ts, 1)); /* names, values */
+        --dpc-fs2: calc(11.5px * var(--ts, 1)); /* secondary text */
+        --dpc-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace; /* numbers (rule 7) */
+      }
+      /* a floating part: solid theme background (readable over a bright picture, rule 8), hair line, shadow */
+      .dpc-float {
+        background: rgb(var(--dpc-panel));
+        border: 1px solid rgb(var(--dpc-line));
+        border-radius: var(--dpc-radius);
+        box-shadow: 0 10px 30px rgb(var(--dpc-shadow) / 0.4);
+        color: rgb(var(--dpc-text));
+      }
+      /* a segmented choice (Display / Register, Disc / Sphere, Same numbers / Same percentiles) */
+      .dpc-seg {
+        display: inline-flex;
+        background: rgb(var(--dpc-panel2));
+        border-radius: 8px;
+        padding: 2px;
+        gap: 2px;
+      }
+      .dpc-seg > button {
+        padding: 4px 12px;
+        border-radius: 6px;
+        color: rgb(var(--dpc-muted));
+        font-weight: 500;
+        font-size: var(--dpc-fs);
+        white-space: nowrap;
+      }
+      .dpc-seg > button:hover {
+        color: rgb(var(--dpc-text));
+      }
+      .dpc-seg > button.dpc-on,
+      .dpc-seg > button[aria-selected="true"],
+      .dpc-seg > button[aria-checked="true"] {
+        background: rgb(var(--dpc-badge));
+        color: rgb(var(--dpc-text));
+      }
+      .dpc-seg.dpc-sm > button {
+        padding: 2px 9px;
+        font-size: var(--dpc-fs2);
+      }
+      /* an icon button (tools, undo, the pin of a card); .dpc-on = the tool in use, the only tinted one (rule 6) */
+      .dpc-ib {
+        position: relative;
+        width: 32px;
+        height: 32px;
+        border-radius: 8px;
+        display: inline-grid;
+        place-items: center;
+        color: rgb(var(--dpc-muted));
+        flex: none;
+      }
+      .dpc-ib:hover {
+        background: rgb(var(--t-white) / 0.07);
+        color: rgb(var(--dpc-text));
+      }
+      .dpc-ib.dpc-on {
+        background: rgb(var(--dpc-accent) / 0.14);
+        color: rgb(var(--dpc-accent-text));
+      }
+      .dpc-ib svg {
+        width: 18px;
+        height: 18px;
+      }
+      /* the key badge (5.6.3): a 13 px square at the bottom right of a tool button with the tool's key, read from
+         the keymap of 35_keys.js (never written by hand); tinted with the accent when the tool is on */
+      .dpc-kbadge {
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        min-width: 13px;
+        height: 13px;
+        padding: 0 2px;
+        border-radius: 4px;
+        background: rgb(var(--dpc-badge));
+        color: rgb(var(--dpc-badge-text));
+        font: 600 calc(9px * var(--ts, 1)) / 13px var(--dpc-mono);
+        text-align: center;
+        pointer-events: none;
+        white-space: nowrap;
+      }
+      .dpc-on > .dpc-kbadge,
+      .dp-on > .dpc-kbadge {
+        background: rgb(var(--dpc-accent));
+        color: rgb(var(--dpc-on-accent));
+      }
+      body.dpc-nokeys .dpc-kbadge {
+        display: none;
+      }
+      /* a word button (actions that change data are words, rule 6) */
+      .dpc-tb {
+        height: 30px;
+        padding: 0 11px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        color: rgb(var(--dpc-text));
+        font-weight: 500;
+        font-size: var(--dpc-fs);
+        white-space: nowrap;
+      }
+      .dpc-tb:hover {
+        background: rgb(var(--t-white) / 0.07);
+      }
+      .dpc-tb.dpc-primary {
+        background: rgb(var(--dpc-accent));
+        color: rgb(var(--dpc-on-accent));
+      }
+      .dpc-vsep {
+        width: 1px;
+        height: 18px;
+        background: rgb(var(--dpc-line));
+        margin: 0 4px;
+        flex: none;
+      }
+      .dpc-hsep {
+        width: 20px;
+        height: 1px;
+        background: rgb(var(--dpc-line));
+        margin: 3px auto;
+        flex: none;
+      }
+      .dpc-mono {
+        font-family: var(--dpc-mono);
+        font-variant-numeric: tabular-nums;
+      }
+      .dpc-muted {
+        color: rgb(var(--dpc-muted));
+      }
+      .dpc-faint {
+        color: rgb(var(--dpc-faint));
+      }
+      /* the file number (WP1c, D12) before a file name, in the chips, cards and column heads */
+      .dpc-fn {
+        font: 600 calc(10.5px * var(--ts, 1)) var(--dpc-mono);
+        color: rgb(var(--dpc-faint));
+        margin-right: 4px;
+      }
+      /* a file chip of the top bar (5.6.1): eye, colour dot for a label file, number, name, chevron when selected */
+      .dpc-chip {
+        height: 30px;
+        padding: 0 9px 0 5px;
+        border-radius: 9px;
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        color: rgb(var(--dpc-muted));
+        font-weight: 500;
+        font-size: var(--dpc-fs);
+        white-space: nowrap;
+        min-width: 0;
+        flex: none;
+      }
+      .dpc-chip:hover {
+        background: rgb(var(--t-white) / 0.06);
+      }
+      .dpc-chip.dpc-on {
+        background: rgb(var(--dpc-panel2));
+        color: rgb(var(--dpc-text));
+      }
+      .dpc-chip .dpc-chip-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 16em;
+      }
+      .dpc-chip .dpc-chip-eye {
+        width: 22px;
+        height: 22px;
+        border-radius: 6px;
+        display: inline-grid;
+        place-items: center;
+        color: rgb(var(--dpc-muted));
+      }
+      .dpc-chip .dpc-chip-eye:hover {
+        background: rgb(var(--t-white) / 0.08);
+        color: rgb(var(--dpc-text));
+      }
+      .dpc-chip .dpc-chip-eye svg,
+      .dpc-chip .dpc-chip-chev svg {
+        width: 14px;
+        height: 14px;
+      }
+      .dpc-chip.dpc-hidden-file .dpc-chip-name {
+        text-decoration: line-through;
+      }
+      .dpc-dot {
+        width: 9px;
+        height: 9px;
+        border-radius: 3px;
+        flex: none;
+      }
+      /* a card (5.6.1): head in small capitals with one secondary word and the pin; the head folds the card */
+      .dpc-card {
+        padding: 8px 12px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .dpc-card-head {
+        height: 26px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-size: calc(11px * var(--ts, 1));
+        font-weight: 600;
+        color: rgb(var(--dpc-muted));
+        width: 100%;
+        text-align: left;
+      }
+      .dpc-card-head .dpc-card-sub {
+        font-weight: 500;
+        letter-spacing: 0;
+        text-transform: none;
+        color: rgb(var(--dpc-faint));
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        min-width: 0;
+      }
+      .dpc-pin {
+        margin-left: auto;
+        width: 24px;
+        height: 24px;
+        border-radius: 6px;
+        display: grid;
+        place-items: center;
+        color: rgb(var(--dpc-faint));
+        flex: none;
+      }
+      .dpc-pin:hover {
+        color: rgb(var(--dpc-text));
+        background: rgb(var(--t-white) / 0.07);
+      }
+      .dpc-pin.dpc-on {
+        color: rgb(var(--dpc-accent-text));
+        background: rgb(var(--dpc-accent) / 0.14);
+      }
+      .dpc-pin svg {
+        width: 14px;
+        height: 14px;
+      }
+      /* "At the crosshair" (5.6.7): name | value | voxel, numbers in the monospace font. The name keeps at
+         least 5em (a long label value such as "1035 · ctx-lh-insula" had squeezed it to "#3 r…" in the
+         292 px dock); the value then ends in "…" when the row is still too long */
+      .dpc-readout {
+        display: grid;
+        grid-template-columns: minmax(5em, 1fr) minmax(0, auto) auto;
+        gap: 4px 12px;
+        font-size: var(--dpc-fs2);
+        align-items: center;
+      }
+      .dpc-readout .dpc-k {
+        color: rgb(var(--dpc-muted));
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+      }
+      .dpc-readout .dpc-v {
+        font: var(--dpc-fs2) var(--dpc-mono);
+        color: rgb(var(--dpc-text));
+        text-align: right;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+        white-space: nowrap;
+      }
+      .dpc-readout .dpc-x {
+        font: calc(11px * var(--ts, 1)) var(--dpc-mono);
+        color: rgb(var(--dpc-faint));
+        text-align: right;
+        white-space: nowrap;
+      }
+      /* T and M on a Register column head (5.6.4): T amber when on, M the accent when on */
+      .dpc-tm {
+        margin-left: auto;
+        display: inline-flex;
+        gap: 3px;
+        flex: none;
+      }
+      .dpc-tm > button {
+        width: 21px;
+        height: 19px;
+        border-radius: 5px;
+        font: 600 calc(10.5px * var(--ts, 1)) var(--dpc-mono);
+        color: rgb(var(--dpc-faint));
+        background: rgb(var(--t-white) / 0.06);
+      }
+      .dpc-tm > button:hover {
+        color: rgb(var(--dpc-text));
+      }
+      .dpc-tm > button.dpc-t.dpc-on {
+        background: rgb(var(--dpc-target-fill) / 0.1);
+        color: rgb(var(--dpc-target));
+      }
+      .dpc-tm > button.dpc-m.dpc-on {
+        background: rgb(var(--dpc-accent) / 0.12);
+        color: rgb(var(--dpc-accent-text));
+      }
+      /* the colour line of a column (5.6.5 "closed"): colour map, minimum, thin bar, maximum, chevron */
+      .dpc-cmini {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font: calc(10.5px * var(--ts, 1)) var(--dpc-mono);
+        color: rgb(var(--dpc-faint));
+        cursor: pointer;
+        min-width: 0;
+        width: 100%;
+      }
+      .dpc-cmini .dpc-lut {
+        font: var(--dpc-fs2) Inter, system-ui, sans-serif;
+        color: rgb(var(--dpc-muted));
+        white-space: nowrap;
+      }
+      .dpc-cmini .dpc-cbar {
+        flex: 1;
+        min-width: 20px;
+        height: 4px;
+        border-radius: 2px;
+      }
+      .dpc-cmini svg {
+        width: 12px;
+        height: 12px;
+        flex: none;
+      }
+      /* the colour card of a column, opened under its head (a pop-over; the pin keeps it open, then it is part of
+         the head and the picture rows start under it: nothing covers a picture, rule 11) */
+      .dpc-cpop {
+        position: absolute;
+        top: calc(100% - 2px);
+        left: 6px;
+        width: max(calc(100% - 12px), 284px);
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        z-index: 20;
+      }
+      .dpc-cpop.dpc-in {
+        position: static;
+        width: auto;
+        padding: 8px 0 2px;
+        background: none;
+        border: 0;
+        border-top: 1px solid rgb(var(--dpc-line));
+        border-radius: 0;
+        box-shadow: none;
+      }
+      .dpc-hist {
+        height: 54px;
+        border-radius: 7px;
+        background: rgb(var(--dpc-panel2));
+        position: relative;
+        overflow: hidden;
+      }
+      .dpc-cpop.dpc-in .dpc-hist {
+        height: 40px;
+      }
+      /* v5.0d (stage D, WP6, step 10): a pinned column card takes at most a third of the window's height and
+         scrolls inside beyond that. Without it, Colour per column (preset Everything) at 1024 x 768 with XL text
+         left 68 px for each picture (too small for the orientation letters, which need 90 x 70 px). Its "⋯"
+         opens the page's context menu, so nothing is clipped by the scroll box. */
+      .dpc-cpop.dpc-in {
+        max-height: 34vh;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+      }
+      .dpc-hist canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+      }
+      /* "Use these colours for all volumes" (5.6.6): a caption, then the two choices over the full width */
+      .dpc-useall {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 5px;
+        font-size: var(--dpc-fs2);
+        color: rgb(var(--dpc-muted));
+      }
+      .dpc-useall .dpc-seg {
+        display: flex;
+        flex-wrap: wrap;
+      }
+      .dpc-useall .dpc-seg > button {
+        flex: 1 1 110px;
+        padding: 3px 8px;
+        font-size: var(--dpc-fs2);
+      }
+      /* the line of a label file on its scan's column (WP1b): eye, colour, number and name, colour table, opacity */
+      .dpc-labline {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 5px 7px;
+        font-size: var(--dpc-fs2);
+        min-width: 0;
+      }
+      .dpc-labline .dpc-nm {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+      }
+      /* the Show menu of the rail (5.6.1): one checkbox per card, presets */
+      .dpc-showmenu {
+        width: 260px;
+        padding: 12px 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .dpc-menu-title {
+        font-weight: 600;
+        font-size: var(--dpc-fs);
+        margin-bottom: 4px;
+      }
+      .dpc-chkrow {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        min-height: 26px;
+        color: rgb(var(--dpc-text));
+        font-size: var(--dpc-fs);
+        cursor: pointer;
+        text-align: left;
+        width: 100%;
+      }
+      .dpc-chkrow .dpc-faint {
+        margin-left: auto;
+        font-size: calc(11px * var(--ts, 1));
+      }
+      .dpc-chk {
+        width: 15px;
+        height: 15px;
+        border-radius: 4px;
+        border: 1.5px solid rgb(var(--dpc-faint));
+        flex: none;
+        display: grid;
+        place-items: center;
+      }
+      .dpc-chkrow[aria-checked="true"] .dpc-chk {
+        background: rgb(var(--dpc-accent));
+        border-color: rgb(var(--dpc-accent));
+      }
+      .dpc-chkrow[aria-checked="true"] .dpc-chk::after {
+        content: "";
+        width: 7px;
+        height: 4px;
+        border: solid rgb(var(--dpc-on-accent));
+        border-width: 0 0 2px 2px;
+        transform: translateY(-1px) rotate(-45deg);
+      }
+      /* a field (a select or a number in a card) */
+      .dpc-field {
+        height: 28px;
+        border-radius: 7px;
+        background: rgb(var(--dpc-panel2));
+        color: rgb(var(--dpc-text));
+        padding: 0 8px;
+        font-size: var(--dpc-fs);
+        border: 1px solid transparent;
+        min-width: 0;
+      }
+      .dpc-field:focus {
+        border-color: rgb(var(--dpc-accent));
+        outline: none;
+      }
+      /* a control kept for the tests and the touch layout, while another control in style D does the same
+         thing (rule 2 of 5.6.0): never shown in the Mouse layout, still in the page with its id and handler */
+      body.dp-mouse .dp-dup {
+        display: none !important;
+      }
+      /* the theme Contrast has one background for cards and fields (panel2 = panel): a hair line marks the fields */
+      :root[data-theme="contrast"] .dpc-seg,
+      :root[data-theme="contrast"] .dpc-hist,
+      :root[data-theme="contrast"] .dpc-field,
+      :root[data-theme="contrast"] .dpc-chip.dpc-on {
+        box-shadow: inset 0 0 0 1px rgb(var(--dpc-line));
+      }
+
+      /* =====================================================================
+         v5.0d (stage D, WP6): the Canvas+ layout (plan 5.6.1, 5.6.2; steps 3 to 5 of 5.6.9). It is the Mouse
+         layout (body.dp-mouse); the Touch layout keeps the 5.0c look until step 10. The pictures are the canvas:
+         the top bar and the rail float over them with a 12 px margin; the dock (#leftBar, the pinned cards) is a
+         flex item at the right (order 3), so the pictures move aside for it (rule 11). 34_canvasplus.js
+         sets body.dpc-dock-off (no pinned card, or hidden with "\") and body.dpc-nokeys (no key badges).
+         ===================================================================== */
+      body:not(.dp-mouse) .dpc-only {
+        display: none !important;
+      }
+      /* ---- the floating top bar: chips at the left, Display / Register in the centre, actions at the right */
+      body.dp-mouse #topBar {
+        position: fixed;
+        top: var(--dpc-gap);
+        left: var(--dpc-gap);
+        right: var(--dpc-gap);
+        height: var(--dpc-top-h);
+        min-height: 0;
+        padding: 0 7px;
+        flex-wrap: nowrap;
+        gap: 6px;
+        z-index: 45;
+        background: rgb(var(--dpc-panel));
+        border: 1px solid rgb(var(--dpc-line));
+        border-radius: var(--dpc-radius);
+        box-shadow: 0 10px 30px rgb(var(--dpc-shadow) / 0.4);
+      }
+      body.dp-mouse #topBar .dp-brand {
+        display: none; /* 5.6.8: the version and © are in Help ▸ About */
+      }
+      body.dp-mouse #topBar > div:first-child {
+        order: 2;
+      }
+      body.dp-mouse #wsSwitch {
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        background: rgb(var(--dpc-panel2));
+        border-color: transparent;
+      }
+      body.dp-mouse #dpTopbar {
+        order: 1;
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        min-width: 0;
+        /* the chips never reach the Display / Register switch (about 190 px wide, centred) */
+        max-width: calc(50% - 112px);
+        flex: 0 1 auto;
+      }
+      body.dp-mouse .dp-top-actions {
+        order: 3;
+      }
+      .dpc-chips {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        min-width: 0;
+        overflow: hidden;
+      }
+      .dpc-chip.hidden {
+        display: none;
+      }
+      .dpc-chip .dpc-chip-chev {
+        display: inline-grid;
+        place-items: center;
+        color: rgb(var(--dpc-muted));
+      }
+      .dpc-chip-more {
+        padding: 0 9px;
+        font-family: var(--dpc-mono);
+      }
+      /* windows up to 1,250 px: the eye only on the selected chip (on the others while the pointer is on them) */
+      @media (max-width: 1250px) {
+        .dpc-chip:not(.dpc-on):not(:hover) .dpc-chip-eye {
+          display: none;
+        }
+        .dpc-chip .dpc-chip-name {
+          max-width: 9em;
+        }
+      }
+      /* the top bar's actions as icons (the tooltip names them); the versions' text is in its tooltip */
+      body.dp-mouse #btnHelp > span,
+      body.dp-mouse #btnSettings .dp-tb-label,
+      body.dp-mouse #historyText {
+        display: none;
+      }
+      body.dp-mouse .dp-top-actions .dp-tb {
+        background: transparent;
+        border-color: transparent;
+        color: rgb(var(--dpc-muted));
+        height: 32px;
+      }
+      body.dp-mouse .dp-top-actions .dp-tb:hover {
+        background: rgb(var(--t-white) / 0.07);
+        color: rgb(var(--dpc-text));
+      }
+      body.dp-mouse .dp-top-actions .dp-tb-group {
+        background: transparent;
+        border-color: transparent;
+      }
+      /* the Instructions / Examples / About tabs start under the top bar */
+      body.dp-mouse .workspace-tabs {
+        margin-top: calc(var(--dpc-top-h) + 2 * var(--dpc-gap));
+      }
+
+      /* ---- the tool rail (#toolStrip): icons in groups, key badges (5.6.3), Show at the bottom */
+      body.dp-mouse #toolStrip {
+        position: fixed;
+        left: var(--dpc-gap);
+        top: calc(var(--dpc-top-h) + 2 * var(--dpc-gap));
+        width: var(--dpc-rail-w);
+        max-height: calc(100vh - var(--dpc-top-h) - 2 * var(--dpc-gap) - 110px);
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        padding: 6px;
+        overflow-x: hidden;
+        overflow-y: auto;
+        scrollbar-width: none;
+        z-index: 44;
+        background: rgb(var(--dpc-panel));
+        border: 1px solid rgb(var(--dpc-line));
+        border-radius: var(--dpc-radius);
+        box-shadow: 0 10px 30px rgb(var(--dpc-shadow) / 0.4);
+      }
+      body.dp-mouse #toolStrip .dp-tool-group {
+        flex-direction: column;
+        gap: 4px;
+        padding: 0 0 4px;
+        border-right: 0;
+        border-bottom: 1px solid rgb(var(--dpc-line));
+      }
+      /* a group whose buttons all moved elsewhere (rule 2) draws no line */
+      body.dp-mouse #toolStrip .dp-tool-group:not(:has(> :not(.dp-dup):not(.dp-tool-note))) {
+        display: none;
+      }
+      body.dp-mouse #toolStrip .dp-tool {
+        position: relative;
+        width: 32px;
+        height: 32px;
+        padding: 0;
+        gap: 0;
+        border: 0;
+        border-radius: 8px;
+        color: rgb(var(--dpc-muted));
+        background: transparent;
+        font-weight: 500;
+      }
+      body.dp-mouse #toolStrip .dp-tool > span:not(.dpc-kbadge),
+      body.dp-mouse #toolStrip .dp-tool-note {
+        display: none;
+      }
+      body.dp-mouse #toolStrip .dp-tool:hover {
+        background: rgb(var(--t-white) / 0.07);
+        color: rgb(var(--dpc-text));
+      }
+      /* the tool in use is the only tinted tool (rule 6); a switched-on option is a quiet grey */
+      body.dp-mouse #toolStrip .dp-tool.dp-on {
+        background: rgb(var(--dpc-accent) / 0.14);
+        color: rgb(var(--dpc-accent-text));
+      }
+      body.dp-mouse #toolStrip .dp-tool-opt.dp-on,
+      body.dp-mouse #toolStrip .dpc-rail-show.dp-on {
+        background: rgb(var(--dpc-badge));
+        color: rgb(var(--dpc-text));
+      }
+      body.dp-mouse #toolStrip .dp-tool-cta {
+        color: rgb(var(--dpc-ok));
+      }
+      body.dp-mouse #toolStrip .dp-tool-menu {
+        margin-left: 0;
+      }
+      body.dp-mouse #toolStrip .dp-tool svg {
+        width: 18px;
+        height: 18px;
+      }
+      body.dp-mouse #toolStrip .dp-tool-opt.dp-on > .dpc-kbadge,
+      body.dp-mouse #toolStrip .dpc-rail-show.dp-on > .dpc-kbadge {
+        background: rgb(var(--dpc-badge));
+        color: rgb(var(--dpc-badge-text));
+      }
+      body:not(.dp-mouse) .dpc-kbadge {
+        display: none;
+      }
+
+      /* ---- the canvas: the views under the floating parts. Register's columns (with their heads: name, T, M,
+         the colour line) start right of the rail and under the bar; Register's 2 x 2 views stay exactly where
+         Display has them, so switching the workspace moves no picture (v46: opening Transform changes no pixel) */
+      body.dp-mouse #viewGrid {
+        padding: 0;
+        gap: 2px;
+      }
+      body.dp-mouse[data-ws="register"] #regGrid {
+        margin: calc(var(--dpc-top-h) + 2 * var(--dpc-gap)) 0 0 calc(var(--dpc-rail-w) + 2 * var(--dpc-gap));
+      }
+      /* the view's head lies over the top of its picture; 34_canvasplus.js (dpcPlaceCornerTexts) moves it down
+         under the top bar and right of the rail (--dpc-head-top, --dpc-head-left), so the name and the slice
+         number are never under them (rule 11) */
+      body.dp-mouse #viewGrid > .viewport-panel {
+        position: relative;
+      }
+      body.dp-mouse #viewGrid > .viewport-panel > .dp-view-head {
+        position: absolute;
+        left: 0;
+        right: 0;
+        top: var(--dpc-head-top, 0px);
+        padding-left: calc(8px + var(--dpc-head-left, 0px));
+        z-index: 12;
+        /* the head lies over the picture, so a second line costs no picture: when the name, the slice number and
+           the buttons do not fit on one line (a narrow view right of the rail, XL text) the buttons go to a
+           second line instead of cutting the name (5.0c ellipsis) */
+        height: auto;
+        min-height: 1.75rem;
+        flex-wrap: wrap;
+        row-gap: 2px;
+      }
+      body.dp-mouse #viewGrid > .viewport-panel > .dp-view-body {
+        height: 100%;
+      }
+
+      /* ---- the dock: #leftBar at the right, from under the top bar cleanly to the workspace bottom (MARVIN 1.3 bug 8) */
+      body.dp-mouse #leftBar {
+        order: 3;
+        margin: calc(var(--dpc-top-h) + 2 * var(--dpc-gap)) var(--dpc-gap) 4px 0;
+        padding: 0;
+        gap: 0;
+        border: 1px solid rgb(var(--dpc-line));
+        border-radius: 8px;
+        background: rgb(var(--dpc-panel));
+        box-shadow: 0 2px 10px rgb(var(--dpc-shadow) / 0.22);
+      }
+      body.dp-mouse #leftBarResizer {
+        order: 2;
+        flex: 0 0 var(--dpc-gap);
+        width: var(--dpc-gap);
+        margin: calc(var(--dpc-top-h) + 2 * var(--dpc-gap)) 0 4px;
+        background: transparent;
+        border: 0;
+      }
+      body.dp-mouse #leftBarResizer::after {
+        left: 4px;
+      }
+      body.dp-mouse.dpc-dock-off #leftBar,
+      body.dp-mouse.dpc-dock-off #leftBarResizer {
+        display: none;
+      }
+      body.dp-mouse #leftBar .dpc-unpinned {
+        display: none !important;
+      }
+      /* a card: the 5.0c section with a pin at the right of its head */
+      .dp-sec {
+        position: relative;
+      }
+      /* the head ends where the pin begins (the pin is not under the head's box: v50xl counts overlaps) */
+      body.dp-mouse .dp-sec > .dp-sec-head {
+        width: calc(100% - 30px);
+      }
+      .dp-sec > .dpc-pin {
+        position: absolute;
+        top: 3px;
+        right: 5px;
+        z-index: 2;
+      }
+      /* ---- the pop-over host and the Show menu float above the pictures */
+      .dpc-pophost {
+        position: fixed;
+        z-index: 47;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding: 6px;
+      }
+      .dpc-pophost.hidden,
+      .dpc-showmenu.hidden {
+        display: none !important;
+      }
+      .dpc-showmenu {
+        position: fixed;
+        z-index: 48;
+      }
+      .dpc-showmenu kbd {
+        font-family: var(--dpc-mono);
+        color: rgb(var(--dpc-text));
+        background: rgb(var(--dpc-badge));
+        border-radius: 4px;
+        padding: 0 4px;
+      }
+      /* ---- the palette (5.6.1): bottom centre of the pictures, the tool's options and the label chips */
+      .dpc-palette {
+        position: fixed;
+        left: 50%;
+        bottom: calc(26px * var(--ts, 1) + 10px);
+        transform: translateX(-50%);
+        max-width: calc(100vw - 2 * (var(--dpc-rail-w) + 2 * var(--dpc-gap)));
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 4px 8px;
+        border-radius: 18px;
+        z-index: 43;
+      }
+      body.dp-mouse:not(.dpc-dock-off) .dpc-palette {
+        left: calc((100vw - var(--dp-left-w) - 2 * var(--dpc-gap)) / 2);
+        max-width: calc(100vw - var(--dp-left-w) - 2 * var(--dpc-gap) - 2 * (var(--dpc-rail-w) + 2 * var(--dpc-gap)));
+      }
+      .dpc-palette.dpc-palette-off {
+        display: none !important;
+      }
+      .dpc-palette-tool:not(.hidden) {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding-right: 8px;
+        border-right: 1px solid rgb(var(--dpc-line));
+      }
+      .dpc-palette #labelsBar {
+        background: transparent;
+        border: 0;
+        padding: 0;
+      }
+      .dpc-palette-labels:empty {
+        display: none;
+      }
+      /* the Brush shape button in the palette is a word button (Disc / Sphere is an option, not a tool) */
+      body.dp-mouse #dpPaletteTool #btnDualBrush {
+        width: auto;
+        height: 30px;
+        padding: 0 10px;
+        gap: 6px;
+        border: 0;
+        border-radius: 8px;
+        color: rgb(var(--dpc-text));
+        background: rgb(var(--dpc-panel2));
+      }
+      body.dp-mouse #dpPaletteTool #btnDualBrush > span:not(.dpc-kbadge) {
+        display: inline;
+      }
+      body.dp-mouse #dpPaletteTool .dpc-kbadge {
+        position: static;
+        margin-left: 2px;
+      }
+      /* ---- the "At the crosshair" card (5.6.7) */
+      .dpc-cross-head {
+        font-size: var(--dpc-fs2);
+        margin-bottom: 6px;
+      }
+      .dpc-readout .dp-file-num {
+        font: 600 calc(10.5px * var(--ts, 1)) var(--dpc-mono);
+        color: rgb(var(--dpc-faint));
+        margin-right: 4px;
+      }
+      /* ---- the Colour card's "Use these colours for all volumes" */
+      #dpUseAll {
+        margin-top: 8px;
+      }
+      /* ---- cards in the dock (260 to 292 px; 5.0c's left bar: 320 px) ---- */
+      /* the painted segmentation's row of the Files card: the name takes the first line (with the eye), the
+         opacity, outline, versions and close go to the second line */
+      body.dp-mouse #layersPanelBody .dp-seg-row .dp-layer-name {
+        flex: 1 1 calc(100% - 40px);
+      }
+      /* a long word button ("New segmentation on this grid…" at XL) breaks onto two lines inside the card */
+      body.dp-mouse #leftBar .dp-btn,
+      body.dp-mouse #dpPopHost .dp-btn {
+        white-space: normal;
+        max-width: 100%;
+      }
+      body.dp-mouse #leftBar .dp-seg-row > [data-act="segversions"],
+      body.dp-mouse #leftBar .dp-seg-row > [data-act="segclose"],
+      body.dp-mouse #dpPopHost .dp-seg-row > [data-act="segversions"],
+      body.dp-mouse #dpPopHost .dp-seg-row > [data-act="segclose"] {
+        order: 11;
+      }
+      /* the Numbers card's slider rows (label, −, slider, +, number; 14_align.js alignSliderRow) in the 260 px
+         dock: the label and the number field may shrink (the label then ends in "…") instead of running out
+         of the card (seen on the iPad-size screenshot, 1180 x 820) */
+      body.dp-mouse #leftBar .dp-align-row .dp-align-label,
+      body.dp-mouse #dpPopHost .dp-align-row .dp-align-label {
+        width: auto;
+        flex: 0 1 4.9rem;
+        min-width: 3.4rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      body.dp-mouse #leftBar .dp-align-row input[type="number"],
+      body.dp-mouse #dpPopHost .dp-align-row input[type="number"] {
+        flex: 0 1 3.6rem;
+        min-width: 2.8rem;
+      }
+      body.dp-mouse #leftBar .dp-align-row input[type="range"],
+      body.dp-mouse #dpPopHost .dp-align-row input[type="range"] {
+        min-width: 16px;
+      }
+      /* the Numbers card's labelled selects ("Layer", "relative to", "centre"; 14_align.js renderAlignPanel):
+         at XL text in the 260 px dock the label goes onto its own line and its select becomes narrower, the
+         chosen file name then ends in "…" (it ran 34 px out of the card at 1024 x 768) */
+      body.dp-mouse #leftBar #alignPanelBody label.flex,
+      body.dp-mouse #dpPopHost #alignPanelBody label.flex {
+        min-width: 0;
+        max-width: 100%;
+      }
+      body.dp-mouse #leftBar #alignPanelBody label.flex > select,
+      body.dp-mouse #dpPopHost #alignPanelBody label.flex > select {
+        min-width: 0;
+        flex: 0 1 auto;
+      }
+      /* the Colour card's palette row (#selectLUT, Inv, palettes): the select may become narrower, so the row
+         stays inside the card at XL text in the 260 px dock (it was 1.3 px out at 1024 x 768) */
+      body.dp-mouse #secBody_vis div:has(> #selectLUT) {
+        min-width: 0;
+        max-width: 100%;
+      }
+      body.dp-mouse #secBody_vis #selectLUT {
+        min-width: 0;
+        flex: 0 1 auto;
+      }
+      /* the Colour card: the histogram with its two numbers (Mmax, Mmin) takes the card's whole width; the
+         over / Auto / under buttons form one row under it */
+      body.dp-mouse .dpc-histrow {
+        flex-wrap: wrap;
+        height: auto;
+      }
+      body.dp-mouse .dpc-histrow > .dpc-histbox {
+        flex: 1 1 100%;
+        height: 8rem;
+      }
+      body.dp-mouse .dpc-histrow > .dpc-histside {
+        width: 100%;
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 4px;
+      }
+      body.dp-mouse .dpc-histrow > .dpc-histside > button {
+        flex: 1 1 auto;
+      }
+      /* the labels bar in the Labels card or the palette: its parts wrap onto more lines instead of running out
+         of the card (5.0c: one line along the window's bottom edge) */
+      body.dp-mouse #labelsBar .dp-footer-left {
+        flex-wrap: wrap;
+        row-gap: 4px;
+      }
+      /* the label chips: in the card they wrap on the card's whole width (5.0c: one scrolling strip) */
+      body.dp-mouse #secBody_labels #labelsBar .dp-quickbar {
+        flex: 1 1 100%;
+      }
+      /* in the card every group of the bar (Erase to, Pressure, Dilate / Erode / 26-N, Change labels…) wraps
+         and is at most as wide as the card */
+      body.dp-mouse #secBody_labels #labelsBar > div,
+      body.dp-mouse #secBody_labels #labelsBar > div > div {
+        flex-wrap: wrap;
+        flex-shrink: 1;
+        min-width: 0;
+        max-width: 100%;
+      }
+      body.dp-mouse #secBody_labels #labelsBar > div > div {
+        margin-left: 0;
+      }
+      body.dp-mouse #secBody_labels #labelsBar {
+        padding: 0;
+        border: 0;
+      }
+
+      /* ---- v5.0d (stage D, WP6, step 7): Register in style D (plan 5.6.4, 5.6.5, 5.6.8) ----
+         Column heads: number and name, T and M (24_register.js regBuild), then the colour line; a column's
+         colour card floats under its head (#regPop) or is pinned into the head (.dpc-in). The 5.0c marks of a
+         volume column (the TARGET badge, the word "moving") give way to T and M; they stay in the page. */
+      body.dp-mouse .dp-reg-col:not(.dp-reg-merged) .dp-reg-title > .dp-reg-badge,
+      body.dp-mouse .dp-reg-col:not(.dp-reg-merged) .dp-reg-title > .dp-reg-sub {
+        display: none;
+      }
+      /* the colour line (5.6.5 "closed"): colour map name, minimum, thin bar, maximum, chevron; the parts of
+         .dpc-cmini, laid out on the 5.0c button (its canvas, its lo / hi spans) with `order` */
+      body.dp-mouse .dp-reg-cbar {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        height: auto;
+        min-height: 18px;
+        border: 0;
+        border-radius: 4px;
+        background: none;
+        font: calc(10.5px * var(--ts, 1)) var(--dpc-mono);
+        color: rgb(var(--dpc-faint));
+      }
+      body.dp-mouse .dp-reg-cbar:hover {
+        color: rgb(var(--dpc-text));
+      }
+      /* the bar takes the line's free width; its flex basis is 0, not its drawn width ("auto"), so the width it was
+         drawn at last time does not change the next layout (the bar is redrawn at the width it gets) */
+      body.dp-mouse .dp-reg-cbar canvas {
+        order: 3;
+        flex: 1 1 0;
+        min-width: 20px;
+        width: auto;
+        height: 4px;
+        border-radius: 2px;
+      }
+      body.dp-mouse .dp-reg-cbar .dpc-lut {
+        order: 1;
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font: var(--dpc-fs2) Inter, system-ui, sans-serif;
+        color: rgb(var(--dpc-muted));
+      }
+      body.dp-mouse .dp-reg-cbar-lo,
+      body.dp-mouse .dp-reg-cbar-hi {
+        position: static;
+        flex: none;
+        padding: 0;
+        font: inherit;
+        color: inherit;
+        text-shadow: none;
+      }
+      body.dp-mouse .dp-reg-cbar-lo {
+        order: 2;
+      }
+      body.dp-mouse .dp-reg-cbar-hi {
+        order: 4;
+      }
+      body.dp-mouse .dp-reg-cbar .dpc-chev {
+        order: 5;
+        flex: none;
+      }
+      /* the Merged head's mode select (the 5.0c mode buttons are .dp-dup) */
+      .dp-reg-modesel {
+        margin-left: auto;
+        height: 24px;
+        font-size: var(--dpc-fs2);
+      }
+      /* the floating colour card of a column (5.6.5 "open"); its width and place: regOpenCard */
+      #regPop.dpc-cpop {
+        position: fixed;
+        z-index: 60;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        font-size: var(--dpc-fs);
+      }
+      .dpc-cpop .dpc-crow {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+      .dpc-cpop .dpc-grow {
+        flex: 1 1 120px;
+      }
+      .dpc-cpop .dpc-numlab {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex: 1 1 96px;
+        min-width: 0;
+        color: rgb(var(--dpc-muted));
+        font-size: var(--dpc-fs2);
+      }
+      .dpc-cpop .dpc-num {
+        width: 100%;
+        min-width: 0;
+        font-family: var(--dpc-mono);
+      }
+      .dpc-cpop .dpc-ib {
+        width: 28px;
+        height: 28px;
+      }
+      .dpc-cpop .dpc-sm-tb {
+        height: 28px;
+        padding: 0 10px;
+        background: rgb(var(--dpc-panel2));
+      }
+      .dpc-cpop .dpc-hist canvas {
+        cursor: ew-resize;
+        touch-action: none;
+      }
+      .dpc-cpop .dpc-labline input[type="range"] {
+        flex: 1 1 70px;
+        min-width: 50px;
+      }
+      .dpc-cpop .dpc-labeye svg {
+        width: 14px;
+        height: 14px;
+      }
+      .dpc-cpop .dpc-labtable {
+        flex: 0 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      /* a card pinned into a head (5.6.5 "pinned"): it may be narrower than 284 px in a narrow column; its rows
+         wrap instead of being cut */
+      .dp-reg-head .dpc-cpop.dpc-in {
+        min-width: 0;
+        max-width: 100%;
+      }
+      .dp-reg-head .dpc-cpop.dpc-in .dpc-card-head {
+        height: 22px;
+      }
+      /* the Register bar: in style D it is not shown above the columns; the rail's Rows / Link open it in
+         #dpcRegPop (34_canvasplus.js dpcOpenRegBar), each with its own parts (data-reg-part) */
+      body.dp-mouse #regGrid > #regBar {
+        display: none;
+      }
+      .dpc-regpop {
+        position: fixed;
+        z-index: 47;
+        min-width: 210px;
+        padding: 10px 12px;
+      }
+      .dpc-regpop #regBar {
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 8px;
+        min-height: 0;
+        overflow: visible;
+        font-size: var(--dpc-fs);
+        color: rgb(var(--dpc-text));
+      }
+      #regBar.dpc-part-rows [data-reg-part="link"],
+      #regBar.dpc-part-link [data-reg-part="rows"],
+      .dpc-regpop .dp-reg-hint:empty {
+        display: none;
+      }
+
+      /* =====================================================================
+         v5.0d (stage D, WP6, step 8 of plan 5.6.9): the view heads as hover bars (plan 5.6.8, "View heads").
+         Mouse layout only. Each picture shows its name and its slice number, each on a small solid tag of the
+         theme (rule 8: readable over a bright picture; the slice background is a setting of its own). The voxel
+         plane, the mm position and the word "Slice" (.dpc-hx) and the buttons (.dpc-hov) appear while the
+         pointer is on the view, while a control of the view has the keyboard focus, or after a tap on the name
+         on a touch device (.dpc-hover, 34_canvasplus.js). The buttons keep their place when hidden (opacity),
+         so showing them moves nothing. The head lets the pointer through where it draws nothing: the picture
+         under it can be clicked. --dpc-foot (34_canvasplus.js dpcPlaceCornerTexts) = the px of the view's
+         bottom under the hint pill, the palette or the readout.
+         ===================================================================== */
+      body.dp-mouse #viewGrid > .viewport-panel > .dp-view-head {
+        background: transparent;
+        border-bottom: 0;
+        pointer-events: none;
+        padding-top: 4px;
+        padding-right: 6px;
+        align-items: flex-start;
+      }
+      body.dp-mouse #viewGrid > .viewport-panel > .dp-view-head > * {
+        pointer-events: auto;
+      }
+      /* the name tag and the slice tag */
+      body.dp-mouse #viewGrid .dp-view-head > div:first-child:not(.dp-seg-tabs),
+      body.dp-mouse #viewGrid .dp-view-head .dpc-slicenum {
+        background: rgb(var(--dpc-panel));
+        border: 1px solid rgb(var(--dpc-line));
+        border-radius: 7px;
+        padding: 1px 7px;
+        line-height: 1.35;
+      }
+      body.dp-mouse #viewGrid .dp-view-head > div:first-child > span.font-semibold {
+        color: rgb(var(--dpc-text));
+        font-weight: 500;
+        font-size: var(--dpc-fs2);
+      }
+      body.dp-mouse #viewGrid .dp-view-head .dpc-slicenum {
+        order: 9;
+        color: rgb(var(--dpc-muted));
+        font-family: var(--dpc-mono);
+        font-size: var(--dpc-fs2);
+      }
+      body.dp-mouse #viewGrid .dp-view-head .dpc-slicenum b {
+        color: rgb(var(--dpc-text));
+        font-weight: 500;
+      }
+      /* the parts shown on hover only */
+      body.dp-mouse #viewGrid .dp-view-head .dpc-hx {
+        display: none;
+      }
+      body.dp-mouse #viewGrid > .viewport-panel:is(:hover, .dpc-hover, :has(:focus-visible)) .dp-view-head .dpc-hx {
+        display: inline;
+      }
+      body.dp-mouse #viewGrid .dpc-hov {
+        opacity: 0;
+        transition: opacity 0.12s;
+      }
+      body.dp-mouse #viewGrid > .viewport-panel:is(:hover, .dpc-hover, :has(:focus-visible)) .dpc-hov {
+        opacity: 1;
+      }
+      /* a pen or a finger cannot see a hidden button: it takes no tap until the bar is shown */
+      body.dp-mouse.dpc-touchdev #viewGrid > .viewport-panel:not(.dpc-hover) .dpc-hov {
+        pointer-events: none;
+      }
+      /* the buttons of the bar: solid theme buttons (also "Clone Z+1" and "+ Label surface", tinted in 5.0c) */
+      body.dp-mouse #viewGrid .dp-view-head button.dpc-hov,
+      body.dp-mouse #viewGrid .dp-view-head .dpc-hov button,
+      body.dp-mouse #btnFit3D {
+        background: rgb(var(--dpc-panel));
+        border: 1px solid rgb(var(--dpc-line));
+        border-radius: 7px;
+        color: rgb(var(--dpc-text));
+      }
+      body.dp-mouse #viewGrid .dp-view-head button.dpc-hov:hover,
+      body.dp-mouse #viewGrid .dp-view-head .dpc-hov button:hover,
+      body.dp-mouse #btnFit3D:hover {
+        background: rgb(var(--dpc-panel2));
+      }
+      body.dp-mouse #viewGrid .dp-view-head .dpc-hov button.dp-on {
+        color: rgb(var(--dpc-accent-text));
+      }
+      /* the zoom badge: "Fit" only on hover, a zoom ("250%") always; both above the bottom band */
+      body.dp-mouse .dp-zoom-badge {
+        bottom: calc(6px + var(--dpc-foot, 0px));
+        background: rgb(var(--dpc-panel));
+        border-color: rgb(var(--dpc-line));
+        color: rgb(var(--dpc-muted));
+        font-family: var(--dpc-mono);
+      }
+      body.dp-mouse .dp-zoom-badge.dpc-fitted {
+        opacity: 0;
+      }
+      body.dp-mouse .viewport-panel:is(:hover, .dpc-hover) .dp-zoom-badge.dpc-fitted,
+      body.dp-mouse :hover > .dp-zoom-badge.dpc-fitted,
+      body.dp-mouse .dp-zoom-badge.dpc-fitted:focus-visible {
+        opacity: 1;
+      }
+      body.dp-mouse #btnFit3D {
+        bottom: calc(8px + var(--dpc-foot, 0px));
+      }
+      /* v5.0d (stage D, builder E, part C): the plane name of a Register view ("Coronal", bottom right corner of
+         its cell) stays above the bottom band too; --dpc-foot is set on each .dp-reg-cell by dpcPlaceCornerTexts
+         (34_canvasplus.js). 3px = its 5.0c place (.dp-reg-plane above), unchanged where no part of the band lies
+         over the cell. */
+      body.dp-mouse .dp-reg-plane {
+        bottom: calc(3px + var(--dpc-foot, 0px));
+      }
+      /* the thin slice slider at the view's right edge: under the head, above the bottom band */
+      body.dp-mouse #viewGrid .dp-slicebar {
+        background: transparent;
+        border-left: 0;
+        padding-top: calc(var(--dpc-head-top, 0px) + 2.25rem);
+        padding-bottom: calc(6px + var(--dpc-foot, 0px));
+      }
+      body.dp-mouse #viewGrid .dp-slicebar-end {
+        display: none;
+      }
+
+      /* =====================================================================
+         v5.0d (stage D, WP6, step 9 of plan 5.6.9): the hint pill and the readout replace the status line
+         (plan 5.6.7), the help layer (rule 9), the start screen as five short cards (5.6.8), empty states.
+         Mouse layout only (the parts are .dpc-only; the Touch layout keeps the 5.0c status line and start
+         screen). The bottom band: hint pill at the left (right of the rail), palette at the centre, readout at
+         the right (left of the dock when the dock is shown); the palette moves up a row when they would meet
+         (34_canvasplus.js dpcPlaceFoot: class dpc-palette-up).
+         ===================================================================== */
+      body:not(.dp-mouse) .dpc-only,
+      body.dp-mouse .dpc-not-mouse {
+        display: none !important;
+      }
+      body.dp-mouse #statusLine {
+        display: none;
+      }
+      /* the count beside the Undo arrow: its number is in Undo's tip (27_record.js recPaintTopBar) */
+      body.dp-mouse #lblUndoCount {
+        display: none;
+      }
+      .dpc-hintpill,
+      .dpc-readout-pill {
+        position: fixed;
+        /* MARVIN 1.2: inside the bottom strip (--dpc-foot-h = 30 px pill + 4 px above and below), no longer
+           12 px (--dpc-gap) up over the pictures */
+        bottom: 4px;
+        z-index: 42;
+        min-height: calc(30px * var(--ts, 1));
+        display: flex;
+        align-items: center;
+        padding: 4px 12px;
+        border-radius: 15px;
+        font-size: var(--dpc-fs2);
+        white-space: nowrap;
+        overflow: hidden;
+      }
+      .dpc-hintpill {
+        left: calc(var(--dpc-rail-w) + 2 * var(--dpc-gap));
+        max-width: min(30vw, 440px);
+        color: rgb(var(--dpc-muted));
+        text-overflow: ellipsis;
+        display: block;
+        line-height: calc(22px * var(--ts, 1));
+      }
+      /* (step 10) the readout may take the band up to 160 px right of the rail (the hint pill ends before it,
+         dpcPlaceFoot); 5.0d step 9 had 44vw, which cut the values at 1180 and 1024 px */
+      .dpc-readout-pill {
+        right: var(--dpc-gap);
+        max-width: calc(100vw - var(--dpc-rail-w) - 3 * var(--dpc-gap) - 160px);
+        gap: 10px;
+        color: rgb(var(--dpc-text));
+        font-family: var(--dpc-mono);
+        cursor: pointer;
+      }
+      body.dp-mouse:not(.dpc-dock-off) .dpc-readout-pill {
+        right: calc(var(--dp-left-w) + 3 * var(--dpc-gap));
+        max-width: calc(100vw - var(--dp-left-w) - 2 * (var(--dpc-rail-w) + 3 * var(--dpc-gap)));
+      }
+      .dpc-readout-pill:hover {
+        background: rgb(var(--dpc-panel2));
+      }
+      .dpc-hintpill.hidden,
+      .dpc-readout-pill.hidden {
+        display: none;
+      }
+      /* (step 10) no room left of the readout (dpcPlaceFoot): the hint is not drawn; its text stays its tip */
+      .dpc-hintpill.dpc-hint-squeezed {
+        display: none;
+      }
+      .dpc-ro-pos {
+        color: rgb(var(--dpc-muted));
+      }
+      /* (step 10) a value list wider than the pill fades out over its last 28 px (class set by dpcPlaceFoot) instead
+         of ending in the middle of a letter; the mask uses only its alpha (no colour of its own, so no theme
+         variable); the whole list is in the readout's tip and in the card At the crosshair */
+      .dpc-ro-vals.dpc-ro-cut {
+        -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+        mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent);
+      }
+      .dpc-ro-pos:empty {
+        display: none;
+      }
+      .dpc-ro-vals {
+        display: flex;
+        gap: 10px;
+        min-width: 0;
+        overflow: hidden;
+      }
+      .dpc-ro-v {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+      }
+      .dpc-ro-v b {
+        color: rgb(var(--dpc-faint));
+        font-weight: 600;
+      }
+      /* the "·" between the files is drawn here, so it is not a word of the page (textLoad counts text nodes) */
+      .dpc-ro-v + .dpc-ro-v::before,
+      .dpc-ro-pos:not(:empty) + .dpc-ro-vals > .dpc-ro-v:first-child::before {
+        content: "·";
+        color: rgb(var(--dpc-faint));
+        margin-right: 6px;
+      }
+      /* the memory text: only near the limit (amber, the 5.0c colour of .dp-mem-high) */
+      .dpc-readout-pill #memUse:not(.dp-mem-high) {
+        display: none;
+      }
+      .dpc-readout-pill #memUse {
+        font-family: var(--dpc-mono);
+      }
+      /* the palette sits in the bottom strip (MARVIN 1.2: 4 px from the bottom, like the pills) or, when it would
+         meet the hint pill or the readout (dpcPlaceFoot), one row above the strip, over the pictures' bottom edge */
+      .dpc-palette {
+        bottom: 4px;
+      }
+      .dpc-palette.dpc-palette-up {
+        bottom: calc(var(--dpc-foot-h, 38px) + 4px);
+      }
+      /* hidden while no picture is on screen: the start screen, a text page (Instructions, Examples, About),
+         the help layer's own tags stay */
+      body.dp-start-open .dpc-hintpill,
+      body.dp-start-open .dpc-readout-pill,
+      body.dp-start-open .dpc-palette,
+      body.dp-guide-open .dpc-hintpill,
+      body.dp-guide-open .dpc-readout-pill,
+      body.dp-guide-open .dpc-palette {
+        display: none !important;
+      }
+      /* ---- empty states of the cards */
+      .dpc-empty {
+        color: rgb(var(--dpc-muted));
+        font-size: var(--dpc-fs2);
+        padding: 4px 0;
+      }
+      /* ---- the help layer: the page dims, each group gets a tag (name + one line) */
+      .dpc-helplayer {
+        position: fixed;
+        inset: 0;
+        z-index: 70;
+        background: rgb(var(--dpc-shadow) / 0.55);
+        cursor: pointer;
+      }
+      .dpc-helplayer.hidden {
+        display: none;
+      }
+      .dpc-helptag {
+        position: absolute;
+        max-width: 250px;
+        padding: 6px 10px;
+        border-radius: 9px;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        font-size: var(--dpc-fs2);
+        pointer-events: none;
+      }
+      .dpc-helptag b {
+        color: rgb(var(--dpc-text));
+        font-size: var(--dpc-fs);
+        font-weight: 600;
+      }
+      .dpc-helptag small {
+        color: rgb(var(--dpc-muted));
+        font-size: var(--dpc-fs2);
+      }
+      .dpc-helpclose {
+        position: absolute;
+        left: 50%;
+        bottom: 24px;
+        transform: translateX(-50%);
+        padding: 6px 14px;
+        border-radius: 15px;
+        color: rgb(var(--dpc-text));
+        font-size: var(--dpc-fs2);
+      }
+      /* ---- the start screen: five short cards in one row, the title and a short line above */
+      body.dp-mouse .dp-start {
+        background: rgb(var(--dpc-bg));
+      }
+      body.dp-mouse .dp-start-inner {
+        max-width: 860px;
+      }
+      body.dp-mouse .dp-start-title {
+        color: rgb(var(--dpc-text));
+        font-size: calc(22px * var(--ts, 1));
+        font-weight: 600;
+      }
+      body.dp-mouse .dp-start-sub {
+        color: rgb(var(--dpc-muted));
+        font-size: var(--dpc-fs);
+      }
+      body.dp-mouse .dp-start-tiles {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 10px;
+      }
+      body.dp-mouse .dp-tile {
+        min-height: 96px;
+        padding: 14px;
+        gap: 10px;
+        background: rgb(var(--dpc-panel));
+        border-color: rgb(var(--dpc-line));
+        color: rgb(var(--dpc-text));
+      }
+      body.dp-mouse .dp-tile:hover,
+      body.dp-mouse .dp-tile:focus-visible {
+        background: rgb(var(--dpc-panel2));
+        border-color: rgb(var(--dpc-accent) / 0.7);
+      }
+      body.dp-mouse .dp-tile svg {
+        color: rgb(var(--dpc-accent-text));
+      }
+      body.dp-mouse .dp-tile b {
+        color: rgb(var(--dpc-text));
+        font-size: var(--dpc-fs);
+        font-weight: 500;
+      }
+      body.dp-mouse .dp-tile > span {
+        display: none;
+      }
+      body.dp-mouse .dp-start-foot {
+        color: rgb(var(--dpc-muted));
+        font-size: var(--dpc-fs2);
+      }
+      @media (max-width: 1100px) {
+        body.dp-mouse .dp-start-tiles {
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+        }
+      }
+      /* (step 8) the voxel plane " · YZ" is part of the view's name: in the Touch layout the name gives way with
+         the name's own ellipsis (5.0c), the inner span with it */
+      .dp-view-head .dpc-hx {
+        text-overflow: inherit;
+      }
+
+      /* ---------- v5.0d (stage D, WP6, step 9): the dialogs in the Mouse layout (plan 5.6.7, "new parts") ----------
+         The dialogs keep their content and logic. In the Mouse layout their box takes the parts of style D: the
+         floating-panel background, line and shadow of the theme (the --dpc-* variables of all four themes), the
+         larger corner, and a header without the old divider colour. The text diet: the sub-lines of the headers of
+         "Open files" and "Save moved volume" became the title's tip (page.html, data-tip; .dpc-not-mouse hides
+         the line). The Touch layout keeps 5.0c's dialogs. */
+      body.dp-mouse [id$="Modal"] > div:first-child {
+        background: rgb(var(--dpc-panel));
+        border-color: rgb(var(--dpc-line));
+        border-radius: calc(var(--dpc-radius) + 2px);
+        box-shadow: 0 18px 48px rgb(var(--dpc-shadow) / 0.45);
+        color: rgb(var(--dpc-text));
+      }
+      body.dp-mouse [id$="Modal"] > div:first-child > div:first-child {
+        border-bottom-color: rgb(var(--dpc-line));
+      }
+
+      /* ---------- v5.0d (stage D, WP6, step 10): narrow windows and touch devices (rule 12 of 5.6.0) ----------
+         The drawer: below 1,000 px of window width (34_canvasplus.js dpcDrawerMode sets body.dpc-drawer) the dock
+         leaves the row of the views (so the pictures keep the whole width) and opens over them at the right while
+         body.dpc-drawer-open is set; dpcRefresh sets body.dpc-dock-off while it is closed, so the palette and the
+         readout use the whole width then. Above the palette (43), the readout (42) and the top bar (45), under
+         the pop-overs (47), the Show menu (48) and the dialogs (z-50). */
+      body.dp-mouse.dpc-drawer #leftBar {
+        position: fixed;
+        right: var(--dpc-gap);
+        top: calc(var(--dpc-top-h) + 2 * var(--dpc-gap));
+        bottom: var(--dpc-gap);
+        margin: 0;
+        z-index: 46;
+        width: min(var(--dp-left-w), calc(100vw - var(--dpc-rail-w) - 4 * var(--dpc-gap)));
+        max-width: none;
+        box-shadow: 0 18px 48px rgb(var(--dpc-shadow) / 0.55);
+      }
+      body.dp-mouse.dpc-drawer #leftBarResizer {
+        display: none;
+      }
+      /* with the drawer open, the readout and the palette stay left of it (the rules for a shown dock) and the
+         readout uses the drawer's width (the dock's width --dp-left-w of 18_leftbar.js, at most the window less
+         the rail) */
+      body.dp-mouse.dpc-drawer.dpc-drawer-open .dpc-readout-pill {
+        right: calc(min(var(--dp-left-w), calc(100vw - var(--dpc-rail-w) - 4 * var(--dpc-gap))) + 2 * var(--dpc-gap));
+      }
+      /* the rail's drawer button: only in drawer mode and when a card is pinned */
+      body:not(.dpc-drawer-has) #dpDrawerBtn {
+        display: none !important;
+      }
+      /* Touch devices in the Mouse layout (body.dpc-touchdev, 34_canvasplus.js dpcTouchDevice): every target at
+         least 40 px (rule 12): the rail, the top bar, the hover bars of the views, the pins, the palette, the
+         Show menu. The rail and the top bar grow with them (--dpc-rail-w, --dpc-top-h). The key badges show
+         only after a key of a real keyboard was pressed (body.dpc-kbd-seen). */
+      body.dp-mouse.dpc-touchdev {
+        --dpc-top-h: 54px;
+        --dpc-rail-w: 52px;
+      }
+      body.dp-mouse.dpc-touchdev #toolStrip .dp-tool,
+      body.dp-mouse.dpc-touchdev #topBar button,
+      body.dp-mouse.dpc-touchdev #viewGrid .dp-view-head button,
+      body.dp-mouse.dpc-touchdev #btnFit3D,
+      body.dp-mouse.dpc-touchdev .dpc-pin,
+      body.dp-mouse.dpc-touchdev #dpPalette button,
+      body.dp-mouse.dpc-touchdev #dpShowMenu button,
+      body.dp-mouse.dpc-touchdev #dpReadout {
+        min-width: 40px;
+        min-height: 40px;
+      }
+      body.dp-mouse.dpc-touchdev #toolStrip .dp-tool {
+        width: 40px;
+        height: 40px;
+      }
+      body.dp-mouse.dpc-touchdev .dpc-chip {
+        height: 40px;
+      }
+      body.dp-mouse.dpc-touchdev:not(.dpc-kbd-seen) .dpc-kbadge {
+        display: none;
+      }
+
+      /* v5.0d (stage D, WP6, extra): Settings > Layout > Pinned cards: the rows of the Show menu (dpcShowMenuHtml)
+         in a column, the same parts (.dpc-chkrow, .dpc-seg) as in the menu */
+      .dpc-setshow {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        min-width: 220px;
+      }
+
+      /* ---------- v5.0d (stage D, WP6, extra): the Numbers card of style D (plan 5.6.8; 14_align.js) ----------
+         The shifts, turns and scales are number fields: the slider of each row (still in the page with its
+         handler) is not drawn, and the row's − and + show while the pointer is on the row or a field of it has
+         the focus (opacity, so nothing moves). "⋯" (.dpc-nummore) opens a short list: Flip x / y / z, Invert,
+         "Write into the file's header" (Bake), Reset. The folds Nudge and Matrix are <details>. */
+      body.dp-mouse #alignPanelBody .dp-align-row input[type="range"] {
+        display: none;
+      }
+      body.dp-mouse #alignPanelBody .dp-align-row .dp-step-btn {
+        opacity: 0;
+        transition: opacity 0.12s;
+      }
+      body.dp-mouse #alignPanelBody .dp-align-row:is(:hover, :focus-within) .dp-step-btn {
+        opacity: 1;
+      }
+      body.dp-mouse #alignPanelBody .dp-align-row .dp-align-label {
+        flex: 1 1 auto;
+      }
+      body.dp-mouse.dpc-touchdev #alignPanelBody .dp-align-row .dp-step-btn {
+        opacity: 1;
+      }
+      .dpc-nummore {
+        position: relative;
+        align-self: flex-start;
+      }
+      .dpc-nummore > summary {
+        list-style: none;
+        cursor: pointer;
+        min-width: 2rem;
+        text-align: center;
+      }
+      .dpc-nummore > summary::-webkit-details-marker {
+        display: none;
+      }
+      .dpc-nummore-list {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-top: 4px;
+        padding: 6px;
+        border: 1px solid rgb(var(--dpc-line));
+        border-radius: 10px;
+        background: rgb(var(--dpc-panel2));
+      }
+
+      /* =====================================================================
+         MARVIN 1.3:
+         - Dedicated Label Columns in Register (.dp-reg-labcol)
+         - Synchronized Crosshair | Pointer | Both Readout (.dpc-ro-seg, .dpc-readout-both, .dpc-ro-ptr)
+         - Professional Right-Bar Inspector Redesign Variant B1 (#dpcInsBar, flat hairlines, no rainbow borders)
+         ===================================================================== */
+      .dp-ico-svg {
+        width: 14px;
+        height: 14px;
+        display: block;
+        flex: none;
+      }
+      .dp-icon-btn.dp-ico-off {
+        opacity: 0.45;
+      }
+      .dp-lut-bounds {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding-top: 2px;
+      }
+      .dp-lut-bounds .dp-lut-num {
+        position: static;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex: 1 1 0;
+        min-width: 0;
+        justify-content: space-between;
+      }
+      .dp-lut-bounds .dp-lut-input {
+        width: 4.5rem;
+        min-width: 0;
+        flex: 1 1 auto;
+      }
+
+      /* Dedicated Register label columns */
+      .dp-reg-col.dp-reg-labcol {
+        border-color: rgb(var(--b-slate-700) / 0.85);
+      }
+      .dp-reg-labpill {
+        flex: none;
+        font-size: calc(9px * var(--ts, 1));
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        padding: 1px 5px;
+        border-radius: 3px;
+        background: rgb(var(--dpc-accent, var(--c-sky-500)) / 0.16);
+        color: rgb(var(--dpc-accent-text, var(--t-sky-300)));
+      }
+      .dp-reg-labhost {
+        flex: none;
+        font-size: calc(10px * var(--ts, 1));
+        font-family: var(--dpc-mono, monospace);
+        color: rgb(var(--dpc-faint, var(--t-slate-400)));
+        white-space: nowrap;
+      }
+      .dp-reg-labctrls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px;
+        min-height: 18px;
+      }
+      .dp-reg-lchip {
+        padding: 1px 6px;
+        border-radius: 4px;
+        border: 1px solid rgb(var(--dpc-line, var(--b-slate-700)));
+        background: rgb(var(--dpc-panel2, var(--c-slate-900)));
+        color: rgb(var(--dpc-muted, var(--t-slate-300)));
+        font-size: calc(10px * var(--ts, 1));
+        line-height: 1.4;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .dp-reg-lchip.dp-on {
+        background: rgb(var(--dpc-accent, var(--c-sky-500)) / 0.16);
+        border-color: rgb(var(--dpc-accent, var(--c-sky-400)) / 0.55);
+        color: rgb(var(--dpc-accent-text, var(--t-sky-300)));
+      }
+      .dp-reg-lopa {
+        display: inline-flex;
+        align-items: center;
+        margin-left: auto;
+        min-width: 44px;
+        flex: 0 1 56px;
+      }
+      .dp-reg-lopa input[type="range"] {
+        width: 100%;
+        min-width: 40px;
+      }
+
+      /* Synchronized Crosshair | Pointer | Both readout controls */
+      .dpc-cross-top {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        margin-bottom: 4px;
+      }
+      .dpc-ro-seg {
+        display: inline-flex;
+        padding: 2px;
+        border-radius: 6px;
+        background: rgb(var(--dpc-panel2, var(--c-slate-900)));
+        border: 1px solid rgb(var(--dpc-line, var(--b-slate-800)));
+        gap: 2px;
+        width: 100%;
+      }
+      .dpc-ro-mbtn {
+        flex: 1 1 0;
+        padding: 2px 6px;
+        border-radius: 4px;
+        border: 0;
+        background: transparent;
+        color: rgb(var(--dpc-muted, var(--t-slate-400)));
+        font-size: calc(10.5px * var(--ts, 1));
+        font-weight: 500;
+        cursor: pointer;
+        text-align: center;
+        white-space: nowrap;
+      }
+      .dpc-ro-mbtn:hover {
+        color: rgb(var(--dpc-text, var(--t-slate-100)));
+      }
+      .dpc-ro-mbtn.dp-on {
+        background: rgb(var(--dpc-accent, var(--c-sky-500)) / 0.18);
+        color: rgb(var(--dpc-accent-text, var(--t-sky-300)));
+        font-weight: 600;
+      }
+      .dpc-ro-coords {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 2px 8px;
+        padding: 4px 6px;
+        margin-bottom: 5px;
+        border-radius: 5px;
+        background: rgb(var(--dpc-panel2, var(--c-slate-900)) / 0.7);
+        border: 1px solid rgb(var(--dpc-line, var(--b-slate-800)) / 0.7);
+        font-family: var(--dpc-mono, monospace);
+        font-size: calc(10.5px * var(--ts, 1));
+        font-variant-numeric: tabular-nums;
+      }
+      .dpc-ro-ck {
+        color: rgb(var(--dpc-faint, var(--t-slate-500)));
+        font-family: Inter, system-ui, sans-serif;
+        font-size: calc(10px * var(--ts, 1));
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .dpc-ro-cv {
+        color: rgb(var(--dpc-text, var(--t-slate-200)));
+        text-align: right;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+      }
+      .dpc-ro-cptr {
+        color: rgb(var(--dpc-accent-text, var(--t-sky-300)));
+      }
+      .dpc-readout {
+        grid-template-columns: minmax(6.2em, 1fr) minmax(0, auto) auto;
+        font-variant-numeric: tabular-nums;
+      }
+      .dpc-readout.dpc-readout-both {
+        grid-template-columns: minmax(6em, 1fr) minmax(0, auto) minmax(0, auto);
+        gap: 3px 8px;
+      }
+      .dpc-ro-th {
+        font-size: calc(9.5px * var(--ts, 1));
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: rgb(var(--dpc-faint, var(--t-slate-500)));
+        padding-bottom: 2px;
+        border-bottom: 1px solid rgb(var(--dpc-line, var(--b-slate-800)) / 0.7);
+      }
+      .dpc-ro-th.dpc-ro-r {
+        text-align: right;
+      }
+      .dpc-readout .dpc-p {
+        font: var(--dpc-fs2) var(--dpc-mono);
+        color: rgb(var(--dpc-accent-text, var(--t-sky-300)));
+        text-align: right;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        min-width: 0;
+      }
+      .dpc-readout .dpc-p.dpc-p-dim {
+        color: rgb(var(--dpc-faint, var(--t-slate-500)));
+      }
+      .dpc-ro-ptr {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding-left: 8px;
+        border-left: 1px solid rgb(var(--dpc-line));
+        color: rgb(var(--dpc-accent-text));
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+      }
+      .dpc-ro-ptr.hidden {
+        display: none;
+      }
+
+      /* Right-Bar Inspector Redesign Variant B1 (Mouse layout only — Touch stays untouched) */
+      .dpc-ins-bar {
+        display: flex;
+        flex-direction: column;
+        border-bottom: 1px solid rgb(var(--dpc-line));
+        background: rgb(var(--dpc-panel));
+        flex: none;
+      }
+      .dpc-ins-top {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 5px 8px 3px 10px;
+      }
+      .dpc-ins-title {
+        font-size: calc(10px * var(--ts, 1));
+        font-weight: 700;
+        letter-spacing: 0.07em;
+        text-transform: uppercase;
+        color: rgb(var(--dpc-faint));
+        margin-right: auto;
+      }
+      .dpc-ins-act {
+        padding: 1px 6px;
+        border-radius: 4px;
+        border: 1px solid rgb(var(--dpc-line));
+        background: transparent;
+        color: rgb(var(--dpc-muted));
+        font-size: calc(10px * var(--ts, 1));
+        font-weight: 500;
+        cursor: pointer;
+      }
+      .dpc-ins-act:hover {
+        color: rgb(var(--dpc-text));
+      }
+      .dpc-ins-act.dp-on {
+        background: rgb(var(--dpc-accent) / 0.16);
+        border-color: rgb(var(--dpc-accent) / 0.5);
+        color: rgb(var(--dpc-accent-text));
+      }
+      .dpc-ins-hide {
+        width: 22px;
+        height: 22px;
+        border-radius: 5px;
+        display: grid;
+        place-items: center;
+        color: rgb(var(--dpc-muted));
+        background: transparent;
+        border: 0;
+        cursor: pointer;
+      }
+      .dpc-ins-hide:hover {
+        background: rgb(var(--t-white) / 0.07);
+        color: rgb(var(--dpc-text));
+      }
+      .dpc-ins-hide svg {
+        width: 14px;
+        height: 14px;
+      }
+      .dpc-ins-tabs {
+        display: flex;
+        align-items: stretch;
+        gap: 2px;
+        padding: 0 6px;
+      }
+      .dpc-ins-tab {
+        flex: 1 1 0;
+        min-width: 0;
+        padding: 5px 4px 6px;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        background: transparent;
+        color: rgb(var(--dpc-muted));
+        font-size: calc(11px * var(--ts, 1));
+        font-weight: 500;
+        cursor: pointer;
+        text-align: center;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .dpc-ins-tab:hover {
+        color: rgb(var(--dpc-text));
+      }
+      .dpc-ins-tab.dp-on {
+        color: rgb(var(--dpc-accent-text));
+        border-bottom-color: rgb(var(--dpc-accent));
+        font-weight: 600;
+      }
+      /* Flat hairline Inspector surface: eliminate 3 px rainbow borders and nested rounded card clutter */
+      body.dp-mouse #leftBar > .dp-sec {
+        border: 0;
+        border-left: 0;
+        border-bottom: 1px solid rgb(var(--dpc-line));
+        border-radius: 0;
+        background: transparent;
+      }
+      body.dp-mouse #leftBar > .dp-sec:last-of-type {
+        border-bottom: 0;
+      }
+      body.dp-mouse #dpPopHost > .dp-sec {
+        border: 0;
+        border-left: 0;
+        border-radius: 0;
+        background: transparent;
+      }
+      body.dp-mouse #leftBar .dp-sec-head,
+      body.dp-mouse #dpPopHost .dp-sec-head {
+        padding: 7px 10px;
+        color: rgb(var(--dpc-muted));
+        font-size: calc(10.5px * var(--ts, 1));
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+      }
+      body.dp-mouse #leftBar .dp-sec-head:hover,
+      body.dp-mouse #dpPopHost .dp-sec-head:hover {
+        border-radius: 0;
+        background: rgb(var(--t-white) / 0.035);
+      }
+      body.dp-mouse #leftBar .dp-sec-chev,
+      body.dp-mouse #dpPopHost .dp-sec-chev {
+        color: rgb(var(--dpc-faint));
+      }
+      body.dp-mouse #leftBar .dp-sec-body,
+      body.dp-mouse #dpPopHost .dp-sec-body {
+        padding: 2px 10px 10px;
+        gap: 6px;
+      }
+      body.dp-mouse #leftBar .dp-sec-body > div.rounded-xl,
+      body.dp-mouse #dpPopHost .dp-sec-body > div.rounded-xl {
+        border-radius: 6px;
+        border: 1px solid rgb(var(--dpc-line) / 0.65);
+        background: rgb(var(--dpc-panel2) / 0.45);
+        padding: 8px;
+      }
+      body.dp-mouse #leftBar .dp-panel,
+      body.dp-mouse #dpPopHost .dp-panel,
+      body.dp-mouse #leftBar .dp-layer-detail,
+      body.dp-mouse #dpPopHost .dp-layer-detail {
+        border-radius: 6px;
+        border-color: rgb(var(--dpc-line) / 0.7);
+        background: rgb(var(--dpc-panel2) / 0.4);
+      }
+      /* B1 Tabbed Mode: keep Readout (#sec_cross) pinned at the top, show only the active tab below it */
+      body.dp-mouse.dpc-ins-tabbed #leftBar > .dp-sec:not(.dpc-tab-active):not(#sec_cross) {
+        display: none !important;
+      }
+      /* Deduplicate #layerValues in Mouse layout whenever Readout (#sec_cross) is already shown in the dock */
+      body.dp-mouse #leftBar:has(#sec_cross:not(.dpc-unpinned)) #layerValues {
+        display: none;
+      }
+      /* Hide Display-only Compare controls inside Register Numbers card while Register Columns is active */
+      body.dp-reg-on .dp-reg-col-hide {
+        display: none !important;
+      }

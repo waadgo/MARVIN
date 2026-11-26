@@ -1,0 +1,337 @@
+# Changelog
+
+Only MARVIN 1.3 is distributed. The earlier versions, under the name MNI DisplayPad, are described here for
+reference; their pages are not part of this release.
+
+## MARVIN 1.3 (2026-11-22)
+
+MARVIN 1.2 with verified safe file saving, the fixed View menu, synchronized Crosshair / Pointer / Both readouts,
+workstation path browsing, the Inspector redesign and dedicated Register label columns.
+
+- **View menu fixed & unified verified safe file saving (`safeSaveFile`):** the top-right **View ▾** dropdown now
+  renders as a viewport-clamped floating menu (no longer clipped by `#topBar`) and `Save view…` is enabled in
+  Register as well as Display. Every file-saving action across MARVIN (PNG picture, view JSON, volume calculator
+  outputs, NIfTI/MINC exports, transforms, moved/resampled volumes, landmarks, 3D meshes, colour tables, settings,
+  keys and segmentation exports) goes through one confirmation workflow:
+  - *Launcher-connected (`marvin_open.py`):* live pre-flight `/api/save_check` (folder existence, allowed root,
+    write permission, free disk space, overwrite guard with explicit checkbox), inline `/api/browse` folder picker,
+    and atomic temp-file write + `fsync` + mode `600` + post-write byte-count verification.
+  - *Standalone Chrome/Edge:* OS Save-As picker (`showSaveFilePicker`) or verified project folder handle with
+    post-write byte verification.
+  - *Unverified browsers (`file://`, Firefox, Safari/iPad):* explicit warning banner explaining that destination
+    and write permissions cannot be verified, copy-ready Local and SSH-tunnel `marvin_open.py` launch commands, and
+    an explicit "Download anyway (unverified)" confirmation.
+- **Synchronized `Crosshair | Pointer | Both` readout & Register drag fix:** one `Cross | Ptr | Both` toggle
+  (default **Both**, persisted in settings) synchronizes the Inspector Readout card, the bottom readout strip and
+  the Register column headers. Dragging the crosshair in any Register column now dynamically updates all linked
+  columns (including the dragged column itself); hovering projects the pointer across all linked columns when
+  *Link crosshairs* is on, and displays `—` on unlinked columns when off.
+- **File management, Paste paths & workstation browser:** `marvin_open.py` auto-allows parent folders of CLI files
+  when `--root` is omitted (unless `--strict-roots`), adds persistent saved roots (`~/.config/marvin/roots.json`),
+  safe folder browsing (`GET /api/browse`), `host:/path` (`workstation:/…`) and escaped-space (`\ `) path normalization,
+  and fixes two `NameError` bugs in `serve_root_list` and `handle_open`. The Open Files dialog adds an inline
+  **Browse workstation…** picker, content-based label detection, a sticky `Open (N)` footer, fixes the `(name, size)`
+  dedup collision, clears stale pasted-path state on reopen, and shows an upfront standalone Paste Paths notice with
+  copy-ready Local and SSH `marvin_open.py` commands.
+- **Right-bar Inspector redesign & 9 right-bar fixes:** clean flat-hairline Inspector surface (no
+  3 px rainbow borders, flattened nested cards, monochrome SVG icons replacing raw emojis), compact `Inspector`
+  header (`All` toggle + `Hide`) with workspace tabs (`Files | Colour | Seg | Steps` in Display; `Files | Align |
+  Landmarks | Steps` in Register) and `Readout` pinned at the top. Fixes all 9 right-bar bugs: `sec_cross` and
+  `sec_labels` registered in `leftBar` with `aria-expanded` and auto-unfold on popover open; `"Bake to base (in memory)"`;
+  Display-only `Compare` hidden in Register Columns; Threshold Lock in real file units; `"View Interpolation"`
+  tooltip; `Mmin`/`Mmax` moved cleanly below the histogram; deduplicated `#layerValues` and `#btnOverTrans`/`#btnUnderTrans`
+  in Mouse layout; `"inspector bar"` wording; reduced bottom margin (`4 px`); crisp tabular-nums readout.
+- **Dedicated label columns in Register:** every visible label map opens in its own dedicated Register column
+  immediately to the right of its host volume, rendered over a dimmed (~36 % luminance) grayscale copy of the host
+  by default, with inline `Underlay: Dimmed / Off`, `Overlay #H: Off / On` (default off so the host scan stays clean),
+  and opacity slider controls.
+- **Carryover fixes:** signed Register colour-card histograms now start at bin 0; Move/Rotate tooltips reflect
+  custom keyboard shortcuts dynamically; Register readout accents use CSS theme tokens.
+- **The command `marvin` (2026-11-25/26, launcher only; the page is unchanged):** `src/launcher/install_marvin.sh`
+  copies the 7 MARVIN files into `~/.local/share/marvin` (or `--install-dir DIR`; a folder holding other files is
+  refused), links `~/.local/bin/marvin` to the copy's `marvin_open.sh`, adds that folder at the end of the PATH
+  only when it is missing, and, when no Python 3.8+ is found on x86_64 Linux, shows the commands for a private
+  Python and asks yes/no (SHA-256 checked before unpacking). Run with its own folder as `--install-dir` (a git
+  clone), it only makes the link. `marvin --help` speaks of `marvin`; `marvin --version` prints the version.
+- **Updates from GitHub:** a copy made by the installer asks the GitHub releases at most once a day, only in a
+  terminal, whether a newer MARVIN exists, and asks yes/no before downloading it. The archive's size and SHA-256
+  are checked, only the 7 known file names are unpacked, and the new `marvin_open.py` is checked before any file
+  is replaced; a "no" is remembered for that version. `marvin --update` checks at once. No check with `--png`,
+  `--dry-run`, without a terminal, with `--no-update-check`, `MARVIN_NO_UPDATE_CHECK=1` or
+  `"check_for_updates": false`; git clones and shared folders are never changed. A `marvin` that links into a
+  shared folder this user may only read makes the user's own copy (with the shared `install_marvin.sh`, no
+  question) the first time it runs in a terminal, and that copy then updates itself. `src/make_release.py` builds
+  the release files (`marvin-<version>.tar.gz`, reproducible; `marvin_update.json`; `marvin.html`).
+- New browser suites `v13` (27 checks) and `v13save` (10 launcher checks + on-disk byte/mode `600` CLI check),
+  expanded `check_launcher.py` (282 checks, with the installer and the updater in fake home folders against a
+  test server on 127.0.0.1), and all earlier browser & CLI suites passing offline.
+
+## MARVIN 1.2 (2026-11-21)
+
+MARVIN 1.1 with fixes and new features.
+
+- **Register, Link zoom on and Link crosshairs off:** moving the crosshair or panning in one view no longer moves
+  the other rows or columns; a double-click (zoom reset) does not either.
+- **Register starts with Link zoom and Link crosshairs both on.**
+- **"Use these colours for all volumes" works from any volume**, also from a Register column's colour card (Same
+  numbers, Same percentiles): the colour map, its range, Inv and the colours below Mmin, above Mmax and for NaN go
+  to every other intensity volume.
+- **Volumes with NaN open** (NIfTI, MINC 1, MINC 2; full and 8-bit mode). NaN is transparent by default or gets a
+  colour of your choice; the readouts show "NaN"; histograms and Auto 2–98 % leave NaN out.
+- **Colours below Mmin, above Mmax and for NaN** in one place (the Colour card and each Register colour card): the
+  end colour, transparent, or a colour of your choice.
+- **Volume calculator** (Calc in the top bar): threshold masks (for example `q_fdr < 0.05`), arithmetic with a
+  number, volume with volume (for example a map times a mask) and minccalc-style expressions (`A[0] * A[1]`). The
+  result opens as the next volume. Opened through `marvin_open.py`, it is saved next to the source file (an
+  existing file is replaced only with Overwrite; readable only by you, like `--png` pictures); otherwise it is
+  downloaded.
+- **Register rows:** choose which planes are shown (one, two or all three).
+- **Status box:** messages show in a small box in a strip at the bottom of the window, with the hint and the
+  readout, never over a picture (it was a banner at the top centre).
+- **Calmer look:** neutral grey surfaces with one steel-blue accent; no pulsing dot, no blur behind dialogs, no
+  glow on sliders; section and card titles in normal case.
+- **Fixes:** a narrow window (for example 0 to 0.05) is no longer widened; a Register colour card refuses a
+  minimum at or above the maximum; Auto 2–98 % and Same percentiles leave out the zero background of signed maps
+  (for example −1 to 1).
+- New browser suite `v12`, with a save through the launcher checked on disk; the earlier suites pass.
+
+## MARVIN 1.1 (2026-11-16)
+
+MARVIN 1.0 with launcher options and saved pictures and views.
+
+- **Launcher options per file** (`marvin_open.py`): `-v` scan, `-l` label map, `-s` segmentation to edit, each
+  before its file; `--lut <table>` for the label map before it, `--colormap <name>` and `--opacity <0-1>` for the
+  file before them. See `marvin_open.py --help`.
+- **Label maps found by themselves:** a file given without `-v`, `-l` or `-s` opens as a label map when its name
+  has a label word (seg, segmentation, label(s), mask(s), aseg, aparc, dseg, parc, atlas; whole words, "roi" is no
+  longer one) and its values are whole numbers, or, with no such word, when its contents look like a label map:
+  stored as integers, whole values, at most 1,000 values, 0 the most frequent, and at least 60 % of neighbouring
+  voxels equal. In 8-bit mode only the name decides. If only label maps are opened and no scan is open, the first
+  one is opened as the scan, with a note.
+- **`--view <file>`** opens a saved view (crosshair, zoom and framing in world mm, layout) after the files.
+- **`--png <file>`** writes a picture of the views, as on screen, then the launcher stops (no click needed). It
+  exits with an error when no picture comes within 120 s; an existing file is replaced only with `--overwrite`.
+- **View menu** (top bar, and the menu of each view): **Save picture (PNG)…** (the views, crosshair, letters,
+  label maps and a colour bar of the scan), **Save view…** and **Open view…** (a small `_view.json` file).
+- New browser suite `v11` (two window sizes and the launcher) and `check_launcher.py`; the earlier suites pass.
+
+## MARVIN 1.0 (2026-11-16)
+
+MARVIN 1.0 is the successor of MNI DisplayPad 5.0d: the same app under a new name, with the version numbers
+starting again at 1.0. Earlier versions keep the name MNI DisplayPad. The app works as 5.0d did, except for the
+points below.
+
+- **New name:** MARVIN ("Walter's MAgnetic Resonance images Visualization INterface") on the page, in the About
+  tab, in saved files (`marvin_settings.json`, `marvin_keys.json`) and in the launcher (`marvin_open.py`, `.sh`).
+  Settings, keys, pen choice and layout made with 5.0d in the same browser are copied once; 5.0d projects,
+  versions and remembered folders keep working. The 5.0d launcher (`displaypad_open.py`) and pages of the old
+  name (`mni_displaypad*.html`) are not recognised: replace them by hand with `marvin_open.py` and `marvin.html`.
+- **No FreeSurfer data inside:** the built-in FreeSurfer label table and the Freeview colour maps Heat, GE color,
+  NIH and PET are removed. Load your own `FreeSurferColorLUT.txt` once: MARVIN remembers the last colour table
+  you loaded. Colour maps saved by 5.0d switch to the nearest one left, with a note.
+- **Jet and Turbo** (menu group "Other"): Jet is Matplotlib's table, Turbo Google's (the same colours as before).
+- **Styling compiled at build time** (Tailwind CSS 3.4.17): the page looks the same and no longer carries the
+  407 KB Tailwind script.
+- **Licences and citations:** every third-party notice in the About tab and in `THIRD_PARTY_NOTICES.md`;
+  references for the methods and colour maps; `CITATION.cff`.
+- 42 browser suites and the command-line checks pass offline (on a Linux workstation).
+
+## 5.0d (2026-11-15)
+
+Stage D of version 5.0: a cleaner interface and the four requests of Nov 12; the final 5.0 still comes after a try
+on a real iPad.
+
+- **Register follows the Files list and the colour map** (the two 5.0c known issues are fixed): the columns stand in
+  file-number order and change at once with a new order, colour map or window; a grip ⠿ on each column head
+  reorders the files everywhere; T and M buttons pick the target and the moving volume.
+- **File numbers everywhere:** "#2 rB.nii.gz" in the Files list, chips, value list, status line, Steps and Register;
+  #1 is the bottom row of the Files list. Register's values are live at each column's crosshair and under the
+  pointer.
+- **Label files in Register:** each label file sits on its scan (same grid, or chosen with "Sits on"), is drawn on
+  that column and in Merged with its own colours, and moves with the scan's transform; a ⚠ and "Give … the
+  transform of …" when the two transforms differ. The host is a new optional key in `project.json`.
+- **Pasted full paths:** Windows `K:\…`, `\\server\share`, WSL `/mnt/k/…`, `file:///`, quotes and `.csv` columns;
+  "Allow a folder…" once, then every listed file below it opens; a Details fold with "Copy details".
+- **Launcher** `launcher/displaypad_open.py` and `.sh` (Python 3.8+, standard library): opens the page with the files
+  named in a terminal or in a `.txt` / `.csv` list, with no folder question, also over an ssh tunnel; loopback
+  only, with a random key. (In MARVIN 1.0: `launcher/marvin_open.py` and `.sh`.)
+- **The transform types of MNI `register`:** a Type menu with 6, 7, 9, 10 and 12 parameters and the thin-plate
+  spline, `tagtoxfm`'s flag for each, greyed types with the reason, and a Parameters fold.
+- **Thin-plate spline, full:** the moving volume is shown warped in Display and Merged and follows the landmarks
+  after Apply; leave-one-out errors; the `.xfm` is MINC's own spline (read by `mincresample`); Resample & save.
+- **Your own keys:** Settings ▸ Keys for all 64 keyboard actions (Swap / Replace / Cancel, refused browser keys,
+  reset, export and import as `displaypad_keys.json`); new tool keys H, D, P, E, O, F, Shift+F, W, R; every 5.0c key
+  keeps its meaning. (In MARVIN 1.0 the file is `marvin_keys.json`.)
+- **New look of the Mouse layout (style D "Canvas+"):** file chips in a top bar, a tool rail with key badges, cards
+  that pin into a column at the right (presets Minimal and Everything, `\` hides them, a drawer below 1,000 px), a
+  hint and a readout at the bottom, view buttons on hover, Help ▸ What is what, a five-card start screen. Display
+  with three volumes shows 61 words (5.0c: about 300). The Touch layout keeps the 5.0c look.
+- **Colour cards per Register column** and **Use these colours for all volumes** (same numbers in the file's units,
+  or same percentiles), undone in one step.
+- 41 browser suites (1,786 checks) and the command-line checks pass offline (on a Linux workstation); the spline
+  matches `mincresample` (correlation 1.00000000).
+
+Known issues (to check at the try-out):
+
+- Not tried on a real iPad, a Mac or a non-US keyboard; the pasted `K:\…` test and the launcher over an ssh tunnel
+  are still to be repeated by hand.
+- `project.json` does not keep landmarks, the crop box, warps or surfaces; the tips of Move and Rotate do not follow
+  changed keys.
+
+## 5.0c (2026-11-12)
+
+Stage C of version 5.0 and the fixes and features asked for after 5.0b; the final 5.0 comes after a try on a
+real iPad.
+
+- **Fixes and features asked for after 5.0b:** a section header only folds its section (Display: Segmentation; Register: Transform and
+  Landmarks); Fine-tune by hand works (drag in Merged); one **Steps** record of transform, landmark and tag-point
+  steps with Undo / Redo and a click to go back or forward; tips say what cannot be undone (removing a landmark
+  or a tag point now can be); Open ▸ Paste a list of paths… (or a `.txt` / `.csv` file); Settings ▸ Register
+  columns (1 to 12, default 6); new volumes keep their background voxels and "ignore zeros" starts off.
+- **3D view in world mm:** camera with Fit, zoom towards the pointer, pan and pinch; smooth, closed label
+  surfaces by marching cubes in a worker, rebuilt after each saved version; export as MNI `.obj`, FreeSurfer
+  surface or STL.
+- **Surface files:** FreeSurfer, GIFTI and `.obj` surfaces in 3D and as outlines on the slices, placed with their
+  footer, transform or VolGeom (or a chosen volume); curvature, thickness and `.annot` colours. `.mgh` / `.mgz`
+  volumes open too.
+- **Intensity profile:** the stretches of the line inside the current label are shaded in its colour.
+- **`.tag` export** readable by MINC's tools.
+- 28 browser suites (1,077 checks) and the command-line checks pass offline (on a Linux workstation).
+
+Known issues (from the hand test of Nov 12; both fixed in 5.0d):
+
+- Register does not follow a new order of the Files list, and a column's colour bar does not follow a colour
+  map change, until you switch to Display and back.
+- Open ▸ Paste a list of paths asks for a folder; on a Windows PC a `K:\…` path did not open.
+
+## 5.0b (2026-11-12)
+
+Stages A and B of version 5.0; stage C is still to come.
+
+- **New interface.** Display | Register switch (T), one tool strip with one active tool, a hint line, a slice
+  bar beside each picture, right-click / long-press menus, a shortcut sheet (`?`), a start screen, Touch and
+  Mouse layouts, and Settings (themes, text size, crosshair, colour map of new volumes, mouse wheel).
+  New volumes open gray at 100 %.
+- **Display grid:** without a segmentation, the finest voxel step of the visible volumes, so a 1 mm and a
+  0.3 mm scan are both sharp in either opening order (Settings ▸ Display grid; "First or chosen file" = 4.6).
+- **Register columns:** one column per volume on its own voxels plus Merged (blend, checkerboard, two colours,
+  flicker); per-volume colour bar; Link crosshairs and Link zoom; rows can be resized by dragging their gap;
+  Columns | 2 × 2 switch.
+- **Landmarks** (K): point pairs, rigid / 7 / 9 / 12-parameter fits with leave-one-out errors, Apply, .tag and
+  .xfm read and save.
+- **Crop box** in the views only (no voxel changes, with undo); **intensity profile** with values and positions.
+- **Removed:** the Oblique Plane and the features that only acted on the demo phantom.
+- 25 browser suites (923 checks) and the command-line checks pass offline.
+
+## 4.6 (2026-11-10)
+
+- **Every transform is seen on screen.** While the Transform section is open the views are fixed in the world
+  (Transform view): − / +, sliders, typed numbers, arrow buttons and hand drags move the selected file on
+  screen, and the other files stay where they are.
+  - This holds for the segmented volume too: it moves together with its labels. Before, with a segmentation
+    open, the views followed the segmented volume, so moving it changed nothing on screen.
+  - Closing Transform brings back the painting view (the views follow the segmented volume, so the brush lines
+    up with the label voxels). The move is kept, and a message says so.
+  - While the segmented volume is shown moved, the brush, eraser, fills, lasso and Clone / Clear slice pause,
+    with a message. Edits that do not use the screen (relabel, dilate / erode, clear all) still work.
+- The Oblique panel shows a moved view-grid volume and its labels moved. The status bar's label value follows
+  the moved labels.
+- New test suite `v46` (checks the canvas pixels). All 18 browser suites and the command-line checks pass
+  offline.
+
+## 4.5 (2026-11-10)
+
+- **Numbered labels:** a new segmentation on a real scan starts with Label 1 … Label 6 (the same colours, no
+  anatomical names), also when it starts from a labels file without a colour table. A table you changed, a
+  label map's colours or a colour table that came with the file is still used as before. The demo volume keeps
+  its example names.
+- **X** switches between the brush and the eraser (from any other tool it picks the eraser).
+- New test suite `v45`. All 17 browser suites and the command-line checks pass offline.
+
+## 4.4 (2026-11-10)
+
+- **A project folder is never created quietly.** If a project folder was renamed, moved or deleted in
+  Explorer, DisplayPad stops writing to disk and says "Project folder not found"; edits stay in browser storage.
+  - **Find project folder…** accepts a folder only if its `project.json` belongs to the segmentation.
+  - Before, the next save created a new folder with the old name, so the project was split in two.
+- **Rename…** (Segmentation section and Versions) renames the project folder, the labels file, the colour table
+  and the name together; version files keep their names; `history.jsonl` records it.
+  - Chrome has no `move()` for folders, so the folder is copied, every file is checked byte for byte, and only
+    then the old folder is removed.
+- **Default name** of a new segmentation: the scan's name + `_seg`, also when it starts from a labels file.
+- The Segmentation section shows the project folder's full path, with Copy path. Versions shows the folder of
+  every other segmentation.
+- **Typed Mmin / Mmax:** click, type, Enter; ↑ / ↓ step to the next round value (Shift: ×10); Esc cancels.
+  Values beyond the scan's range are allowed, and the colour bar widens.
+- New **Examples** tab: 5 step-by-step examples with screenshots of synthetic volumes.
+- `v4.4 · © 2026 Walter Adame Gonzalez` beside the version; a small **Memory** text (DisplayPad's own count, in GB).
+- New test suite `v44`. All 16 browser suites and the command-line checks pass offline.
+
+## 4.3 (2026-11-10)
+
+- **Mouse wheel = zoom.** The wheel and two-finger trackpad scroll now zoom around the pointer and never change
+  the slice.
+  - One notch zooms exactly ×1.25, at once, with no smoothing.
+  - The fading "momentum" tail that trackpads send after the fingers stop is dropped, so the zoom stops at once.
+- **Slices with the keys only:** ↑ / ↓ (Shift: 10 slices) and + / −. ← → and Page Up / Page Down no longer change
+  the slice (they still move a layer during hand alignment).
+- **Full paths.** A browser never tells a page where a folder is, so DisplayPad asks once for a folder's full
+  path and keeps it.
+  - Every file inside that folder, and every folder above it, then shows its full path.
+  - Full paths are shown in the version-saved message, Versions (with Copy path), the status chip, the New
+    segmentation dialog, the Files section, transform saves and Save moved volume.
+  - Downloads say they went to the browser's download folder.
+- Long messages wrap and stay on screen longer.
+- New test suite `v43`. All 15 browser suites and the command-line checks pass offline.
+
+## 4.2 (2026-11-10)
+
+- New **About** tab, next to Workstation and Instructions. It holds:
+  - the author, copyright and how to cite;
+  - the MIT License;
+  - the references for MINC / minc-toolkit and FreeSurfer;
+  - a table of the third-party parts inside the page, with their full licence texts.
+- `THIRD_PARTY_NOTICES.md` is written by the build from the same source as the tab.
+- Shortcuts pause while the About tab is open.
+- New test suite `v42about`. All 14 browser suites and the command-line checks pass offline.
+
+## 4.1 (2026-11-10)
+
+- **Orientation:** every file is shown in standard neurological orientation, by axis swaps and flips only.
+  - Orientation letters at the view edges.
+  - Plane names: Sagittal · YZ, Coronal · XZ, Axial · XY.
+- **Left bar:** a resizable left bar with Files, Visualization, Transform and Segmentation sections. The Files
+  list follows Freeview's order.
+- **Controls:**
+  - − / + step buttons beside every slider;
+  - a view frame fixed in the world;
+  - automatic slots #1, #2, … for each open file.
+- **Save moved volume:** saves a moved file in three modes. The default is resampled onto the reference grid.
+- Workstation and Instructions are now real tabs, with a shared outline.
+
+## 4 (2026-11-10)
+
+- Label maps with colour tables: FreeSurfer, ITK-SNAP, BIDS, CSV, JSON.
+- Affine transforms: move and rotate by hand, the 4×4 matrix, undo / redo.
+  - Load and save MINC `.xfm`, FreeSurfer `.lta`, ITK/ANTs `.txt`, FSL `.mat`.
+- Several files at once, shown as layers. The Open dialog lists each file's role and memory.
+- Opens as a viewer. A new segmentation creates a project folder next to the scan, with autosave every 1–30 min.
+- 8-bit compact mode for large volumes on mobile devices.
+- One self-contained file that works offline: the libraries and fonts are inside the page.
+- The Instructions tab was rewritten.
+
+## 3.1 (2026-11-10)
+
+- Any number of labels:
+  - a Labels window with search and filters;
+  - label tables in four formats;
+  - 32-bit label IDs;
+  - a scrolling quick bar.
+- 25 colour palettes.
+- Inputs no longer overlap.
+- Fix for the "Array buffer allocation" error.
+- Version history and backups.
+
+## 3.0
+
+The original page.

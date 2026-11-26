@@ -1,0 +1,82 @@
+{
+  "dims": [
+    32,
+    32,
+    32
+  ],
+  "minc_files": [
+    "nan_signed.mnc",
+    "nan_signed_minc1.mnc",
+    "qfdr_map.mnc",
+    "qfdr_map_minc1.mnc"
+  ],
+  "nan_signed": {
+    "nan_count": 343,
+    "nan_voxel": [
+      7,
+      7,
+      7
+    ],
+    "narrow_value": 0.004999999888241291,
+    "narrow_voxel": [
+      16,
+      16,
+      22
+    ],
+    "neg_value": -1.5,
+    "neg_voxel": [
+      15,
+      15,
+      15
+    ],
+    "pos_value": 1.5,
+    "pos_voxel": [
+      23,
+      23,
+      23
+    ]
+  },
+  "qfdr_map": {
+    "lt_005_count": 216,
+    "nan_count": 21232,
+    "nan_voxel": [
+      0,
+      0,
+      0
+    ],
+    "nonsig_voxel": [
+      10,
+      15,
+      15
+    ],
+    "sig_voxel": [
+      15,
+      15,
+      15
+    ]
+  },
+  "signed_vol1": {
+    "probe_value": 1.0,
+    "probe_voxel": [
+      16,
+      16,
+      16
+    ],
+    "range": [
+      -2.0,
+      2.0
+    ]
+  },
+  "signed_vol2": {
+    "range": [
+      -0.5,
+      3.0
+    ]
+  },
+  "signed_vol3": {
+    "range": [
+      -5.0,
+      5.0
+    ]
+  }
+}

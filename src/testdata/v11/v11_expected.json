@@ -1,0 +1,137 @@
+{
+  "parcels.nii.gz": {
+    "dtype": "int16",
+    "distinct": 9,
+    "whole": true,
+    "most_frequent": 0.0,
+    "most_share": 0.67,
+    "fraction_min": 0.913,
+    "fraction_mean_rounded": 0.924,
+    "reference_mean": 0.9240178209801538,
+    "fractions": [
+      0.9253948967193195,
+      0.9336573511543135,
+      0.9130012150668286
+    ]
+  },
+  "parcels_LAS.nii.gz": {
+    "dtype": "int16",
+    "distinct": 9,
+    "whole": true,
+    "most_frequent": 0.0,
+    "most_share": 0.67,
+    "fraction_min": 0.913,
+    "fraction_mean_rounded": 0.924,
+    "reference_mean": 0.9240178209801538,
+    "fractions": [
+      0.9253948967193195,
+      0.9336573511543135,
+      0.9130012150668286
+    ]
+  },
+  "parcels_scaled.nii.gz": {
+    "dtype": "int16",
+    "distinct": 9,
+    "whole": true,
+    "most_frequent": 0.0,
+    "most_share": 0.67,
+    "fraction_min": 0.913,
+    "fraction_mean_rounded": 0.924,
+    "reference_mean": 0.9240178209801538,
+    "fractions": [
+      0.9253948967193195,
+      0.9336573511543135,
+      0.9130012150668286
+    ]
+  },
+  "anat_u8.nii.gz": {
+    "dtype": "uint8",
+    "distinct": 162,
+    "whole": true,
+    "most_frequent": 0.0,
+    "most_share": 0.67,
+    "fraction_min": 0.012,
+    "fraction_mean_rounded": 0.012,
+    "reference_mean": 0.012008910490076954,
+    "fractions": [
+      0.012332928311057109,
+      0.011755771567436209,
+      0.011938031591737546
+    ]
+  },
+  "anat_u8_PSR.nii.gz": {
+    "dtype": "uint8",
+    "distinct": 162,
+    "whole": true,
+    "most_frequent": 0.0,
+    "most_share": 0.67,
+    "fraction_min": 0.012,
+    "fraction_mean_rounded": 0.012,
+    "reference_mean": 0.012008910490076956,
+    "fractions": [
+      0.011755771567436209,
+      0.011938031591737546,
+      0.012332928311057109
+    ]
+  },
+  "seg_float.nii.gz": {
+    "dtype": "float32",
+    "distinct": 9,
+    "whole": true,
+    "most_frequent": 0.0,
+    "most_share": 0.67,
+    "fraction_min": 0.913,
+    "fraction_mean_rounded": 0.924,
+    "reference_mean": 0.9240178209801538,
+    "fractions": [
+      0.9253948967193195,
+      0.9336573511543135,
+      0.9130012150668286
+    ]
+  },
+  "mask_noise.nii.gz": {
+    "dtype": "float32",
+    "distinct": 32838,
+    "whole": false,
+    "most_frequent": 0.0,
+    "most_share": 0.67,
+    "fraction_min": 0.0,
+    "fraction_mean_rounded": 0.0,
+    "reference_mean": 0.0,
+    "fractions": [
+      0.0,
+      0.0,
+      0.0
+    ]
+  },
+  "parcels.mnc": {
+    "dtype": "int16",
+    "distinct": 9,
+    "whole": true,
+    "most_frequent": 0.0,
+    "most_share": 0.67,
+    "fraction_min": 0.913,
+    "fraction_mean_rounded": 0.924,
+    "reference_mean": 0.9240178209801538,
+    "fractions": [
+      0.9130012150668286,
+      0.9336573511543135,
+      0.9253948967193195
+    ]
+  },
+  "anat_u8.mnc": {
+    "dtype": "uint8",
+    "distinct": 162,
+    "whole": true,
+    "most_frequent": 0.0,
+    "most_share": 0.67,
+    "fraction_min": 0.012,
+    "fraction_mean_rounded": 0.012,
+    "reference_mean": 0.012008910490076956,
+    "fractions": [
+      0.011938031591737546,
+      0.011755771567436209,
+      0.012332928311057109
+    ]
+  }
+}

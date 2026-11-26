@@ -1,0 +1,8 @@
+#No. Label Name R G B A
+0 Unknown 0 0 0 0
+1 Left-Half 220 20 60 0
+2 Right-Half 30 144 255 0
+3 Blob 255 215 0 0
+4 Axial-Band 50 205 50 0
+5 Coronal-Band 186 85 211 0
+1035 ctx-lh-insula 255 192 32 0

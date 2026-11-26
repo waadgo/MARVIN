@@ -1,0 +1,5 @@
+/* Input of the tailwindcss tool (MARVIN 1.0, LP3): the same three layers that the Play CDN script
+   used to process in the browser (base = Preflight, components, utilities). */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;

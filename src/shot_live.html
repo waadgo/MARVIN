@@ -1,0 +1,16 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>DisplayPad live screenshot</title>
+<style>
+  html, body { margin: 0; overflow: hidden; background: #000; }
+  iframe { border: 0; width: 100vw; height: 100vh; display: block; }
+</style>
+<script>
+  // Used by shot_live.sh: the test page runs in this frame, in real time; the hidden image
+  // from /wait holds this page's load event, and so the screenshot, for ?ms= milliseconds.
+  const q = new URLSearchParams(location.search);
+  document.write(
+    `<iframe src="test.html#${encodeURIComponent(q.get("hash") || "")}"></iframe>` +
+      `<img src="/wait?ms=${Number(q.get("ms")) || 20000}" alt="" style="display:none">`,
+  );
+</script>

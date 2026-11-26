@@ -1,0 +1,171 @@
+cff-version: 1.2.0
+message: "If you use MARVIN, please cite it as below."
+type: software
+title: "MARVIN: Walter's MAgnetic Resonance images Visualization INterface"
+version: "1.3"
+date-released: 2026-11-22
+license: MIT
+repository-code: "https://github.com/waadgo/MARVIN"
+authors:
+  - given-names: Walter
+    family-names: Adame Gonzalez
+    affiliation: "VANDAlab and AGINGlab – Douglas Mental Health University Institute"
+    email: walter.adamegonzalez@mail.mcgill.ca
+abstract: >-
+  MARVIN 1.3 adds verified safe file saving, the fixed floating View menu,
+  synchronized Crosshair/Pointer/Both readouts with the Register drag fix,
+  workstation path browsing, the right-bar Inspector redesign and
+  dedicated Register label columns to MARVIN 1.2, which added NaN display,
+  colours beyond the window, a volume calculator and Register fixes to
+  MARVIN 1.1 and 1.0 (successor of MNI DisplayPad 5.0d). It is a neuroimaging
+  viewer and segmentation tool in one HTML file, for the iPad with Apple Pencil
+  and desktop browsers. It reads and writes NIfTI and MINC volumes, label maps
+  with colour tables and affine transforms (MINC, FreeSurfer, ITK/ANTs, FSL),
+  and works offline.
+keywords:
+  - neuroimaging
+  - segmentation
+  - MRI
+  - MINC
+  - NIfTI
+  - FreeSurfer
+references:
+  - type: article
+    title: "FreeSurfer"
+    authors:
+      - family-names: Fischl
+        given-names: Bruce
+    journal: NeuroImage
+    year: 2012
+    volume: 62
+    issue: 2
+    start: 774
+    end: 781
+    doi: 10.1016/j.neuroimage.2012.01.021
+  - type: article
+    title: "MINC 2.0: a flexible format for multi-modal images"
+    authors:
+      - family-names: Vincent
+        given-names: Robert D.
+      - family-names: Neelin
+        given-names: Peter
+      - family-names: Khalili-Mahani
+        given-names: Najmeh
+      - family-names: Janke
+        given-names: Andrew L.
+      - family-names: Fonov
+        given-names: Vladimir S.
+      - family-names: Robbins
+        given-names: Steven M.
+      - family-names: Baghdadi
+        given-names: Leila
+      - family-names: Lerch
+        given-names: Jason
+      - family-names: Sled
+        given-names: John G.
+      - family-names: Adalat
+        given-names: Reza
+      - family-names: MacDonald
+        given-names: David
+      - family-names: Zijdenbos
+        given-names: Alex P.
+      - family-names: Collins
+        given-names: D. Louis
+      - family-names: Evans
+        given-names: Alan C.
+    journal: "Frontiers in Neuroinformatics"
+    year: 2016
+    volume: 10
+    start: 35
+    doi: 10.3389/fninf.2016.00035
+  - type: article
+    title: "Automatic 3D intersubject registration of MR volumetric data in standardized Talairach space"
+    authors:
+      - family-names: Collins
+        given-names: D. Louis
+      - family-names: Neelin
+        given-names: Peter
+      - family-names: Peters
+        given-names: Terrence M.
+      - family-names: Evans
+        given-names: Alan C.
+    journal: "Journal of Computer Assisted Tomography"
+    year: 1994
+    volume: 18
+    issue: 2
+    start: 192
+    end: 205
+    doi: 10.1097/00004728-199403000-00005
+  - type: article
+    title: "Marching cubes: a high resolution 3D surface construction algorithm"
+    authors:
+      - family-names: Lorensen
+        given-names: William E.
+      - family-names: Cline
+        given-names: Harvey E.
+    journal: "ACM SIGGRAPH Computer Graphics"
+    year: 1987
+    volume: 21
+    issue: 4
+    start: 163
+    end: 169
+    doi: 10.1145/37402.37422
+  - type: article
+    title: "Principal warps: thin-plate splines and the decomposition of deformations"
+    authors:
+      - family-names: Bookstein
+        given-names: F. L.
+    journal: "IEEE Transactions on Pattern Analysis and Machine Intelligence"
+    year: 1989
+    volume: 11
+    issue: 6
+    start: 567
+    end: 585
+    doi: 10.1109/34.24792
+  - type: article
+    title: "Matplotlib: a 2D graphics environment"
+    authors:
+      - family-names: Hunter
+        given-names: John D.
+    journal: "Computing in Science & Engineering"
+    year: 2007
+    volume: 9
+    issue: 3
+    start: 90
+    end: 95
+    doi: 10.1109/MCSE.2007.55
+  - type: article
+    title: "Optimizing colormaps with consideration for color vision deficiency to enable accurate interpretation of scientific data"
+    authors:
+      - family-names: Nuñez
+        given-names: Jamie R.
+      - family-names: Anderton
+        given-names: Christopher R.
+      - family-names: Renslow
+        given-names: Ryan S.
+    journal: "PLoS ONE"
+    year: 2018
+    volume: 13
+    issue: 7
+    start: e0199239
+    doi: 10.1371/journal.pone.0199239
+  - type: conference-paper
+    title: "A better default colormap for Matplotlib"
+    authors:
+      - family-names: Smith
+        given-names: Nathaniel
+      - family-names: van der Walt
+        given-names: Stéfan
+    conference:
+      name: "SciPy 2015"
+    year: 2015
+    url: "https://bids.github.io/colormap/"
+  - type: blog
+    title: "Turbo, an improved rainbow colormap for visualization"
+    authors:
+      - family-names: Mikhailov
+        given-names: Anton
+    publisher:
+      name: "Google Research"
+    year: 2019
+    url: "https://research.google/blog/turbo-an-improved-rainbow-colormap-for-visualization/"

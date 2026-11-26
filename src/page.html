@@ -1,0 +1,2686 @@
+<!doctype html>
+<html lang="en" class="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    />
+    <title>
+      MARVIN v@@VERSION@@ — Neuroimaging & Segmentation Workstation
+    </title>
+    <!-- Theme colours as CSS variables (themes.py); the Tailwind CSS itself is at the end of <head> -->
+    <!--@@themes@@-->
+    <!-- Three.js for the 3D view: label surfaces, slice planes and tag points -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Pako (zlib/gzip fallback) & jsfive (Pure-JS HDF5 reader for MINC 2.0) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pako/2.1.0/pako.min.js"></script>
+    <!--@@jsfive@@-->
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@0.469.0/dist/umd/lucide.min.js"></script>
+    <style>
+<!--@@include css/app.css@@-->
+<!--@@include css/ui50.css@@-->
+    </style>
+    <!-- MARVIN 1.0 (LP3): Tailwind CSS 3.4.17, compiled at build time (tailwind_css.py). Last in <head>, where the
+         Play CDN script of 5.0d put its generated styles, so the cascade order is unchanged. -->
+    <!--@@tailwind_css@@-->
+  </head>
+  <body
+    class="flex flex-col h-screen w-screen bg-ink-app text-slate-100 select-none overflow-hidden"
+  >
+    <!-- ===================================================================== -->
+    <!-- 1. TOP BAR (always there): workspace switch, readout, Open, Undo,      -->
+    <!--    Versions, Help, Settings                                            -->
+    <!-- ===================================================================== -->
+    <header
+      id="topBar"
+      class="dp-header dp-topbar bg-ink-bar border-b border-slate-800/90 px-2.5 py-1 flex flex-wrap items-center gap-x-2 gap-y-1 shrink-0 z-30"
+    >
+      <div class="flex items-center gap-2 shrink-0">
+        <div
+          class="dp-brand flex items-center gap-1.5 px-2 py-0.5 rounded shrink-0"
+        >
+          <span class="font-semibold text-xs text-slate-100"
+            >MARVIN</span
+          >
+          <span
+            class="text-fs10 font-mono-tech text-slate-400"
+            >v@@VERSION@@<span class="dp-copy"> · © 2026<span class="dp-copy-name"> Walter Adame Gonzalez</span></span></span
+          >
+        </div>
+        <!-- The two workspaces share the open files; switching loses nothing [T] -->
+        <div id="wsSwitch" class="dp-ws-switch" role="tablist" aria-label="Workspace">
+          <button id="wsDisplay" type="button" role="tab" aria-selected="true" onclick="setWorkspaceMode('display')" data-tip="Display: look at the files, segment, 3D" data-key="T" data-key-action="ws.toggle">
+            <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i><span>Display</span>
+          </button>
+          <button id="wsRegister" type="button" role="tab" aria-selected="false" onclick="setWorkspaceMode('register')" data-tip="Register: line files up (move, rotate, load or save transforms)" data-key="T" data-key-action="ws.toggle">
+            <i data-lucide="move-3d" class="w-3.5 h-3.5"></i><span>Register</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- v5.0d (stage D, WP6): style D's file chips (Mouse layout only, 34_canvasplus.js dpcRenderChips): one chip
+           per open file in number order (eye, colour dot of a label file, number, name; the selected one has a
+           chevron that opens its card), then "+" (Open files, which replaces the Open button there) -->
+      <div id="dpTopbar" class="dpc-only dpc-topfiles" role="group" aria-label="Open files">
+        <div id="dpChips" class="dpc-chips" role="list"></div>
+        <button id="dpChipAdd" type="button" class="dpc-ib" onclick="openFilesDialog()" data-tip="Open scans, label maps, colour tables, transforms or a segmentation project" data-key-action="file.open" aria-label="Open files">
+          <i data-lucide="plus" class="w-4 h-4"></i>
+        </button>
+      </div>
+
+      <div class="dp-top-actions flex items-center gap-1.5 ml-auto shrink-0">
+        <button id="btnOpenFiles" type="button" onclick="openFilesDialog()" class="dp-tb dp-dup" data-tip="Open scans, label maps, colour tables, transforms or a segmentation project" data-key="Ctrl+O" data-key-action="file.open">
+          <i data-lucide="folder-open" class="w-3.5 h-3.5"></i><span>Open</span>
+        </button>
+        <div class="dp-tb-group" role="group" aria-label="Undo and redo">
+          <button id="btnUndo" type="button" onclick="recGlobalUndo()" class="dp-tb dp-tb-flat" data-tip="Undo the last step: label edit, transform, landmark or tag point" data-key="Ctrl+Z" data-key-action="edit.undo">
+            <i data-lucide="undo-2" class="w-3.5 h-3.5"></i>
+            <span id="lblUndoCount" class="font-mono-tech text-fs10 text-sky-400">0</span>
+          </button>
+          <button id="btnRedo" type="button" onclick="recGlobalRedo()" class="dp-tb dp-tb-flat" data-tip="Redo the last undone step" data-key="Ctrl+Y" data-key-action="edit.redo">
+            <i data-lucide="redo-2" class="w-3.5 h-3.5"></i>
+          </button>
+        </div>
+        <!-- v5.0d (stage D, WP6, step 7, plan 5.6.8): "Save ▾" of Register in style D: save the transform as
+             .xfm / .lta / .mat / .txt, save the moved volume, resample & save, apply the same transform to another
+             file (34_canvasplus.js dpcSaveMenu; each item is the button of the Transform panel, no second path) -->
+        <button id="dpcSaveBtn" type="button" class="dpc-tb dpc-primary dpc-only dp-ws-register-only" onclick="dpcSaveMenu(this)" aria-haspopup="menu" data-tip="Save the transform, the moved volume or a resampled copy">
+          <i data-lucide="save" class="w-3.5 h-3.5"></i><span>Save</span><i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+        </button>
+        <!-- Save state: versions, automatic backups and restore -->
+        <button id="btnHistory" type="button" onclick="History.openModal()" class="dp-tb" data-tip="Versions: automatic backups and restore; this key saves a named version" data-key="Ctrl+S" data-key-action="file.saveVersion">
+          <span id="historyDot" class="dp-dot dp-dot-slate"></span>
+          <i data-lucide="history" class="w-3.5 h-3.5"></i>
+          <span id="historyText" class="font-mono-tech text-fs10">Starting…</span>
+        </button>
+        <!-- MARVIN 1.2: in-browser Volume Calculator (js/37_volcalc.js) -->
+        <button id="btnVolCalc" type="button" onclick="openVolCalcModal()" class="dp-tb" data-tip="Volume calculator: threshold masks (e.g. q_fdr < 0.05), scalar math, volume operations">
+          <i data-lucide="calculator" class="w-3.5 h-3.5"></i><span class="dp-tb-label">Calc</span>
+        </button>
+        <!-- MARVIN 1.1: the View menu: Save picture (PNG), Save view and Open view (js/36_viewstate.js) -->
+        <div class="relative">
+          <button id="btnViewState" type="button" onclick="toggleViewStateMenu()" class="dp-tb" aria-haspopup="menu" aria-expanded="false" data-tip="Save a picture of the views (PNG), save or open a view (crosshair, zoom, layout)">
+            <i data-lucide="camera" class="w-3.5 h-3.5"></i><span class="dp-tb-label">View</span>
+          </button>
+          <div id="viewStateMenu" class="dp-menu hidden" role="menu" aria-label="View">
+            <button type="button" role="menuitem" onclick="savePictureFile()"><i data-lucide="image" class="w-3.5 h-3.5"></i><span>Save picture (PNG)…</span></button>
+            <button type="button" role="menuitem" onclick="saveViewFile()"><i data-lucide="bookmark" class="w-3.5 h-3.5"></i><span>Save view…</span></button>
+            <button type="button" role="menuitem" onclick="openViewFileDialog()"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i><span>Open view…</span></button>
+          </div>
+        </div>
+        <div class="relative">
+          <button id="btnHelp" type="button" onclick="toggleHelpMenu()" class="dp-tb" aria-haspopup="menu" aria-expanded="false" data-tip="Instructions, examples, about, keyboard shortcuts" data-key="?" data-key-action="help.sheet">
+            <i data-lucide="circle-help" class="w-3.5 h-3.5"></i><span>Help</span>
+          </button>
+          <div id="helpMenu" class="dp-menu hidden" role="menu" aria-label="Help">
+            <button type="button" role="menuitem" onclick="openHelp('instructions')"><i data-lucide="book-open" class="w-3.5 h-3.5"></i><span>Instructions</span></button>
+            <button type="button" role="menuitem" onclick="openHelp('examples')"><i data-lucide="images" class="w-3.5 h-3.5"></i><span>Examples</span></button>
+            <button type="button" role="menuitem" onclick="openHelp('shortcuts')"><i data-lucide="keyboard" class="w-3.5 h-3.5"></i><span>Keyboard shortcuts</span><kbd data-action="help.sheet">?</kbd></button>
+            <button type="button" role="menuitem" onclick="openHelp('about')"><i data-lucide="info" class="w-3.5 h-3.5"></i><span>About, licences, citation</span></button>
+            <!-- v5.0d (stage D, WP6, step 9): the help layer (Mouse layout) -->
+            <button type="button" role="menuitem" class="dpc-only" onclick="openHelp('whatis')"><i data-lucide="circle-help" class="w-3.5 h-3.5"></i><span>What is what</span></button>
+          </div>
+        </div>
+        <button id="btnSettings" type="button" onclick="openSettings()" class="dp-tb" data-tip="Settings: theme, text size, layout, crosshair, wheel, versions, keys">
+          <i data-lucide="settings" class="w-3.5 h-3.5"></i><span class="dp-tb-label">Settings</span>
+        </button>
+      </div>
+    </header>
+    <!-- Shown only while Instructions, Examples or About is open -->
+    <nav class="workspace-tabs" role="tablist" aria-label="MARVIN sections">
+      <button
+        id="workspaceTab"
+        role="tab"
+        aria-selected="true"
+        aria-controls="workspacePanel"
+        onclick="switchMainTab('workspace')"
+      >
+        ← Back to the views
+      </button>
+      <button
+        id="instructionsTab"
+        role="tab"
+        aria-selected="false"
+        aria-controls="instructionsPanel"
+        onclick="switchMainTab('instructions')"
+      >
+        Instructions
+      </button>
+      <button
+        id="examplesTab"
+        role="tab"
+        aria-selected="false"
+        aria-controls="examplesPanel"
+        onclick="switchMainTab('examples')"
+      >
+        Examples
+      </button>
+      <button
+        id="aboutTab"
+        role="tab"
+        aria-selected="false"
+        aria-controls="aboutPanel"
+        onclick="switchMainTab('about')"
+      >
+        About
+      </button>
+    </nav>
+
+    <!-- ===================================================================== -->
+    <!-- 1B. TOOL STRIP: one active tool (under the top bar with a mouse, at    -->
+    <!--     the bottom edge in the Touch layout)                               -->
+    <!-- ===================================================================== -->
+    <div id="toolStrip" class="dp-toolstrip" role="toolbar" aria-label="Tools">
+      <button id="btnPanels" type="button" class="dp-tool dp-touch-only" onclick="toggleLeftBarOverlay()" data-tip="Files, colours, transform and segmentation panels">
+        <i data-lucide="panel-left" class="w-4 h-4"></i><span>Panels</span>
+      </button>
+      <div class="dp-tool-group" role="group" aria-label="Look">
+        <button id="tool_cross" type="button" class="tool-btn dp-tool" onclick="pickTool('cross')" data-tip="Crosshair: click or drag moves the crosshair in all views" data-key="N" data-key-action="tool.crosshairToggle">
+          <i data-lucide="crosshair" class="w-4 h-4"></i><span>Crosshair</span>
+        </button>
+        <button id="tool_pan" type="button" class="tool-btn dp-tool" onclick="pickTool('pan')" data-tip="Pan and zoom: drag moves the picture, the wheel or a pinch zooms" data-key="H" data-key-action="tool.pan">
+          <i data-lucide="hand" class="w-4 h-4"></i><span>Pan &amp; zoom</span>
+        </button>
+        <button id="tool_ruler" type="button" class="tool-btn dp-tool" onclick="pickTool('ruler')" data-tip="Measure: drag to measure a distance in mm (up to 3 lines)" data-key="D" data-key-action="tool.measure">
+          <i data-lucide="ruler" class="w-4 h-4"></i><span>Measure</span>
+        </button>
+        <button id="tool_tag" type="button" class="tool-btn dp-tool" onclick="pickTool('tag')" data-tip="Tag point: tap a slice to drop a .tag point; right-click near one removes it (Undo brings it back)" data-key="P" data-key-action="tool.tag">
+          <i data-lucide="map-pin" class="w-4 h-4"></i><span>Tag point</span>
+        </button>
+      </div>
+      <div class="dp-tool-group dp-ws-register-only" role="group" aria-label="Register">
+        <button id="tool_move" type="button" class="tool-btn dp-tool" onclick="pickTool('move')" data-tip="Move file: drag on a slice moves the selected file (Shift + drag rotates); arrows nudge" data-key="W" data-key-action="tool.move">
+          <i data-lucide="move" class="w-4 h-4"></i><span>Move file</span>
+        </button>
+        <button id="tool_rotate" type="button" class="tool-btn dp-tool" onclick="pickTool('rotate')" data-tip="Rotate file: drag around the crosshair rotates the selected file; Q / E rotate by steps" data-key="R" data-key-action="tool.rotate">
+          <i data-lucide="rotate-cw" class="w-4 h-4"></i><span>Rotate file</span>
+        </button>
+        <button id="tool_landmark" type="button" class="tool-btn dp-tool" onclick="pickTool('landmark')" data-tip="Landmark: click a point in one column, then the same point in the other columns; drag a point to move it" data-key="K" data-key-action="tool.landmark">
+          <i data-lucide="target" class="w-4 h-4"></i><span>Landmark</span>
+        </button>
+      </div>
+      <!-- Register layout (v5.0 stage B): here, so it stays on screen in both layouts -->
+      <div id="regLayoutGroup" class="dp-tool-group dp-ws-register-only" role="radiogroup" aria-label="Register layout">
+        <button type="button" role="radio" aria-checked="true" class="dp-tool dp-tool-opt dp-on" data-reg-layout="columns" data-tip="Columns: one column per volume, each on its own voxels, plus Merged">
+          <i data-lucide="columns-3" class="w-4 h-4"></i><span>Columns</span>
+        </button>
+        <button type="button" role="radio" aria-checked="false" class="dp-tool dp-tool-opt" data-reg-layout="grid" data-tip="2 × 2: the Display views, fixed in the world (the v4.6 Transform view)">
+          <i data-lucide="grid-2x2" class="w-4 h-4"></i><span>2 × 2</span>
+        </button>
+      </div>
+      <!-- v5.0d (stage D, WP6, step 7, plan 5.6.8): the rail's Register group in style D. Rows (which planes,
+           their order, the profile row) and Link (crosshairs, zoom) open the Register bar #regBar as a pop-over
+           (34_canvasplus.js dpcOpenRegBar); in style D the bar is not shown above the columns -->
+      <div id="dpcRegRail" class="dp-tool-group dp-ws-register-only dpc-only" role="group" aria-label="Register columns">
+        <button id="dpcRegRows" type="button" class="dp-tool dp-tool-opt" onclick="dpcOpenRegBar('rows', this)" aria-haspopup="dialog" aria-expanded="false" data-tip="Rows: which planes the columns show, their order, the profile row">
+          <i data-lucide="rows-3" class="w-4 h-4"></i><span>Rows</span>
+        </button>
+        <button id="dpcRegLink" type="button" class="dp-tool dp-tool-opt" onclick="dpcOpenRegBar('link', this)" aria-haspopup="dialog" aria-expanded="false" data-tip="Link: the crosshairs and the zoom of the columns">
+          <i data-lucide="link" class="w-4 h-4"></i><span>Link</span>
+        </button>
+      </div>
+      <div class="dp-tool-group dp-ws-display-only dp-seg-only" role="group" aria-label="Segmentation">
+        <button id="tool_brush" type="button" class="tool-btn dp-tool" onclick="pickTool('brush')" data-tip="Brush: paint the active label (right button or Shift erases)" data-key="X" data-key-action="tool.brushEraser">
+          <i data-lucide="paintbrush-2" class="w-4 h-4"></i><span>Brush</span>
+        </button>
+        <button id="tool_erase" type="button" class="tool-btn dp-tool" onclick="pickTool('erase')" data-tip="Eraser: write the erase label (0 = background)" data-key="E" data-key-action="tool.erase">
+          <i data-lucide="eraser" class="w-4 h-4"></i><span>Eraser</span>
+        </button>
+        <button id="tool_poly" type="button" class="tool-btn dp-tool" onclick="pickTool('poly')" data-tip="Lasso: draw a closed outline; the inside is filled with the active label" data-key="O" data-key-action="tool.lasso">
+          <i data-lucide="lasso" class="w-4 h-4"></i><span>Lasso</span>
+        </button>
+        <button id="tool_fill2d" type="button" class="tool-btn dp-tool" onclick="pickTool('fill2d')" data-tip="Fill slice: fill the connected area of this slice" data-key="F" data-key-action="tool.fill2d">
+          <i data-lucide="paint-bucket" class="w-4 h-4"></i><span>Fill slice</span>
+        </button>
+        <button id="tool_fill3d" type="button" class="tool-btn dp-tool" onclick="pickTool('fill3d')" data-tip="Fill 3D: fill the connected region in 3D" data-key="Shift+F" data-key-action="tool.fill3d">
+          <i data-lucide="box-select" class="w-4 h-4"></i><span>Fill 3D</span>
+        </button>
+        <button id="btnDualBrush" type="button" class="dp-tool dp-tool-opt" onclick="toggleDualBrush()" data-tip="Brush shape: the 3D sphere (brush 1) or the 1-voxel detail brush (brush 2)" data-key="Ctrl+B" data-key-action="brush.dual">
+          <i data-lucide="circle-dot" class="w-4 h-4"></i><span id="lblDualBrush">Brush: sphere</span>
+        </button>
+      </div>
+      <div class="dp-tool-group dp-ws-display-only dp-noseg-only" role="group" aria-label="Segmentation">
+        <button id="btnNewSegStrip" type="button" class="dp-tool dp-tool-cta" onclick="newSegmentationFromStrip()" data-tip="Create an editable segmentation on the grid of a volume; the brush, eraser, lasso and fills appear then">
+          <i data-lucide="paintbrush-2" class="w-4 h-4"></i><span>New segmentation…</span>
+        </button>
+        <span class="dp-tool-note">Brush, eraser and fills appear once a segmentation is open.</span>
+      </div>
+      <div class="dp-tool-group" role="group" aria-label="Show">
+        <button id="btnToggleLabels" type="button" class="dp-tool dp-tool-opt dp-seg-only dp-on dp-dup" onclick="toggleShowLabels()" aria-pressed="true" data-tip="Show or hide the segmentation" data-key="B" data-key-action="seg.toggleShow">
+          <i data-lucide="eye" class="w-4 h-4"></i><span>Labels</span>
+        </button>
+        <button id="btnToggleRulers" type="button" class="dp-tool dp-tool-opt dp-dup" onclick="toggleRulers()" aria-pressed="false" data-tip="Millimetre rulers along the views" data-key="M" data-key-action="view.rulers">
+          <i data-lucide="scale" class="w-4 h-4"></i><span>Rulers</span>
+        </button>
+      </div>
+      <button id="btnMenu" type="button" class="dp-tool dp-tool-menu dp-dup" onclick="toggleRadialMenu()" data-tip="Main menu with every command (Apple Pencil Pro: squeeze)" data-key="Space" data-key-action="menu.main">
+        <i data-lucide="compass" class="w-4 h-4"></i><span>Menu</span>
+      </button>
+      <!-- v5.0d (stage D, WP6): the rail's Show button:
+           which cards stay pinned, the presets Minimal / Everything, the key badges (34_canvasplus.js) -->
+      <!-- v5.0d (stage D, WP6, step 10): below 1,000 px of window width the pinned cards are a drawer at the
+           right; this button (or "\") opens it, a click outside closes it (34_canvasplus.js dpcSetDrawer) -->
+      <button id="dpDrawerBtn" type="button" class="dp-tool dpc-only dpc-drawer-btn" data-key-action="layout.dock" aria-expanded="false" aria-label="Pinned cards" data-tip="Pinned cards: open or close the drawer">
+        <i data-lucide="panel-right-open" class="w-4 h-4"></i><span>Cards</span>
+      </button>
+      <button id="dpShowBtn" type="button" class="dp-tool dpc-only dpc-rail-show" onclick="dpcToggleShowMenu()" aria-haspopup="menu" aria-expanded="false" data-tip="Show: which cards stay pinned at the right; Minimal or Everything">
+        <i data-lucide="panel-right" class="w-4 h-4"></i><span>Show</span>
+      </button>
+    </div>
+    <!-- v5.0d (stage D, WP6): the Show menu and the host of the card open as a pop-over (34_canvasplus.js) -->
+    <div id="dpShowMenu" class="dpc-float dpc-showmenu dpc-only hidden" role="menu" aria-label="Show"></div>
+    <div id="dpPopHost" class="dpc-float dpc-pophost dpc-only hidden" role="dialog"></div>
+    <!-- v5.0d (stage D, WP6, step 7): the pop-over of the rail's Rows and Link buttons; it holds #regBar while open -->
+    <div id="dpcRegPop" class="dpc-float dpc-regpop dpc-only hidden" role="dialog" aria-label="Register columns"></div>
+    <!-- v5.0d (stage D, WP6, plan 5.6.1): the palette at the bottom centre: the options of the tool in use
+         (#btnDualBrush) and the labels bar (#labelsBar) while the Labels card is not pinned (dpcPlaceNodes) -->
+    <div id="dpPalette" class="dpc-float dpc-palette dpc-only dpc-palette-off" role="toolbar" aria-label="Palette: the options of the tool in use and the labels">
+      <div id="dpPaletteTool" class="dpc-palette-tool hidden"></div>
+      <div id="dpPaletteLabels" class="dpc-palette-labels"></div>
+    </div>
+    <!-- v5.0d (stage D, WP6, step 9, plan 5.6.7): in the Mouse layout the 5.0c status line (#statusLine, which
+         keeps every id and is still written) is replaced by two floating parts at the window's bottom:
+         the hint pill (bottom left: the first part of #hintLine's text, the whole text as its tip) and the
+         readout (bottom right: position and the value of every file at the crosshair or pointer; a click opens
+         the "At the crosshair" card; size, memory and the whole status line are in its tip, the memory text
+         #memUse shows in it when MARVIN is near its memory limit). 34_canvasplus.js writes both. -->
+    <div id="dpHint" class="dpc-float dpc-hintpill dpc-only hidden" role="status"></div>
+    <button id="dpReadout" type="button" class="dpc-float dpc-readout-pill dpc-only hidden" aria-label="At the crosshair: open its card">
+      <span id="dpReadoutPos" class="dpc-ro-pos"></span><span id="dpReadoutVals" class="dpc-ro-vals"></span><span id="dpReadoutPtr" class="dpc-ro-ptr hidden"></span><span id="dpReadoutMem" class="dpc-ro-mem"></span>
+    </button>
+    <!-- MARVIN 1.2: the status box. It replaces the floating banner at
+         the top centre and lies in the bottom strip that no view reaches: Mouse layout in the hint pill's place,
+         Touch layout over the status line's hint (css/ui50.css; placeToastBox and showToast in js/01e_ui.js). -->
+    <div id="toastBanner" class="dp-status-toast" role="status" aria-live="polite" style="opacity: 0; pointer-events: none;"></div>
+    <!-- v5.0d (stage D, WP6, step 9, plan 5.6.0 rule 9): Help ▸ "What is what" dims the page and names each
+         group with one line (dpcHelpLayer, 34_canvasplus.js); a click or Esc closes it -->
+    <div id="dpHelpLayer" class="dpc-helplayer dpc-only hidden" role="dialog" aria-label="What is what"></div>
+
+    <!-- ===================================================================== -->
+    <!-- 2. MAIN WORKSPACE: LEFT DOCK + 2x2 VIEWPORT GRID + OBJECTS DRAWER     -->
+    <!-- ===================================================================== -->
+    <div
+      id="workspacePanel"
+      role="tabpanel"
+      aria-labelledby="workspaceTab"
+      class="flex-1 flex min-h-0 overflow-hidden relative"
+    >
+      <!-- 2A. Left Thumb Sidebar: Interactive LUT Colour Bar, Histogram, Brush & Threshold Controls -->
+      <aside
+        id="leftBar"
+        class="dp-leftbar bg-ink-side flex flex-col p-2 gap-2 shrink-0 z-20 overflow-y-auto dp-scroll-y"
+        aria-label="Files, visualization, transform and segmentation"
+      >
+        <div id="dpcInsBar" class="dpc-ins-bar dpc-only" role="navigation" aria-label="Inspector tabs"></div>
+        <div id="registerGuide" class="dp-guide-note dp-ws-register-only hidden" role="note"></div>
+        <!-- v5.0d (stage D, WP6, plan 5.6.7) + MARVIN 1.3: Readout card -->
+        <section id="sec_cross" class="dp-sec" data-sec="cross">
+          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('cross')" aria-expanded="true" aria-controls="dpCrossBody">
+            <span class="dp-sec-chev">▾</span><span class="dp-dup">At the crosshair</span><span class="dpc-only">Readout</span>
+          </button>
+          <div id="dpCrossBody" class="dp-sec-body text-fs11"></div>
+        </section>
+        <section id="sec_files" class="dp-sec" data-sec="files">
+          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('files')" aria-expanded="true" aria-controls="secBody_files">
+            <span class="dp-sec-chev">▾</span><span>Files</span><span class="dp-sec-key">[L]</span><span id="secInfo_files" class="dp-sec-info"></span>
+          </button>
+          <div id="secBody_files" class="dp-sec-body">
+            <div class="dp-files-tools flex flex-wrap items-center gap-1">
+              <button type="button" class="dp-btn" onclick="toggleFileModal()" title="Load or export .mnc, .mnc.gz, .nii, .nii.gz, .tag; self-test">File I/O…</button>
+              <button type="button" class="dp-btn flex items-center gap-1" onclick="toggleHeaderModal()" title="Header of the view-grid volume: format, 4×4 matrix, provenance [I] (each file: ⓘ in its row)"><i data-lucide="file-code-2" class="w-3.5 h-3.5"></i><span>Header</span><span id="badgeActiveFormat" class="font-mono-tech text-fs10 text-cyan-300">MINC/NIfTI</span></button>
+            </div>
+            <div id="layersPanelBody" class="dp-sec-stack text-fs11"></div>
+          </div>
+        </section>
+        <section id="sec_vis" class="dp-sec" data-sec="vis">
+          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('vis')" aria-expanded="true" aria-controls="secBody_vis">
+            <span class="dp-sec-chev">▾</span><span>Colour</span><span id="secInfo_vis" class="dp-sec-info"></span>
+          </button>
+          <div id="secBody_vis" class="dp-sec-body">
+        <!-- Colour Coding [D] & Slice Filter -->
+        <div
+          class="bg-slate-900/70 border border-slate-800/90 rounded-xl p-2.5 space-y-2"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-1">
+            <span
+              class="text-fs11 font-semibold text-slate-400 whitespace-nowrap"
+              >Colour Coding [D]</span
+            ><span id="lblColourTarget" class="text-fs10 text-slate-500 truncate max-w-[7.5rem]" title="The volume these colour settings apply to (select a layer in Layers)"></span>
+            <div class="flex items-center gap-1">
+              <select
+                id="selectLUT"
+                onchange="changeLUT(this.value)"
+                title="Colour palette of the MRI"
+                class="bg-slate-950 border border-slate-700 text-fs11 text-sky-300 rounded-md px-1.5 py-0.5 font-medium outline-none max-w-[9.5rem]"
+              ></select>
+              <button
+                id="btnLutInvert"
+                type="button"
+                onclick="toggleLUTInvert()"
+                class="dp-icon-btn dp-lut-btn"
+                title="Invert the palette"
+              >
+                Inv
+              </button>
+              <button
+                type="button"
+                onclick="openPaletteModal()"
+                class="dp-icon-btn dp-lut-btn"
+                title="All palettes with previews (Space ▸ D ▸ M)"
+              >
+                <i data-lucide="palette" class="w-3.5 h-3.5"></i>
+              </button>
+            </div>
+          </div>
+
+          <!-- Interactive Vertical Colour Bar + Live Volume Histogram (MARVIN 1.3 bug 6: Mmin/Mmax moved below canvas) -->
+          <div class="dpc-histrow flex items-stretch gap-2 h-32">
+            <div
+              class="dpc-histbox relative flex-1 bg-slate-950 border border-slate-800 rounded-lg overflow-hidden"
+            >
+              <canvas
+                id="lutHistogramCanvas"
+                class="w-full h-full cursor-ns-resize"
+              ></canvas>
+            </div>
+
+            <!-- Under / Over Sub-Threshold Transparency Toggles (hidden in Mouse layout: superseded by explicit dropdowns below) -->
+            <div class="dpc-histside flex flex-col justify-between w-24 text-fs10">
+              <button
+                id="btnOverTrans"
+                onclick="toggleOverTransparent()"
+                class="dp-dup px-2 py-1 rounded bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 text-left flex items-center gap-1"
+                title="Toggle > Mmax transparent or solid"
+              >
+                <span class="dp-rc-dot"></span>
+                <span>Over: Solid</span>
+              </button>
+
+              <button
+                onclick="autoRangeLUT()"
+                class="px-2 py-1 rounded bg-sky-500/15 border border-sky-500/30 text-sky-300 hover:bg-sky-500/25 font-medium text-center"
+                title="-hist_range 0.02 0.98 Auto Window"
+              >
+                Auto 2-98%
+              </button>
+
+              <button
+                id="btnUnderTrans"
+                onclick="toggleUnderTransparent()"
+                class="dp-dup px-2 py-1 rounded bg-slate-800 border border-slate-700 text-slate-300 hover:bg-slate-700 text-left flex items-center gap-1"
+                title="Toggle < Mmin transparent or solid [Z]"
+              >
+                <span class="dp-rc-dot"></span>
+                <span>Under: Solid</span>
+              </button>
+            </div>
+          </div>
+          <div class="dp-lut-bounds">
+            <label
+              class="dp-lut-num text-fs10 font-mono-tech text-amber-300"
+              title="Mmin: the value shown with the palette's bottom colour. Type a value in the file's units. Enter applies it, arrow up / down nudge it (Shift: 10 times more), Esc cancels. Values beyond the scan's range are allowed."
+            >
+              Mmin <input id="lblLutMin" class="dp-lut-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="40" aria-label="Mmin" />
+            </label>
+            <label
+              class="dp-lut-num text-fs10 font-mono-tech text-sky-300"
+              title="Mmax: the value shown with the palette's top colour. Type a value in the file's units. Enter applies it, arrow up / down nudge it (Shift: 10 times more), Esc cancels. Values beyond the scan's range are allowed."
+            >
+              Mmax <input id="lblLutMax" class="dp-lut-input" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="920" aria-label="Mmax" />
+            </label>
+          </div>
+
+          <!-- MARVIN 1.2: explicit < Mmin, > Mmax, and NaN colour controls -->
+          <div class="dpc-rc-grid pt-1 border-t border-slate-800/80" role="group" aria-label="Out-of-range and NaN colours">
+            <span class="dpc-rc-lbl">&lt; Mmin</span>
+            <select id="selUnderMode" class="dpc-field dpc-rc-sel" aria-label="Colour below Mmin" onchange="setRangeColorMode('under', this.value)">
+              <option value="clamp">End colour</option>
+              <option value="transparent">Transparent</option>
+              <option value="color">Custom</option>
+            </select>
+            <input id="colUnderColor" type="color" value="#000000" class="dpc-rc-col" aria-label="Custom colour below Mmin" oninput="setRangeColorHex('under', this.value)" onchange="setRangeColorHex('under', this.value)" />
+
+            <span class="dpc-rc-lbl">&gt; Mmax</span>
+            <select id="selOverMode" class="dpc-field dpc-rc-sel" aria-label="Colour above Mmax" onchange="setRangeColorMode('over', this.value)">
+              <option value="clamp">End colour</option>
+              <option value="transparent">Transparent</option>
+              <option value="color">Custom</option>
+            </select>
+            <input id="colOverColor" type="color" value="#ffffff" class="dpc-rc-col" aria-label="Custom colour above Mmax" oninput="setRangeColorHex('over', this.value)" onchange="setRangeColorHex('over', this.value)" />
+
+            <span class="dpc-rc-lbl">NaN</span>
+            <select id="selNanMode" class="dpc-field dpc-rc-sel" aria-label="Colour for NaN voxels" onchange="setRangeColorMode('nan', this.value)">
+              <option value="transparent">Transparent</option>
+              <option value="color">Custom</option>
+            </select>
+            <input id="colNanColor" type="color" value="#ff00ff" class="dpc-rc-col" aria-label="Custom colour for NaN voxels" oninput="setRangeColorHex('nan', this.value)" onchange="setRangeColorHex('nan', this.value)" />
+          </div>
+
+          <!-- Slice Filter (nearest / trilinear) -->
+          <div
+            class="pt-1 space-y-1.5 border-t border-slate-800/80 text-fs11"
+          >
+            <div class="flex items-center justify-between pt-1">
+              <span class="text-slate-400" title="2D canvas magnification filter for all views (per-layer 3D resampling is set under Files → Sampling)">View Interpolation</span>
+              <div
+                class="flex bg-slate-950 p-0.5 rounded-md border border-slate-800 text-fs10"
+              >
+                <button
+                  id="btnFilterNearest"
+                  onclick="setFilterMode('nearest')"
+                  class="px-2 py-0.5 rounded bg-sky-500/20 text-sky-300 font-medium"
+                >
+                  Nearest
+                </button>
+                <button
+                  id="btnFilterLinear"
+                  onclick="setFilterMode('linear')"
+                  class="px-2 py-0.5 rounded text-slate-400"
+                >
+                  Trilinear
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Crop box (v5.0 stage B: hides the outside in the views only, js/26_crop.js) -->
+        <div
+          id="cropBlock"
+          class="bg-slate-900/70 border border-slate-800/90 rounded-xl p-2.5 space-y-1.5 text-fs11"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-400 font-medium">Crop box</span>
+            <div class="flex gap-1">
+              <button
+                id="btnCropToggle"
+                type="button"
+                onclick="cropToggle()"
+                aria-pressed="false"
+                class="px-2 py-0.5 rounded text-fs10 bg-slate-800 text-slate-300 border border-slate-700"
+                title="Hide what is outside a box, in the views only (no voxel changes; nothing saved contains it). Same button: show everything again"
+              >Crop: OFF</button>
+              <button
+                id="btnCropReset"
+                type="button"
+                onclick="cropResetBox()"
+                disabled
+                class="px-2 py-0.5 rounded text-fs10 bg-slate-800 text-slate-300 border border-slate-700"
+                title="Box back to 10–90 % of the Display grid (Undo crop brings the old box back)"
+              >Reset</button>
+              <button
+                id="btnCropUndo"
+                type="button"
+                onclick="cropUndo()"
+                disabled
+                class="px-2 py-0.5 rounded text-fs10 bg-slate-800 text-slate-300 border border-slate-700"
+                title="Undo the last crop change (on / off, a drag, Reset)"
+              >Undo</button>
+            </div>
+          </div>
+          <div class="text-fs10 text-slate-500">
+            Views only: no voxel changes, nothing saved contains it. Crosshair tool: drag an edge to resize,
+            the centre square to move.
+          </div>
+        </div>
+            <!-- v5.0d (stage D, WP6, plan 5.6.6, decision D9): "Use these colours for all volumes"
+                 (34_canvasplus.js dpcUseColoursForAll; one step of the step record, so Undo takes it back) -->
+            <div id="dpUseAll" class="dpc-useall">
+              <span>Use these colours for all volumes</span>
+              <div class="dpc-seg dpc-sm" role="group" aria-label="Use these colours for all volumes">
+                <button id="btnUseAllNumbers" type="button" onclick="dpcUseColoursForAll('numbers')" data-tip="Every other volume gets this colour map and these two numbers">Same numbers</button>
+                <button id="btnUseAllPct" type="button" onclick="dpcUseColoursForAll('percentiles')" data-tip="Every other volume gets this colour map, with its minimum and maximum at the same percentiles of its own voxels">Same percentiles</button>
+              </div>
+            </div>
+          </div>
+        </section>
+        <!-- v5.0d (stage D, WP6, plan 5.6.1): the Labels card (Display, with a segmentation): when it is pinned the
+             labels bar (#labelsBar) moves here from the palette (34_canvasplus.js dpcPlaceNodes). Mouse layout
+             only (dpc-only): in the Touch layout the labels bar stays in the footer, as in 5.0c -->
+        <section id="sec_labels" class="dp-sec dp-ws-display-only dp-seg-only dpc-only" data-sec="labels">
+          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('labels')" aria-expanded="true" aria-controls="secBody_labels">
+            <span class="dp-sec-chev">▾</span><span>Labels</span>
+          </button>
+          <div id="secBody_labels" class="dp-sec-body"></div>
+        </section>
+        <section id="sec_xfm" class="dp-sec dp-ws-register-only" data-sec="xfm">
+          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('xfm')" aria-expanded="true" aria-controls="secBody_xfm">
+            <!-- v5.0d (stage D, WP6, step 7): style D calls this card "Numbers" (plan 5.6.8) -->
+            <span class="dp-sec-chev">▾</span><span class="dp-dup">Transform</span><span class="dpc-only">Numbers</span><span class="dp-sec-key">[T]</span><span id="secInfo_xfm" class="dp-sec-info"></span>
+          </button>
+          <div id="secBody_xfm" class="dp-sec-body">
+            <div id="alignPanelBody" class="dp-sec-stack text-fs11"><div class="text-fs10 text-slate-400">Open a volume, then choose Register in the top bar (T)</div></div>
+          </div>
+        </section>
+        <section id="sec_lm" class="dp-sec dp-ws-register-only" data-sec="lm">
+          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('lm')" aria-expanded="true" aria-controls="secBody_lm">
+            <span class="dp-sec-chev">▾</span><span>Landmarks</span><span class="dp-sec-key">[K]</span><span id="secInfo_lm" class="dp-sec-info"></span>
+          </button>
+          <div id="secBody_lm" class="dp-sec-body">
+            <div id="lmPanelBody" class="dp-sec-stack text-fs11"></div>
+          </div>
+        </section>
+        <!-- v5.0c (the 5.0c request list item 4): the step record of transforms, landmarks and tag points (js/27_record.js) -->
+        <section id="sec_rec" class="dp-sec dp-sec-closed" data-sec="rec">
+          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('rec')" aria-expanded="false" aria-controls="secBody_rec" title="Every transform, landmark and tag-point step, with Undo / Redo; a click on a step goes back or forward to it">
+            <span class="dp-sec-chev">▾</span><span>Steps</span><span id="secInfo_rec" class="dp-sec-info"></span>
+          </button>
+          <div id="secBody_rec" class="dp-sec-body">
+            <div id="recPanelBody" class="dp-sec-stack text-fs11"></div>
+          </div>
+        </section>
+        <section id="sec_seg" class="dp-sec dp-ws-display-only" data-sec="seg">
+          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('seg')" aria-expanded="true" aria-controls="secBody_seg">
+            <span class="dp-sec-chev">▾</span><span>Segmentation</span><span id="secInfo_seg" class="dp-sec-info"></span>
+          </button>
+          <div id="secBody_seg" class="dp-sec-body">
+            <div id="segSectionStatus" class="dp-sec-stack text-fs11"></div>
+        <!-- Segmenting [F]: Anisotropic 3D Brush & Apple Pencil Barrel Roll -->
+        <div
+          class="bg-slate-900/70 border border-slate-800/90 rounded-xl p-2.5 space-y-2"
+        >
+          <div class="flex items-center justify-between">
+            <span
+              class="text-fs11 font-semibold text-emerald-400"
+              >3D Brush Geometry [F]</span
+            >
+            <span
+              id="lblActiveBrushMode"
+              class="text-fs10 font-mono-tech text-slate-400"
+              >Ellipsoid</span
+            >
+          </div>
+
+          <div class="space-y-1.5 text-fs11">
+            <div class="flex items-center justify-between">
+              <span class="text-slate-400">X Radius (Rx)</span>
+              <span id="lblRx" class="font-mono-tech text-emerald-300"
+                >2.5 vx</span
+              >
+            </div>
+            <input
+              type="range"
+              id="sliderRx"
+              min="0.5"
+              max="8"
+              step="0.5"
+              value="2.5"
+              oninput="updateBrushRadii()"
+              class="touch-slider w-full"
+            />
+
+            <div class="flex items-center justify-between">
+              <span class="text-slate-400">Y Radius (Ry)</span>
+              <span id="lblRy" class="font-mono-tech text-emerald-300"
+                >2.5 vx</span
+              >
+            </div>
+            <input
+              type="range"
+              id="sliderRy"
+              min="0.5"
+              max="8"
+              step="0.5"
+              value="2.5"
+              oninput="updateBrushRadii()"
+              class="touch-slider w-full"
+            />
+
+            <div class="flex items-center justify-between">
+              <span class="text-slate-400">Z Cross-Slice (Rz)</span>
+              <span id="lblRz" class="font-mono-tech text-emerald-300"
+                >2.0 vx</span
+              >
+            </div>
+            <input
+              type="range"
+              id="sliderRz"
+              min="0"
+              max="6"
+              step="0.5"
+              value="2.0"
+              oninput="updateBrushRadii()"
+              class="touch-slider w-full"
+            />
+
+            <div class="flex items-center justify-between pt-1">
+              <span class="text-slate-400">Pencil Barrel Roll</span>
+              <span id="lblBarrelRoll" class="font-mono-tech text-amber-300"
+                >0°</span
+              >
+            </div>
+            <input
+              type="range"
+              id="sliderBarrelRoll"
+              min="0"
+              max="180"
+              step="5"
+              value="0"
+              oninput="
+                updateBrushRoll(this.value);
+                document.getElementById('lblBarrelRoll').textContent =
+                  this.value + '°';
+              "
+              class="touch-slider w-full"
+            />
+          </div>
+        </div>
+
+        <!-- Intensity-Constrained Segmentation Lock -->
+        <div
+          class="bg-slate-900/70 border border-slate-800/90 rounded-xl p-2.5 space-y-2"
+        >
+          <div class="flex items-center justify-between">
+            <span
+              class="text-fs11 font-semibold text-amber-400"
+              >Threshold Lock</span
+            >
+            <button
+              id="btnThresholdLock"
+              onclick="toggleThresholdLock()"
+              class="px-2 py-0.5 rounded text-fs10 font-semibold bg-slate-800 text-slate-400 border border-slate-700"
+            >
+              OFF
+            </button>
+          </div>
+          <p class="text-fs10 text-slate-400 leading-tight">
+            Restricts Brush, Flood Fill, Lasso &amp; Dilation to MRI intensities
+            inside
+            <span class="text-amber-300 font-mono-tech">[Min, Max]</span>.
+          </p>
+          <div class="space-y-1 text-fs11">
+            <div class="flex justify-between font-mono-tech text-fs10">
+              <span
+                >Min: <b id="lblThrMin" class="text-emerald-300">180</b></span
+              >
+              <span
+                >Max: <b id="lblThrMax" class="text-emerald-300">850</b></span
+              >
+            </div>
+            <input
+              type="range"
+              id="sliderThrMin"
+              min="0"
+              max="1000"
+              value="180"
+              oninput="updateThresholdBounds()"
+              class="touch-slider w-full"
+            />
+            <input
+              type="range"
+              id="sliderThrMax"
+              min="0"
+              max="1000"
+              value="850"
+              oninput="updateThresholdBounds()"
+              class="touch-slider w-full"
+            />
+          </div>
+        </div>
+
+        <!-- Volume Cropping [H] & Label Alpha -->
+        <div
+          class="bg-slate-900/70 border border-slate-800/90 rounded-xl p-2.5 space-y-2 text-fs11"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-slate-400">Label Overlay Alpha</span>
+            <span id="lblLabelAlpha" class="font-mono-tech text-indigo-300"
+              >65%</span
+            >
+          </div>
+          <input
+            type="range"
+            id="sliderLabelAlpha"
+            min="10"
+            max="100"
+            value="65"
+            oninput="
+              updateLabelOpacity(this.value);
+              document.getElementById('lblLabelAlpha').textContent =
+                this.value + '%';
+            "
+            class="touch-slider w-full"
+          />
+
+        </div>
+
+          </div>
+        </section>
+      </aside>
+      <div id="leftScrim" class="dp-scrim" aria-hidden="true"></div>
+      <div id="leftBarResizer" class="dp-resizer" role="separator" aria-orientation="vertical" aria-label="Resize the inspector bar" title="Drag to make the inspector bar wider or narrower (double-click: default width)"></div>
+
+
+      <!-- 2B. Center 2x2 Synchronized Viewport Grid -->
+      <main
+        id="viewGrid"
+        class="dp-viewgrid flex-1 grid grid-cols-2 grid-rows-2 gap-2 p-2 min-w-0 min-h-0 bg-ink-well"
+      >
+        <!-- v5.0d (stage D, WP6, step 8, plan 5.6.8): in the Mouse layout each view shows only its name and
+             its slice number (.dpc-slicenum); the voxel plane, the mm position and the word "Slice" (.dpc-hx) and
+             the buttons (.dpc-hov: −, +, enlarge, menu, Clone Z+1; on the 3D view + Label surface, Rotate,
+             Objects, enlarge and Fit) appear while the pointer is on the view, or after a tap on its name
+             (css/ui50.css, 34_canvasplus.js). Every id and handler is unchanged; the Touch layout keeps 5.0c. -->
+        <!-- PANEL 1: SAGITTAL -->
+        <div id="panelSagittal" class="viewport-panel flex flex-col" data-view="0">
+          <div
+            class="dp-view-head h-7 bg-slate-900/90 border-b border-slate-800/80 px-2 flex items-center justify-between gap-1 text-fs11 shrink-0 z-10"
+          >
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-rose-400 shrink-0" aria-hidden="true"></span>
+              <span class="font-semibold text-slate-200 whitespace-nowrap" title="Anatomical plane · voxel plane of the view grid (stored in the axis order closest to RAS)">Sagittal<span class="dpc-hx"> · YZ</span></span>
+              <span id="lblSagMM" class="dpc-hx font-mono-tech text-rose-300 whitespace-nowrap">+0.0 mm</span>
+            </div>
+            <div class="flex items-center gap-1 text-fs10 font-mono-tech text-slate-400 shrink-0">
+              <span class="whitespace-nowrap dpc-slicenum"><span class="dp-slice-word dpc-hx">Slice </span><b id="idxSagittal" class="text-slate-200">32</b>/<span id="maxSagittal">63</span></span>
+              <button onclick="stepSlice(0, -1)" class="dp-view-btn dpc-hov" title="Previous slice (arrow down)">−</button>
+              <button onclick="stepSlice(0, 1)" class="dp-view-btn dpc-hov" title="Next slice (arrow up)">+</button>
+              <button type="button" class="dp-view-btn dpc-hov" data-view-act="max" title="Make this view large (double-click the title bar)"><i data-lucide="maximize-2" class="w-3 h-3"></i></button>
+              <button type="button" class="dp-view-btn dpc-hov" data-view-act="menu" title="View menu (right-click or long press with the Crosshair)"><i data-lucide="ellipsis" class="w-3 h-3"></i></button>
+            </div>
+          </div>
+          <div class="dp-view-body">
+            <div class="dp-view-pic">
+              <canvas id="canvasSagittal" class="w-full h-full block"></canvas>
+            </div>
+            <div class="dp-slicebar" title="Slice: drag, or arrow up / down">
+              <span class="dp-slicebar-end" aria-hidden="true">+</span>
+              <input
+                type="range"
+                id="scrubSagittal"
+                min="0"
+                max="63"
+                value="32"
+                oninput="setSliceIndex(0, parseInt(this.value))"
+                class="dp-vrange accent-rose-400"
+                aria-label="Sagittal slice"
+              />
+              <span class="dp-slicebar-end" aria-hidden="true">−</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANEL 2: CORONAL -->
+        <div id="panelCoronal" class="viewport-panel flex flex-col" data-view="1">
+          <div
+            class="dp-view-head h-7 bg-slate-900/90 border-b border-slate-800/80 px-2 flex items-center justify-between gap-1 text-fs11 shrink-0 z-10"
+          >
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-emerald-400 shrink-0" aria-hidden="true"></span>
+              <span class="font-semibold text-slate-200 whitespace-nowrap" title="Anatomical plane · voxel plane of the view grid (stored in the axis order closest to RAS)">Coronal<span class="dpc-hx"> · XZ</span></span>
+              <span id="lblCorMM" class="dpc-hx font-mono-tech text-emerald-300 whitespace-nowrap">+0.0 mm</span>
+            </div>
+            <div class="flex items-center gap-1 text-fs10 font-mono-tech text-slate-400 shrink-0">
+              <span class="whitespace-nowrap dpc-slicenum"><span class="dp-slice-word dpc-hx">Slice </span><b id="idxCoronal" class="text-slate-200">32</b>/<span id="maxCoronal">63</span></span>
+              <button onclick="stepSlice(1, -1)" class="dp-view-btn dpc-hov" title="Previous slice (arrow down)">−</button>
+              <button onclick="stepSlice(1, 1)" class="dp-view-btn dpc-hov" title="Next slice (arrow up)">+</button>
+              <button type="button" class="dp-view-btn dpc-hov" data-view-act="max" title="Make this view large (double-click the title bar)"><i data-lucide="maximize-2" class="w-3 h-3"></i></button>
+              <button type="button" class="dp-view-btn dpc-hov" data-view-act="menu" title="View menu (right-click or long press with the Crosshair)"><i data-lucide="ellipsis" class="w-3 h-3"></i></button>
+            </div>
+          </div>
+          <div class="dp-view-body">
+            <div class="dp-view-pic">
+              <canvas id="canvasCoronal" class="w-full h-full block"></canvas>
+            </div>
+            <div class="dp-slicebar" title="Slice: drag, or arrow up / down">
+              <span class="dp-slicebar-end" aria-hidden="true">+</span>
+              <input
+                type="range"
+                id="scrubCoronal"
+                min="0"
+                max="63"
+                value="32"
+                oninput="setSliceIndex(1, parseInt(this.value))"
+                class="dp-vrange accent-emerald-400"
+                aria-label="Coronal slice"
+              />
+              <span class="dp-slicebar-end" aria-hidden="true">−</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANEL 3: AXIAL -->
+        <div id="panelAxial" class="viewport-panel active-panel flex flex-col" data-view="2">
+          <div
+            class="dp-view-head h-7 bg-slate-900/90 border-b border-slate-800/80 px-2 flex items-center justify-between gap-1 text-fs11 shrink-0 z-10"
+          >
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0" aria-hidden="true"></span>
+              <span class="font-semibold text-slate-200 whitespace-nowrap" title="Anatomical plane · voxel plane of the view grid (stored in the axis order closest to RAS)">Axial<span class="dpc-hx"> · XY</span></span>
+              <span id="lblAxiMM" class="dpc-hx font-mono-tech text-sky-300 whitespace-nowrap">+0.0 mm</span>
+            </div>
+            <div class="flex items-center gap-1 text-fs10 font-mono-tech text-slate-400 shrink-0">
+              <button
+                onclick="cloneActiveSliceMask(1)"
+                class="dp-seg-only dpc-hov px-1.5 py-0.2 bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 rounded hover:bg-indigo-500/30"
+                title="Copy the labels of this slice to the next slice (Z+1)"
+              >
+                Clone Z+1
+              </button>
+              <span class="whitespace-nowrap dpc-slicenum"><span class="dp-slice-word dpc-hx">Slice </span><b id="idxAxial" class="text-slate-200">32</b>/<span id="maxAxial">63</span></span>
+              <button onclick="stepSlice(2, -1)" class="dp-view-btn dpc-hov" title="Previous slice (arrow down)">−</button>
+              <button onclick="stepSlice(2, 1)" class="dp-view-btn dpc-hov" title="Next slice (arrow up)">+</button>
+              <button type="button" class="dp-view-btn dpc-hov" data-view-act="max" title="Make this view large (double-click the title bar)"><i data-lucide="maximize-2" class="w-3 h-3"></i></button>
+              <button type="button" class="dp-view-btn dpc-hov" data-view-act="menu" title="View menu (right-click or long press with the Crosshair)"><i data-lucide="ellipsis" class="w-3 h-3"></i></button>
+            </div>
+          </div>
+          <div class="dp-view-body">
+            <div class="dp-view-pic">
+              <canvas id="canvasAxial" class="w-full h-full block"></canvas>
+            </div>
+            <div class="dp-slicebar" title="Slice: drag, or arrow up / down">
+              <span class="dp-slicebar-end" aria-hidden="true">+</span>
+              <input
+                type="range"
+                id="scrubAxial"
+                min="0"
+                max="63"
+                value="32"
+                oninput="setSliceIndex(2, parseInt(this.value))"
+                class="dp-vrange accent-sky-400"
+                aria-label="Axial slice"
+              />
+              <span class="dp-slicebar-end" aria-hidden="true">−</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- PANEL 4: 3D VIEW / INTENSITY PROFILE -->
+        <div id="panelFourth" class="viewport-panel flex flex-col" data-view="3">
+          <div
+            class="dp-view-head h-7 bg-slate-900/90 border-b border-slate-800/80 px-2 flex items-center justify-between gap-1 text-fs11 shrink-0 z-10"
+          >
+            <div class="dp-seg-tabs flex items-center gap-1 bg-slate-950 p-0.5 rounded-lg border border-slate-800 shrink-0">
+              <button id="tab4th3D" type="button" onclick="switchFourthMode('3d')" class="dp-on">3D view</button>
+              <button id="tab4thProfile" type="button" onclick="switchFourthMode('profile')"><span class="dp-long">Intensity profile</span><span class="dp-short">Profile</span></button>
+            </div>
+
+            <div class="flex items-center gap-1 min-w-0">
+              <div id="controls4th3D" class="dpc-hov flex items-center gap-1 min-w-0">
+                <button
+                  onclick="extractActiveLabelIsosurface()"
+                  class="dp-seg-only px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-fs10 font-semibold hover:bg-emerald-500/30 whitespace-nowrap"
+                  title="Build the 3D surface of the active label [G]"
+                >
+                  <span class="dp-long">+ Label surface [G]</span><span class="dp-short">+ Surface</span>
+                </button>
+                <button
+                  id="btnAutoRotate3D"
+                  onclick="toggleAutoRotate3D()"
+                  class="dp-view-btn px-1.5 flex items-center gap-1 whitespace-nowrap"
+                  title="Turn the 3D view slowly [A]"
+                >
+                  <i data-lucide="rotate-3d" class="w-3 h-3"></i><span class="dp-long">Rotate [A]</span><span class="dp-short dp-tiny-hide">Rotate</span>
+                </button>
+                <button
+                  id="btnObjectsDrawer"
+                  type="button"
+                  onclick="toggleObjectsDrawer()"
+                  class="dp-view-btn px-1.5 flex items-center gap-1 whitespace-nowrap"
+                  title="Objects: 3D surfaces and tag points"
+                >
+                  <i data-lucide="boxes" class="w-3 h-3"></i><span class="dp-long">Objects</span>
+                </button>
+              </div>
+              <button type="button" class="dp-view-btn dpc-hov" data-view-act="max" title="Make this view large (double-click the title bar)"><i data-lucide="maximize-2" class="w-3 h-3"></i></button>
+            </div>
+          </div>
+
+          <div class="relative flex-1 min-h-0 w-full h-full">
+            <!-- Mode A: Three.js 3D view (label surfaces, slice planes, tag points) -->
+            <div id="view3DContainer" class="w-full h-full relative">
+              <div id="threeCanvasHost" class="w-full h-full"></div>
+              <!-- v5.0c: Fit sits on the picture (bottom left, clear of the Objects drawer on the right),
+                   so the view head keeps the width it had in 5.0b (suite v50xl: nothing clipped at XL) -->
+              <button
+                id="btnFit3D"
+                type="button"
+                onclick="cam3DFit()"
+                class="dp-view-btn dp-fit3d dpc-hov absolute left-2 bottom-2 z-10 px-1.5 flex items-center gap-1 whitespace-nowrap"
+                title="Show the whole scene. Drag turns, right drag or Ctrl + drag pans, the wheel zooms to the pointer; with fingers: one turns, two pan and pinch"
+              >
+                <i data-lucide="scan" class="w-3 h-3"></i><span>Fit</span>
+              </button>
+            </div>
+
+            <!-- Mode B: 1D Cross-Sectional Voxel Intensity Plot -->
+            <div
+              id="viewProfileContainer"
+              class="w-full h-full hidden flex flex-col"
+            >
+              <div class="flex-1 relative">
+                <canvas
+                  id="canvasProfilePlot"
+                  class="w-full h-full block"
+                ></canvas>
+              </div>
+              <div
+                class="h-8 bg-slate-900/95 border-t border-slate-800 px-3 flex items-center justify-between text-fs11"
+              >
+                <div class="flex items-center gap-1.5">
+                  <span class="text-slate-400">Line:</span>
+                  <button
+                    id="btnProfX"
+                    onclick="setProfileAxis('X')"
+                    title="The values along a line from left to right through the crosshair"
+                    class="px-2 py-0.5 rounded bg-sky-500/25 text-sky-300 font-semibold"
+                  >
+                    Left–right
+                  </button>
+                  <button
+                    id="btnProfY"
+                    onclick="setProfileAxis('Y')"
+                    title="The values along a line from back to front through the crosshair"
+                    class="px-2 py-0.5 rounded bg-slate-800 text-slate-300"
+                  >
+                    Back–front
+                  </button>
+                  <button
+                    id="btnProfZ"
+                    onclick="setProfileAxis('Z')"
+                    title="The values along a line from down to up through the crosshair"
+                    class="px-2 py-0.5 rounded bg-slate-800 text-slate-300"
+                  >
+                    Down–up
+                  </button>
+                  <button
+                    id="btnProfShadow"
+                    onclick="toggleProfileShadow()"
+                    aria-pressed="true"
+                    title="Shade the stretches of the line that lie inside the current label"
+                    class="ml-2 px-2 py-0.5 rounded bg-sky-500/25 text-sky-300 font-semibold"
+                  >
+                    Label
+                  </button>
+                </div>
+                <span class="text-fs10 text-slate-400 truncate ml-2"
+                  >File shown in Colour · click: move the crosshair</span
+                >
+              </div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <!-- 2B'. Register columns (v5.0 stage B): one column per visible volume on its own voxels, plus Merged -->
+      <main id="regGrid" class="dp-reg hidden flex-1 min-w-0 min-h-0 bg-ink-well" aria-label="Register: one column per volume">
+        <div id="regBar" class="dp-reg-bar"></div>
+        <div id="regCols" class="dp-reg-cols"></div>
+      </main>
+
+      <!-- 2C. Slide-Over Object List Window (`Display: Objects` Hierarchy) -->
+      <aside
+        id="objectsDrawer"
+        class="w-72 bg-ink-side border-l border-slate-800/90 flex flex-col p-3 gap-3 shrink-0 z-20 hidden overflow-y-auto"
+      >
+        <div
+          class="flex items-center justify-between border-b border-slate-800 pb-2"
+        >
+          <div class="flex items-center gap-1.5">
+            <i data-lucide="layers" class="w-4 h-4 text-sky-400"></i>
+            <span
+              class="text-xs font-semibold text-slate-200"
+              >Display: Objects</span
+            >
+          </div>
+          <button
+            onclick="toggleObjectsDrawer()"
+            class="text-slate-400 hover:text-slate-200"
+          >
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="space-y-2 text-xs">
+          <div
+            class="flex items-center justify-between text-fs11 text-slate-400 font-semibold"
+          >
+            <span>3D surfaces of labels</span>
+          </div>
+          <div id="objectMeshList" class="space-y-1.5"></div>
+        </div>
+
+        <div class="space-y-2 text-xs border-t border-slate-800 pt-2.5">
+          <div
+            class="flex items-center justify-between text-fs11 text-slate-400 font-semibold"
+          >
+            <span>Stereotaxic Markers (.tag)</span>
+            <button
+              onclick="placeMarkerAtCursor()"
+              class="text-fs10 px-2 py-0.5 rounded bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40 hover:bg-fuchsia-500/30"
+            >
+              + Drop Tag at Cursor
+            </button>
+          </div>
+          <div
+            id="tagMarkerList"
+            class="space-y-1 max-h-44 overflow-y-auto"
+          ></div>
+        </div>
+      </aside>
+
+      <!-- 2D. Start screen (no file open yet): four tiles -->
+      <div id="startScreen" class="dp-start hidden" aria-labelledby="startTitle">
+        <div class="dp-start-inner">
+          <h1 id="startTitle" class="dp-start-title">MARVIN</h1>
+          <!-- v5.0d (stage D, WP6, step 9, plan 5.6.8 "start screen: five choices as short cards"): in the Mouse
+               layout the sub-line is short, the tiles show only their names (the description is the tile's tip)
+               and the demo is the fifth card; the Touch layout keeps the 5.0c start screen (.dpc-not-mouse) -->
+          <p class="dp-start-sub dpc-not-mouse">Look at MINC and NIfTI scans, segment them and line them up. The files stay on this device.</p>
+          <p class="dp-start-sub dpc-only">The files stay on this device.</p>
+          <div class="dp-start-tiles">
+            <button type="button" class="dp-tile" data-start="open" data-tip="Scans, label maps, colour tables, transforms and tag files (.mnc, .nii, .nii.gz, .xfm, .tag …)">
+              <i data-lucide="folder-open" class="w-6 h-6"></i><b>Open files</b>
+              <span>Scans, label maps, colour tables, transforms and tag files (.mnc, .nii, .nii.gz, .xfm, .tag …)</span>
+            </button>
+            <button type="button" class="dp-tile" data-start="continue" data-tip="Segmentations kept in this browser, newest first">
+              <i data-lucide="history" class="w-6 h-6"></i><b>Continue a segmentation</b>
+              <span id="startRecentText">Segmentations kept in this browser, newest first</span>
+            </button>
+            <button type="button" class="dp-tile" data-start="register" data-tip="Open two or more volumes, then move and rotate one onto the other; save the transform">
+              <i data-lucide="move-3d" class="w-6 h-6"></i><b>Register volumes</b>
+              <span>Open two or more volumes, then move and rotate one onto the other; save the transform</span>
+            </button>
+            <button type="button" class="dp-tile" data-start="examples" data-tip="Step-by-step examples with pictures">
+              <i data-lucide="images" class="w-6 h-6"></i><b>Examples</b>
+              <span>Step-by-step examples with pictures</span>
+            </button>
+            <button type="button" class="dp-tile dpc-only" data-start="demo" data-tip="A synthetic brain phantom to try every tool">
+              <i data-lucide="compass" class="w-6 h-6"></i><b>Demo phantom</b>
+            </button>
+          </div>
+          <div id="startRecentList" class="dp-start-recent"></div>
+          <div class="dp-start-foot">
+            <button type="button" class="dp-linkbtn dpc-not-mouse" data-start="demo">Look around with the demo phantom</button>
+            <span class="dpc-not-mouse" aria-hidden="true">·</span>
+            <span class="dpc-not-mouse">Drop files anywhere on this page to open them</span>
+            <span class="dpc-only">Or drop files on the page</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 3. BOTTOM TOUCH SEGMENTATION, MORPHOLOGY DOCK               -->
+    <!-- ===================================================================== -->
+
+    <section
+      id="instructionsPanel"
+      role="tabpanel"
+      aria-labelledby="instructionsTab"
+      tabindex="0"
+    >
+      <article class="guide">
+        <h1>MARVIN v@@VERSION@@ — how to use it</h1>
+        <p>
+          View MRI volumes as layers (like Freeview), align them by hand, and paint label
+          segmentations at the scan’s native resolution. Works with a mouse, a trackpad, a touch
+          screen and the Apple Pencil (iPad). <b>Help</b> (top bar) opens these <b>Instructions</b>, worked
+          <b>Examples</b>, the shortcut sheet and <b>About</b> (author, licence, references); <b>← Back to the views</b>
+          or Esc returns to the views.
+        </p>
+        <div class="guide-note">
+          <b>MARVIN opens files as a viewer.</b> Nothing is painted or saved until you create a
+          <b>segmentation</b> (<b>New segmentation…</b> in the tool rail or the Segmentation section, or just paint with the Brush). A segmentation
+          has a name, a file format and a <b>project folder</b> next to the scan, and from then on
+          every edit is kept: a journal of every single edit at once, plus a full version every
+          N minutes (1 to 30, default 10). The brain shown at start is synthetic demonstration data.
+        </div>
+
+        <!-- v5.0d (stage D, WP7): Quick start checked against the 5.0d page: the file numbers of D12 (#1 = the
+             bottom row of the Files list), the places of the Mouse layout (top-bar "+", file chips, the rail's
+             New segmentation, the palette), the pasted paths of WP2 and Settings ▸ Display grid. -->
+        <h2>1. Quick start</h2>
+        <ol>
+          <li><b>Open</b> (Ctrl/⌘+O, <b>+</b> in the top bar, or drag files onto the window; <b>Paste a list of paths…</b> in the Open dialog takes paths copied from a terminal, see 3): choose one or more scans. Each file gets a number (#1, #2, …): its place in the <b>Files</b> list, counted from the bottom, so a new file goes on top with the next number. The first volume is the <b>view grid</b>: the slices follow its directions (Settings ▸ Display grid chooses whether they are drawn at its own voxel size or at the finest voxel size of the visible files).</li>
+          <li>Set the contrast in the <b>Colour</b> card (Mouse layout: click a file’s chip in the top bar, then its ▾) or the Colour section (Touch layout). With several files, use <b>Files [L]</b> to show or hide each one, set its opacity and choose which one the Colour section colours.</li>
+          <li><b>New segmentation…</b> (the rail’s <b>New segmentation</b> button, or the Segmentation section): give a name, a format (<code>.nii.gz</code>, <code>.nii</code>, <code>.mnc</code>, <code>.mnc.gz</code>), the autosave interval and the folder (normally the scan’s folder). Press <b>Create segmentation</b>.</li>
+          <li>Pick the <b>Brush</b> in the tool rail and paint; switch labels in the palette at the bottom (the labels bar in the Touch layout); erase with the right button, Shift, the <b>Eraser</b> (E; X switches between the two) or <b>Hold to erase</b>.</li>
+          <li>The save-state chip in the top bar shows the save state. Ctrl/⌘+S saves a named version. <b>Versions</b> restores any version or any single edit.</li>
+          <li>Next time, open the same scan: MARVIN recognises it and offers <b>Continue it</b>.</li>
+        </ol>
+
+        <h2>2. The screen: workspaces, tools, left bar, views and orientation</h2>
+        <!-- v5.0d (stage D, WP6, step 11): the places of style D "Canvas+" (the Mouse layout). The list after
+             it describes the parts both layouts share and the Touch layout (5.0c), and stays as it was. -->
+        <p><b>Mouse layout (style D “Canvas+”).</b> The pictures fill the window and the rest floats over them:</p>
+        <ul>
+          <li><b>Top bar</b>: one chip per open file, “#n name” with its eye (click a chip to select the file; the selected chip’s ▾ opens its colours), <b>+</b> to open files, the <b>Display | Register</b> switch, then Undo / Redo, <b>Save ▾</b> (Register: the transform files, Save moved volume, Resample &amp; save, Apply the same transform to…), Versions, Help and Settings.</li>
+          <li><b>Tool rail</b> (left): one icon per tool, each with its key as a small badge (Show ▸ <b>Keys on the buttons</b> hides the badges); <b>Show</b> at its bottom chooses which cards stay pinned, per workspace (presets <b>Minimal</b> and <b>Everything</b>). In Display without a segmentation the rail has <b>New segmentation…</b> instead of the painting tools. In Register the rail holds Move (W), Rotate (R), Landmark (K), <b>Columns / 2 × 2</b>, <b>Rows</b> (which planes the columns show, a profile row) and <b>Link</b> (crosshairs and zoom of the columns).</li>
+          <li><b>Cards</b>: every section of the left bar (Files, Colour, Labels, Segmentation, Landmarks, Numbers, Steps, At the crosshair) opens as a pop-over from its chip or button; its pin keeps it open in the column at the right, and the pictures move aside for it. Settings ▸ Layout ▸ Pinned cards shows the same choices as the Show menu. <kbd data-action="layout.dock">\</kbd> hides or shows that column; below 1,000 px of window width it is a drawer that opens over the pictures (the rail’s <b>Cards</b> button or <kbd data-action="layout.dock">\</kbd>) and closes with a click outside. Drag the column’s left edge to make it wider or narrower (220 to 560 px); double-click the edge to reset it.</li>
+          <li><b>Bottom</b>: the <b>hint</b> at the left (what the mouse does with the tool in use; point at it for the whole hint), the <b>palette</b> of the tool in use in the middle, the <b>readout</b> at the right (position and the value of every file at the crosshair; click it for the card At the crosshair).</li>
+          <li><b>Each view</b> shows its name, slice number and direction letters; its buttons (plane, mm, −, +, enlarge, menu, Fit) appear while the mouse is on it, or after a tap on its name.</li>
+          <li><b>Help ▸ What is what</b> names every group on the screen; Esc or a click closes it.</li>
+        </ul>
+        <p><b>Both layouts, and the Touch layout:</b></p>
+        <ul>
+          <li><b>Top bar</b>: the <b>Display | Register</b> switch (T), Open, Undo / Redo, the save-state chip (Versions), Help and Settings (⚙). The two workspaces share the open files; switching loses nothing. <b>Display</b> is for looking, segmenting and 3D; <b>Register</b> holds the Transform tools (see 7).</li>
+          <li><b>Tool strip</b> (the tool rail of the Mouse layout): one active tool at a time. Crosshair, Pan &amp; zoom, Measure and Tag point are always there; Brush, Eraser, Lasso and the two fills only while a segmentation is open; Move file, Rotate file and Landmark in Register. The pointer takes the shape of the tool. N switches between the Crosshair and the last tool.</li>
+          <li><b>Hint line</b> (bottom): what the mouse, pen and fingers do with the current tool. The readout next to it shows the position, the values and the label under the pointer.</li>
+          <li><b>Each view</b> has its slice bar beside the picture, a button to make it large (or double-click its title bar) and a menu (right-click or long-press on the view). Files and tag points have such a menu too.</li>
+          <li><b>Start screen</b> (no file open): Open files, Continue a segmentation, Register volumes, Examples, or a look around with the demo phantom.</li>
+          <li><b>Settings</b> (⚙), two tabs. <b>General</b>: theme (Dark, Light, Dim, High contrast), text size, Touch or Mouse layout, pinned cards, crosshair, slice background, display grid, colour map of new volumes, what the wheel does, minutes between versions. <b>Keys</b>: the key of every action (see 19). They are kept by this browser; Export / Import move them as one file.</li>
+        </ul>
+        <!-- v5.0d (stage D, WP7): the sections of 5.0d (Mouse layout: cards; Touch layout: the left bar) -->
+        <p>The sections below are the cards of the Mouse layout and the left bar of the Touch layout; each has its own colour. Click a section’s title to fold or unfold it. In the Touch layout the bar slides over the views (<b>Panels</b> button).</p>
+        <table>
+          <thead><tr><th>Section</th><th>What it holds</th></tr></thead>
+          <tbody>
+            <tr><td><b>At the crosshair</b></td><td>The position in mm and, for every file, its number, its value at the crosshair (or the pointer) and its voxel indices.</td></tr>
+            <tr><td><b>Files</b> [L]</td><td>Every open file with its number, visibility (👁), opacity and drawing order. The top of the list is drawn on top (as in Freeview); a new file goes to the top. Tap a file for its details and buttons.</td></tr>
+            <tr><td><b>Colour</b> (5.0c: Visualization)</td><td>Colour coding of the selected file (palette, window, histogram), “Use these colours for all volumes” (see 10) and the crop box (hides the outside in the views only).</td></tr>
+            <tr><td><b>Labels</b> (Mouse layout, Display, with a segmentation)</td><td>The label chips, the paint and Erase to labels, Dilate / Erode and Change labels… While this card is not pinned they are in the palette at the bottom.</td></tr>
+            <tr><td><b>Segmentation</b> (Display)</td><td>The open segmentation (or New segmentation…), the brush, the threshold lock and the label overlay.</td></tr>
+            <tr><td><b>Numbers</b> [T] (Register; the Transform section of the Touch layout)</td><td>Moving the moving volume by numbers, its matrix and its transform files (see 7). In Register, Move file and Rotate file drag the file on the views, and painting pauses.</td></tr>
+            <tr><td><b>Landmarks</b> [K] (Register)</td><td>The landmark pairs, the transform type, the fit and its errors, .tag and .xfm files (see 7).</td></tr>
+            <tr><td><b>Steps</b></td><td>Every transform, landmark, tag-point and colour step, with Undo / Redo; a click on a step goes back or forward to just after it (see 16).</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li><b>Width</b>: drag the edge between the bar and the views (the right edge of the Touch layout’s bar, the left edge of the Mouse layout’s card column; 220 to 560 px); double-click the edge to reset it. The width is kept in this browser.</li>
+          <li><b>Views</b>: each slice view is named by its anatomical plane and its voxel plane: <b>Sagittal · YZ</b>, <b>Coronal · XZ</b>, <b>Axial · XY</b>.</li>
+          <li><b>Standard orientation, for every file</b>: axial with anterior up, coronal and sagittal with superior up; the patient’s left on the left of the screen (neurological convention) in the axial and coronal views; anterior on the right in the sagittal view. Files stored in another voxel order (FreeSurfer’s LIA, FSL’s LAS, any MINC dimension order) are shown this way by swapping and reversing the stored axes only. Nothing is resampled, so every voxel keeps its exact value and position.</li>
+          <li><b>Direction letters</b> (R / L, A / P, S / I) at the edges of each view name the anatomical direction on that side.</li>
+          <li>Files written by MARVIN (segmentations, versions, exports, moved volumes) keep the voxel order and header of the file they come from.</li>
+        </ul>
+
+        <h2>3. Opening files</h2>
+        <p>
+          <b>Open</b> lists every chosen file with what it is, its size and the memory it will take,
+          before anything is loaded. Each file gets a role (MARVIN guesses it from the name;
+          you can change it):
+        </p>
+        <table>
+          <thead><tr><th>Role</th><th>What it does</th></tr></thead>
+          <tbody>
+            <tr><td>Volume (MRI)</td><td>A layer drawn in grey or a colour map. The first one is the view grid.</td></tr>
+            <tr><td>Label map + colour table</td><td>A layer drawn with label colours (a mask, <code>aseg</code>, <code>aparc+aseg</code>, an atlas). Read-only.</td></tr>
+            <tr><td>Segmentation (edit)</td><td>Labels to edit. On the view grid they start a new segmentation (or are copied into the open one); on another grid they open as a label map.</td></tr>
+            <tr><td>Colour table</td><td>FreeSurfer <code>…ColorLUT.txt</code>, ITK-SNAP label file, BIDS <code>dseg.tsv</code>, CSV or JSON. Used by the label maps opened with it.</td></tr>
+            <tr><td>Transform</td><td><code>.xfm</code>, <code>.lta</code>, ITK <code>.txt/.tfm</code>, FSL <code>.mat</code>: applied to the selected layer.</td></tr>
+            <tr><td>Tag points</td><td>MNI <code>.tag</code> landmarks.</td></tr>
+            <tr><td>Segmentation project</td><td>A project ZIP, or a project folder found inside an opened folder.</td></tr>
+          </tbody>
+        </table>
+        <p>
+          Files load in this order: colour tables, volumes, label maps, segmentations, transforms,
+          tags. With a scan already open you choose <b>Add as layers</b> or <b>Replace everything</b>.
+          Each added file gets the next number (#1, #2, #3, … with no limit), also when it is opened
+          from File I/O ▸ <i>Open a volume</i>. <!-- v5.0d (stage D, decision D12): the number is the place in the Files list -->
+          The number is the file’s place in the Files list, counted from the bottom: #1 is the
+          bottom row (drawn first, under the others) and a new file goes on top with the next number.
+          A new order (the grip ⠿, ▲ ▼, a Register column’s grip, Move left / Move right) numbers the
+          files again; closing a file closes up the numbers above it; <b>Replace everything</b> starts
+          again at #1. Everything that names a file (chips, columns, messages, the Steps list) uses the
+          number it has now.
+          <b>Open folder…</b> (Chrome, Edge) lists a folder’s scans and finds the segmentation
+          projects inside it.
+        </p>
+        <!-- v5.0d (stage D, WP2 and WP7): pasted paths, as the dialog of 28_pathlist.js handles them -->
+        <h3>Pasting a list of paths</h3>
+        <p>
+          <b>Paste a list of paths…</b> (Open dialog) takes full paths copied from a terminal
+          (<code>ls</code>, <code>find</code>), Explorer or a spreadsheet: one per line, or separated by
+          commas, semicolons, tabs or spaces, with or without quotes. It reads Windows paths
+          (<code>K:\study\scan.mnc</code>, also with <code>/</code>), network paths
+          (<code>\\server\share\…</code>, <code>file://server/…</code>), <code>file:///</code> addresses, WSL
+          paths (<code>/mnt/k/…</code> is the same folder as <code>K:\…</code>) and Linux or macOS paths.
+          <b>Read a .txt / .csv…</b> takes the list from a file; a <code>.csv</code> or <code>.tsv</code> with a
+          header line uses its path column. Empty lines and lines starting with <code>#</code> are left out.
+        </p>
+        <ul>
+          <li><b>Add these files</b> opens the paths that lie inside a folder the page already knows.</li>
+          <li>A browser cannot open a file from its path alone. For the other paths the dialog shows their
+            folders: <b>Allow a folder…</b> (Chrome, Edge) lets you pick any folder above the files, once; the
+            page remembers it for the next lists. When the browser has forgotten that permission,
+            <b>Allow &lt;folder&gt; again</b> asks once more.</li>
+          <li>Browsers without folder access (Safari, Firefox, iPad) offer <b>Choose the N files…</b>: pick them
+            (several at once) and the list finds them by name. Dragging the files onto the window does the same.</li>
+          <li><b>Details</b> lists, for each path (at most 200), the drive, the folders and the step that failed;
+            <b>Copy details</b> puts that list on the clipboard (names only, no file content).</li>
+          <li>Each file keeps the path it was opened by: the tip of its Files row and the Header show it.</li>
+        </ul>
+        <!-- v5.0d (stage D, WP3 and WP7): the launcher, as its own --help describes it (src/launcher/) -->
+        <h3>Opening files from a terminal (marvin_open.py)</h3>
+        <p>
+          <code>python3 marvin_open.py scan.mnc labels.mnc</code> (or <code>--list paths.txt</code>, a
+          <code>.txt</code> or <code>.csv</code> list; <code>./marvin_open.sh</code> does the same) opens this
+          page with those files, in that order, and each file shows its full path. With
+          <code>--root /data/study</code>, pasted paths below that folder open with no folder question. The
+          program sends the files only to the browser on this computer (address <code>127.0.0.1</code>, or your
+          own ssh tunnel), only with the key it prints, and reads only the files it was given and the files below
+          its <code>--root</code> folders. It runs until Ctrl+C; when it is stopped, the page says so.
+        </p>
+        <ul>
+          <li><b>Options</b>: <code>--page FILE</code> (the MARVIN page; by default
+            <code>marvin.html</code> beside the program, else the newest <code>marvin*.html</code>
+            there), <code>--port N</code>, <code>--skip-missing</code> (open the files that exist),
+            <code>--dry-run</code> (check the paths and stop), <code>--no-browser</code> (only print the address),
+            <code>--browser CMD</code>. <code>--help</code> lists them all.</li>
+          <li><b>From another computer</b> (files on a workstation, browser at home):
+            <code>ssh -L 8765:127.0.0.1:8765 workstation python3 marvin_open.py --port 8765 --no-browser /path/*.mnc</code>,
+            then open the printed address <code>http://127.0.0.1:8765/?launcher=&lt;key&gt;</code> at home (the
+            same port number on both ends of the tunnel).</li>
+          <li>The page talks to the program only when its address holds <code>launcher=&lt;key&gt;</code>; opened
+            as a plain file, it works as before.</li>
+          <li>Exit status: 0 stopped with Ctrl+C (or a good <code>--dry-run</code>), 2 a problem with the input
+            (missing file, bad list, port in use), 1 an internal error.</li>
+        </ul>
+        <h3>Full precision or 8-bit compact</h3>
+        <p>
+          Each volume opens either at <b>full precision</b> (32-bit float, 4 bytes per voxel; the
+          default) or in <b>8-bit compact</b> mode (1 byte per voxel, 4× less memory, faster on an
+          iPad). In compact mode the intensities between two robust percentiles (default 1 % and
+          99 %, background zeros ignored) are mapped linearly to 0…255, and values outside are
+          clipped. This is enough to view and segment, but the exact intensities are lost:
+          thresholds work on the rescaled values and the HUD shows the rescaled real values.
+          NIfTI files are read twice in this mode (statistics, then conversion), so a full-precision
+          copy never exists in memory. The dialog shows the memory needed before you open.
+        </p>
+
+        <h2>4. Files and layers</h2>
+        <ul>
+          <!-- v5.0d (stage D, WP7): file numbers of D12, the badges WARPED and ⚠ (WP5, WP1b), "Sits on" (D11) -->
+          <li><b>Files [L]</b> (the Files card, or the left bar of the Touch layout) lists every open file, top first, with its number: #1 is the bottom row. The top of the list is drawn on top of the files below it, as in Freeview; a new file goes to the top with the next number. 👁 shows or hides a file ([V] for the selected one), the slider sets its opacity. To change the order drag a file by its handle ⠿ (a line shows where it will land; Esc cancels) or use ▲ ▼; the segmentation stays on top, the files are numbered again in their new order, and the order is saved in the project. In Register the columns follow this order (see 7).</li>
+          <li>Every volume opens in <b>gray</b> at full opacity (Settings can choose another colour map for new volumes); label maps open with their colour table.</li>
+          <li>Tap a file to select it. The Colour section or card then sets <i>that</i> file’s palette and window (its number and name are shown there).</li>
+          <li>Badges: <b>GRID</b> = the view grid, <b>MOVED</b> = the layer has a transform, <b>WARPED</b> = the volume is drawn through a thin-plate spline (see 7), <b>⚠</b> = a label file does not have the transform of the volume it sits on, <b>MRI 8-bit</b> = compact mode.</li>
+          <li><b>Sits on</b> (in a label file’s details): the volume the label file belongs to. MARVIN picks the volume with the same voxel grid (or the volume selected when the file was opened); change it here. In Register the label file is drawn on that volume’s column and in Merged, with that volume’s transform, so it moves with its scan. While the two transforms differ, the details offer a button that gives the label file the volume’s transform (one step: Undo takes it back). The choice is saved in the project.</li>
+          <li><b>Checker [C]</b> shows the layer and the layers below it as a checkerboard; with the opacity slider and <b>Flicker</b> it is the way to check an alignment.</li>
+          <li><b>Use as view grid</b> makes the slices follow another volume’s voxels (only when no segmentation is open, since a segmentation belongs to one grid).</li>
+          <li>The value of every layer at the pointer or crosshair, with the voxel index in each layer’s own grid, is listed at the bottom of the Files section, in the card <b>At the crosshair</b> and (Mouse layout) in the readout at the bottom right.</li>
+          <li>Layers on other grids are resampled on the fly for display (trilinear or nearest, per layer); their files are never changed.</li>
+        </ul>
+
+        <h2>5. Label maps with a colour table (LUT)</h2>
+        <p>
+          Open a mask or parcellation as <b>Label map + colour table</b>, together with its colour
+          table file if it has one; without one it gets the colour table you loaded last (for FreeSurfer
+          files: load your own <code>FreeSurferColorLUT.txt</code> once), or automatic colours and numbered names.
+          In the file’s details (Files section) you can switch the colours to the segmentation’s label table or
+          another file (<b>Load colour table…</b>),
+          show outlines only, and <b>List labels</b> (IDs, names, voxel counts). Labels that are not
+          in the table get automatic colours. <b>Edit as segmentation…</b> copies the label map
+          and its colours into a new, editable segmentation. In Register a label map has no column of
+          its own: it is drawn, with its colour table, on the volume it sits on (<b>Sits on</b>, see 4).
+        </p>
+
+        <h2>6. Segmentations and the project folder</h2>
+        <p>
+          A segmentation always lives on the voxel grid of one volume and is written with that
+          volume’s header: same dimensions, voxel size, orientation and origin, so it overlays the
+          scan in any other program. <b>New segmentation…</b> asks for:
+        </p>
+        <ul>
+          <li><b>Voxel grid + header</b>: which volume it belongs to (the views switch to that grid).</li>
+          <li><b>Name</b>: by default the scan’s name + <code>_seg</code> (also when it starts from a labels file). The project folder, the labels file and the colour table get this name.</li>
+          <li><b>Labels file format</b> (<code>.nii.gz</code>, <code>.nii</code>, <code>.mnc</code> or <code>.mnc.gz</code>; by default the scan’s own format; MINC is written as MINC 1, which every MINC 1 and MINC 2 tool reads).</li>
+          <li><b>Start from</b>: empty, a copy of a label map (copied exactly on the same grid, otherwise resampled with nearest neighbour), or the label file you opened.</li>
+          <li><b>Colour table</b>: numbered labels (Label 1 … Label 6, no names; the default on a real scan), the current table, the label map’s colours or a file. Name the labels later in the All labels window (Space ▸ F ▸ L). The demo volume keeps its example names.</li>
+          <li><b>Save a version every</b> 1 to 30 minutes (default 10). Change it later in Versions.</li>
+          <li><b>Where</b>: a project folder on disk (Chrome, Edge on a computer), or browser storage only.</li>
+        </ul>
+        <p>The project folder is created inside the folder you choose, normally the scan’s own folder:</p>
+        <pre>scan_folder/
+  scan.nii.gz
+  scan_seg/                     ← the project folder (named after the segmentation)
+    scan_seg.nii.gz             current labels, same header as the scan (rewritten with every version)
+    scan_seg.lut.txt            label names and colours (FreeSurfer colour-table format)
+    versions/v0001_…labels.nii.gz  every saved version, each with a .json (time, edits, checksums)
+    transforms/                 layer transforms you saved (.xfm, .lta, ITK .txt, FSL .mat)
+    resampled/                  volumes written with Resample &amp; save, each with a .json record
+    moved/                      volumes written with Save moved volume, with their transform files
+    history.jsonl               one line per edit, version, transform and other event
+    project.json                reference scan (with its fingerprint), layers and their transforms
+    README.txt</pre>
+        <ul>
+          <li><b>Every edit</b>, undo and redo is written at once to a journal in browser storage (a compressed list of changed voxels), so a crash loses nothing.</li>
+          <li><b>A full version</b> is saved every N minutes while there are new edits, on Ctrl/⌘+S (named), and when the segmentation or the scan is closed. Each version has CRC-32 and SHA-256 checksums.</li>
+          <li><b>Restore</b> any version, or the state after any single edit (Versions ▸ History). A restore is itself an undoable edit, so nothing is ever lost. Kept: all named versions, the first one and the newest 48 automatic ones.</li>
+          <li><b>Continue</b>: MARVIN recognises a scan by a fingerprint of its grid and 4096 of its voxel values (the same in full and 8-bit mode). Opening it again offers the saved segmentation; the layer transforms saved with it come back too.</li>
+          <li><b>Close segmentation</b> (✕ in the Segmentation section, or Versions) saves a version and returns to viewer mode.</li>
+          <li><b>Where it is</b>: the Segmentation section shows the project folder’s full path, with <b>Copy path</b>; Versions shows it too, and the folder of every other segmentation kept in this browser.</li>
+          <li><b>Rename…</b> (Segmentation section or Versions, while the segmentation is open) gives the segmentation, its project folder, labels file and colour table one new name. Version files keep their numbered names; <code>history.jsonl</code> records the rename. When the browser cannot rename a folder in place, MARVIN copies it, checks every copied file byte for byte, and only then removes the old folder. To rename another segmentation, continue it first.</li>
+          <li><b>Project folder not found</b>: if the folder is renamed, moved or deleted outside MARVIN (in Explorer), MARVIN never creates a new one quietly. It stops writing to disk (your edits stay safe in the browser) and says so in the Segmentation section, the save-state chip in the top bar and Versions. <b>Find project folder…</b> lets you point to it (or to the folder that holds it); a folder is accepted only if its <code>project.json</code> belongs to this segmentation. If its name is now different, MARVIN offers to rename the segmentation and its files to match.</li>
+          <li>Moving the project to another computer: copy the project folder (or the project ZIP) and use Versions ▸ <b>Open project folder…</b> or <b>Import project ZIP</b>.</li>
+          <li><b>Full paths</b>: a web page only learns the name of a folder you pick, never where it is. So the first time you pick a folder (Open folder…, the project folder, Save moved volume to a folder), MARVIN asks once for its full path: paste it from the Explorer address bar (or right-click ▸ Copy as path; on a Mac, Option + ⌘ + C in Finder). From then on the messages, Versions, Files and the dialogs show full paths, for example <code>C:\Users\you\Downloads\scan_folder\scan_seg\versions\v0008_….labels.nii.gz</code>, for everything in that folder. Leave the question empty to skip it; <b>Versions ▸ Set full path…</b> asks again. Downloads go to the browser’s download folder, which a page cannot see.</li>
+          <li>Only one browser tab at a time can write to a segmentation.</li>
+        </ul>
+        <div class="guide-note">
+          <b>iPad, Safari and Firefox cannot write into folders</b> (no web page can there). The
+          segmentation is kept in the browser’s storage, with the same journal and versions. Use
+          <b>Versions ▸ Save project (ZIP) to Files</b> regularly: it opens the share sheet, choose
+          <b>Save to Files</b> and put the ZIP next to the scan (iCloud Drive, On My iPad, a USB
+          drive). The ZIP contains the same project folder. Safari may clear the storage of a site
+          that has not been used for several weeks, and clearing website data removes it.
+        </div>
+
+        <!-- v5.0d (stage D, WP7): section 7 describes the Register workspace of 5.0d: columns in the Files order
+             (WP1), T / M, Merged, column colours, label files on their scan (WP1b), the six transform types of
+             MNI register (WP4) and the thin-plate spline (WP5). -->
+        <h2>7. Register: columns, transforms and landmarks</h2>
+        <p>
+          Every layer has a transform: a 4×4 affine matrix that moves it in world space (or, after a
+          thin-plate spline fit, a warp; see below). Switch to <b>Register</b> (T, or Transform… in a
+          file’s menu) for the selected file. Matrices are shown, loaded and saved <b>relative to a
+          reference layer</b>, the target (moving → target world coordinates), so a saved file is
+          exactly what registration programs expect.
+        </p>
+        <h3>The Register workspace</h3>
+        <ul>
+          <li><b>Columns</b>: one column per visible volume, each drawn on its own voxels (nothing is resampled), in the order of the Files list (#1 at the left), and <b>Merged</b> as the last column: the target with the moving volume drawn on it, as <b>Blend</b>, <b>Checkerboard</b>, <b>Two colours</b> or <b>Flicker</b>, with a mix slider. The rows are the anatomical planes (<b>Rows</b>: their order and a profile row); <b>Link</b> couples the crosshairs and the zoom of the columns. <b>Columns / 2 × 2</b> switches to the four Display views fixed in the world, as in v4.6.</li>
+          <li><b>T</b> and <b>M</b> on a column head make that volume the target or the moving one (or click the column’s name for the target). The target’s column stays at the window’s edge while the other columns scroll sideways (Settings ▸ Volumes side by side in Register: 1 to 12 columns).</li>
+          <li><b>Order</b>: drag a column head’s grip ⠿ sideways, or use its menu (right-click, long press) ▸ <b>Move left</b> / <b>Move right</b>; the Files list and the numbers follow.</li>
+          <li><b>Colours per column</b>: each column head has a colour bar. With Show ▸ <b>Colour per column</b> each column gets its own colour card (minimum and maximum in the file’s units, Auto 2–98 %, ⋯ for under / over and interpolation) with its own pin.</li>
+          <li><b>Label files</b> are drawn on the column of the volume they sit on and in Merged, with that volume’s transform (see 4).</li>
+        </ul>
+        <h3>Moving a file</h3>
+        <ul>
+          <li><b>Align by hand</b>: <b>Move</b> (W) — drag on a slice to shift the layer in that plane, Shift-drag to rotate; <b>Rotate</b> (R) — drag around the crosshair. In the columns, drags act in Merged, where the moving volume is drawn on the target. Arrow keys shift by the step, PageUp/PageDown move through the slices, Q / E rotate; Shift = ×10. While hand-alignment is on, the active view has an amber frame and painting is paused; Esc or Off ends it.</li>
+          <li><b>Numbers</b> (the Numbers card; the Transform section in the Touch layout): shift x/y/z (mm), rotate x/y/z (°), scale x/y/z, about the layer centre or the crosshair; flips. Each slider has <b>−</b> and <b>+</b> buttons that step it by the panel’s step (mm or degrees; 0.01 for scale), Shift-click for ×10.</li>
+          <li><b>Every change is shown at once</b>, while a slider is dragged too: the moving volume moves over the target in Merged. With 2 × 2 chosen in Register the views are fixed in the world, so the file you move moves on screen and the other files stay where they are. This holds for the segmented volume too: it moves together with its labels.</li>
+          <li><b>Transform view and painting view.</b> With a segmentation open, going back to Display brings back the painting view: the views follow the segmented volume, because the labels live on its voxels and the brush must line up with them. A moved segmented volume then looks as before its move, but the move is kept (status bar coordinates, saved transforms, Save moved volume); T shows it again. While the segmented volume is shown moved, the brush, eraser, fills, lasso and Clone / Clear slice pause (a message says so); close Transform to paint. Moving another file never pauses painting.</li>
+          <li>The numbers are an adjustment on top of a base matrix (a loaded file). <b>Bake</b> (in the Numbers card: ⋯ ▸ <b>Write into the file’s header</b>) makes the current matrix the new base.</li>
+          <li><b>Matrix</b>: see, copy or type the 4×4 (or 12 numbers).</li>
+          <li><b>Undo / Redo</b> (top bar, Ctrl/⌘+Z, Ctrl/⌘+Shift+Z or Ctrl+Y; every step is in the Steps list, see 16), <b>Invert</b>, <b>Reset</b> (back to the file header).</li>
+          <li><b>Load transform…</b> and <b>Save as</b> (Mouse layout: <b>Save ▾</b> in the top bar): MINC <code>.xfm</code>, FreeSurfer <code>.lta</code> (with both volume geometries; an LTA in the other direction is inverted automatically), ITK/ANTs <code>.txt</code>, FSL FLIRT <code>.mat</code> (needs a reference). Saved files also go to the project’s <code>transforms/</code> folder. A thin-plate spline <code>.xfm</code> (see below) can be loaded too.</li>
+          <li><b>Copy this transform to</b> (Save ▾ ▸ <b>Apply the same transform to…</b>) another layer, or to every layer on the same grid (e.g. the other contrasts of the same session).</li>
+          <li><b>Apply the saved transform with other programs</b> shows ready command lines for <code>mincresample</code>, <code>mri_vol2vol</code>, <code>antsApplyTransforms</code> and <code>flirt</code>.</li>
+          <li>Every change is logged with its matrix (history.jsonl) when a segmentation is open.</li>
+          <li>The 3D panel shows a moved volume and its labels at their file position.</li>
+        </ul>
+        <h3>Landmarks and the transform type</h3>
+        <p>
+          With the <b>Landmark</b> tool (K, or <b>Place landmarks</b> in the Landmarks card) click a point
+          in one column, then the same point in the other column: each landmark is a pair of points, one in
+          the target and one in the moving volume. Drag a point to move it; Delete or Backspace removes the
+          selected landmark. The table shows for each landmark: <b>On</b> (used in the fit), its name,
+          <b>T</b> and <b>M</b> (marked in the target, in the moving volume), the <b>Error</b> of the fit
+          there and <b>LOO</b> (leave one out: the error at that landmark of the fit made without it, mm).
+          The <b>Transform type</b> menu has MNI register’s six types, in register’s order:
+        </p>
+        <table>
+          <thead><tr><th>Type</th><th>Same as</th><th>Pairs needed</th></tr></thead>
+          <tbody>
+            <tr><td>6 · 3 rotations, 3 translations (rigid; register’s default)</td><td><code>tagtoxfm -lsq6</code></td><td>3</td></tr>
+            <tr><td>7 · 3 rotations, 3 translations, 1 scale</td><td><code>tagtoxfm -lsq7</code></td><td>3</td></tr>
+            <tr><td>9 · 3 rotations, 3 translations, 3 scales</td><td><code>tagtoxfm -lsq9</code></td><td>4</td></tr>
+            <tr><td>10 · 3 rotations, 3 translations, 3 scales, X shear</td><td><code>tagtoxfm -lsq10</code></td><td>4</td></tr>
+            <tr><td>12 · full affine</td><td><code>tagtoxfm -lsq12</code></td><td>4</td></tr>
+            <tr><td>Thin-plate spline (non-linear)</td><td><code>tagtoxfm -tps</code></td><td>5</td></tr>
+          </tbody>
+        </table>
+        <ul>
+          <li>A type that cannot be fitted is greyed, with the reason (too few pairs, points on one line or in one plane). With 3 pairs, types 6 and 7 are fitted, with the note “register and tagtoxfm need 4”: those programs refuse a <code>.tag</code> file of 3 pairs.</li>
+          <li><b>Parameters</b> (fold): the rotations, the shifts (about the world origin, not about register’s centre), the scales and the X shear of the fit; a 12-number affine is described in words; the matrix with 4 decimals and its direction (moving → target).</li>
+          <li><b>Apply</b> moves the moving volume by the fit (Undo takes it back). <b>Fine-tune by hand</b> then picks Move on the moving volume: drag in Merged.</li>
+          <li><b>Read .tag…</b> and <b>Save .tag</b>: MNI <code>.tag</code> files with two volumes (volume 1 = target, volume 2 = moving), as <code>tagtoxfm</code> reads them. <b>Save .xfm</b> writes the fit, with register’s name of the type and <code>tagtoxfm</code>’s option in its comment. Undo, Redo and Clear are steps of the Steps list.</li>
+        </ul>
+        <h3>Thin-plate spline (non-linear)</h3>
+        <ul>
+          <li><b>Apply</b> with the type Thin-plate spline puts a <b>warp</b> on the moving volume: it is drawn bent so that each of its landmarks lands exactly on the target’s, in Display and in Merged. The warp follows the landmarks while you add, drag or remove them. Its Files row shows <b>WARPED</b>; the file’s menu has <b>Remove the warp</b>.</li>
+          <li><b>Save .xfm</b> writes a MINC <code>Thin_Plate_Spline_Transform</code> (no grid file is needed); <code>mincresample -transformation</code> reads it. <b>Resample &amp; save</b> writes the warped volume, by default onto the target’s grid.</li>
+          <li>A warp cannot be written into a file header, so <b>Fine-tune by hand</b> and <b>Save moved volume…</b> are refused for a warped volume (“use Resample &amp; save”).</li>
+          <li>Any linear change of that volume (a slider, a drag, Apply of a linear type, a loaded matrix) replaces the warp; Undo brings it back.</li>
+          <li>Not warped: the moving volume’s own column (it shows the file’s own voxels) and the 3D view. Projects do not store warps; the <code>.tag</code> and <code>.xfm</code> files are the record.</li>
+        </ul>
+        <h3>Save moved volume</h3>
+        <p>
+          <b>Save moved volume…</b> (Transform section or Save ▾, or the file’s details in Files) writes a
+          <b>new</b> file of the selected file with its transform applied. The original file is never
+          changed. Three ways:
+        </p>
+        <table>
+          <thead><tr><th>Mode</th><th>The new file</th></tr></thead>
+          <tbody>
+            <tr><td><b>Resampled onto the reference grid</b> (default)</td><td>Dimensions, voxel size and header of the reference: it overlays the reference voxel for voxel, as <code>mincresample -like</code>, <code>mri_vol2vol</code>, <code>flirt -applyxfm</code> or <code>antsApplyTransforms</code> would write it. Name <code>&lt;file&gt;_aligned_to_&lt;reference&gt;</code>.</td></tr>
+            <tr><td><b>Resampled on its own grid</b></td><td>Dimensions and header of the original; the image content is moved. Name <code>&lt;file&gt;_moved</code>.</td></tr>
+            <tr><td><b>Header only</b></td><td>Voxels unchanged, only the voxel → world matrix changes (no interpolation, exact). Some programs look only at the voxels. Name <code>&lt;file&gt;_moved_header</code>.</td></tr>
+          </tbody>
+        </table>
+        <p>
+          Scans are interpolated trilinearly (or nearest neighbour), label maps always with nearest
+          neighbour. The transform is written beside the new file as MINC <code>.xfm</code>, FreeSurfer
+          <code>.lta</code>, ITK <code>_itk.txt</code> and FSL <code>.mat</code>, with a <code>.json</code>
+          record (source file, reference, matrix, mode, sampling, output grid, date). The save is
+          entered in the file’s transform log and in the history. It goes to the project folder’s
+          <code>moved/</code> folder, a folder you choose, Downloads, or on an iPad the share sheet.
+        </p>
+
+        <h2>8. Workflow: align two MRIs, segment the moved one, reuse the transform</h2>
+        <ol>
+          <li><b>Open both</b>: the reference first (it becomes the view grid), then the scan to move (Add as layers). The second one gets a colour map at 60 % opacity.</li>
+          <li><b>Align</b>: select the moving layer, press T (Register), choose Move file or Rotate file and drag on the three views. Check with the opacity slider, <b>Checker [C]</b> and <b>Flicker</b>. Fine-tune with the arrow keys or the numbers; undo freely.</li>
+          <li><b>Save the transform</b> (<code>.xfm</code>, <code>.lta</code>, ITK or FSL). This is the record of the alignment. To have the moved scan itself as a file, use <b>Save moved volume…</b> (the transform files are written beside it).</li>
+          <li><b>Segment the moved MRI on its own grid</b> (recommended, no interpolation of the scan): in Files select it, <b>Use as view grid</b>, then <b>New segmentation on this grid…</b>. The labels get that scan’s header, and the reference is still shown aligned on top. The transform is saved in the project, so everything comes back aligned when you continue.</li>
+          <li>Or <b>segment in the reference space</b>: keep the reference as the view grid and create the segmentation there; the moved scan is resampled for display only.</li>
+          <li><b>Resample &amp; save</b> writes any layer (or the segmentation, with nearest neighbour) onto another layer’s grid, with a <code>.json</code> record of the matrix, the method and both files.</li>
+          <li><b>Apply the transform to other volumes</b>: open them, then <i>Copy this transform to…</i> (e.g. every layer on the moved scan’s grid), or load the saved file onto them, or use the command lines with your own tools.</li>
+        </ol>
+
+        <h2>9. Navigate, zoom and inspect</h2>
+        <ul>
+          <li>The view you last used is the <b>active view</b> (blue frame). Arrow up / down and + / − step its slice; Shift + arrow steps 10; or drag the slice bar beside the picture.</li>
+          <li>Move the crosshair with the <b>Crosshair</b> tool (N), the middle button or Alt + drag.</li>
+          <li>Zoom with the mouse wheel (one notch = one step of ×1.25, around the pointer; Settings can make the wheel change the slice instead), a trackpad or two fingers. Pan with Ctrl + drag with either button (⌘ + drag on a Mac), with every tool, or with two fingers, or with the <b>Pan &amp; zoom</b> tool. <b>Fit</b> or 0 resets the view.</li>
+          <li>The views show the view grid’s voxel planes, turned into the standard orientation (see 2). For a scan acquired at an angle these are the voxel planes closest to the anatomical planes (nothing is resampled), so they are tilted by that angle and the letters name the closest direction. Coordinates and measurements use the full affine, in millimetres.</li>
+          <li>I opens the header inspector: dimensions, spacing, affine, datatype and provenance.</li>
+        </ul>
+
+        <h2>10. Contrast and colour palettes</h2>
+        <p>
+          Choose a palette in the Colour section (or card) or with the palette button (previews of all of them:
+          MINC Display maps, viridis, magma, jet, turbo and more); <b>Inv</b>
+          inverts it. Drag the histogram’s top and bottom handles to set the window, or its middle
+          to shift it. Or click <b>Mmax</b> or <b>Mmin</b> and type a value in the file’s units:
+          Enter (or clicking elsewhere) applies it, ↑ / ↓ nudge it by a round step of about 1 % of
+          the scan’s range (Shift: 10 times more), Esc cancels. Typed values may lie beyond the
+          scan’s lowest or highest value; the colour bar then spans the wider range, with dashed
+          lines at the scan’s own limits. <b>Auto 2–98 %</b> sets it from the voxels above background. Under / Over
+          transparency hides voxels outside the window (useful for overlays). The window limits
+          and the HUD show the file’s real values.
+        </p>
+        <!-- v5.0d (stage D, WP6, decision D9): "Use these colours for all volumes" (34_canvasplus.js) -->
+        <p>
+          <b>Use these colours for all volumes</b> (Colour card or section, and each Register column’s colour
+          card) gives every other intensity volume the colours of the selected one: the colour map, Inv, the
+          minimum and maximum, and under / over. <b>Same numbers</b> gives them the same minimum and maximum in the file’s units (the numbers in the Mmin and Mmax boxes);
+          <b>Same percentiles</b> gives each volume the values at the same percentiles of its own voxels, for
+          scans with different intensity scales. Opacity, interpolation and label volumes are not changed. It
+          is one step in the Steps list, so one Undo takes it back.
+        </p>
+
+        <h2>11. Labels and the quick bar</h2>
+        <ul>
+          <li>Any number of labels, IDs 1 to 2147483647. <b>Space ▸ F</b>: A adds a label, E edits the active one, L lists all, Q sets up the quick bar (also ＋ and ☰ in the bottom bar).</li>
+          <li>The <b>Paint Label</b> quick bar shows your labels in your order; scroll it with ◀ ▶, the wheel or a finger. Keys 1–9 pick the first nine; [ and ] step through all. In the Mouse layout it is in the palette at the bottom, or in the Labels card while that card is pinned; in the Touch layout it is the labels bar at the bottom.</li>
+          <li>Tap a chip to paint with it; double-click, right-click or long-press to edit it. Typing an ID selects any label.</li>
+          <li>The label list (☰) searches, filters, shows voxel counts and hides labels. Label tables can be imported and exported (FreeSurfer LUT, ITK-SNAP, BIDS <code>dseg.tsv</code>, CSV, JSON); they are saved with the project.</li>
+        </ul>
+
+        <h2>12. Paint and erase</h2>
+        <p>
+          With the <b>Brush</b> tool drag on a view. Rx and Ry are the in-plane radii in voxels
+          and Rz the radius across slices (Rz = 0 paints one slice). Ctrl/⌘ + B switches between the
+          coarse and the detail brush; the roll slider rotates the ellipse. <b>X</b> switches between
+          the brush and the eraser (from any other tool it picks the eraser).
+        </p>
+        <p>
+          Each input does one thing. Left button, pen or one finger: the active tool. Right button,
+          Shift + drag, Ctrl + click on a Mac, the pen’s eraser end or <b>Hold to erase</b>: the same
+          tool erasing (it writes the Erase To label, usually 0). Middle button or Alt + drag:
+          crosshair. Ctrl/⌘ + drag: pan. A second finger cancels an unfinished stroke and pinches.
+        </p>
+
+        <h2>13. Apple Pencil and iPad</h2>
+        <ul>
+          <li><b>Pencil = the active tool, finger = navigate.</b> The Pencil paints with the Brush and moves the crosshair with the Crosshair tool. As soon as the Pencil has touched the screen, a single finger moves the crosshair and pans instead of painting (palm rejection). Two fingers always pinch-zoom and pan.</li>
+          <li><b>Erasing with the Pencil</b>: hold the <b>✋ Hold to erase</b> button (bottom bar) with a finger of your other hand while you draw. Release it to paint again.</li>
+          <li><b>Pressure</b> (bottom bar, off by default): the brush radius follows the Pencil pressure, from 40 % (light) to 100 % (firm) of the set radius.</li>
+          <li><b>Hover</b> (iPad with M2 or newer and Pencil Pro / 2nd generation): the brush outline follows the Pencil tip before it touches the screen. iPads with M1 do not report hover.</li>
+          <li><b>Double-tap and squeeze</b> on the Pencil are not passed to web pages by iPadOS, so they do nothing here; use the on-screen buttons. The <b>Menu [Space]</b> button opens the main menu.</li>
+          <li>With a hardware keyboard (Magic Keyboard, Smart Keyboard) every shortcut works, with ⌘ for Ctrl.</li>
+          <li>Opening files: <b>Open ▸ Choose files…</b> shows the Files app (iCloud Drive, On My iPad, USB drives, SMB servers). All file types are allowed so <code>.mnc</code> and <code>.nii.gz</code> are not greyed out.</li>
+          <li>Saving: labels and project ZIPs go through the share sheet (<b>Save to Files</b>).</li>
+          <li>Add the page to the Home Screen for a full-screen view without the Safari toolbars.</li>
+        </ul>
+
+        <h2>14. Large volumes (0.3–0.5 mm, 500×500×500) and memory</h2>
+        <p>
+          Memory per voxel: a volume at full precision 4 bytes, in 8-bit compact mode 1 byte; the
+          segmentation 1 byte (2 once an ID above 255 is painted, 4 above 65535). A 500×500×500
+          volume has 125 million voxels:
+        </p>
+        <table>
+          <thead><tr><th>500×500×500</th><th>Volume</th><th>Segmentation</th><th>While a version is saved</th><th>About</th></tr></thead>
+          <tbody>
+            <tr><td>8-bit compact</td><td>125 MB</td><td>125 MB</td><td>+125 MB copy</td><td>0.4–0.5 GB</td></tr>
+            <tr><td>Full precision</td><td>500 MB</td><td>125 MB</td><td>+125 MB copy</td><td>0.8–0.9 GB</td></tr>
+          </tbody>
+        </table>
+        <p>
+          On an iPad (M1, 8 GB) Safari gives one page roughly 1.3 GB or a bit more before it reloads
+          the page, so for 500³ volumes use <b>8-bit compact</b> mode and open one volume at a time
+          (or two in compact mode). The Open dialog warns when the estimate is over the limit. Large
+          volumes are read as a stream (the file is never held in memory twice); the views draw
+          only the visible slices; edits store only the changed voxels (undo up to 128 MB of
+          changes on iPad); versions are written in slabs. Very large 3D surfaces are built on a
+          coarser grid. If Safari ever reloads the page, nothing is lost: every edit is already in
+          the journal and the segmentation is offered again when you reopen the scan.
+        </p>
+        <p>
+          The small <b>Memory</b> text (in the status line at the bottom of the Touch layout; in the
+          readout of the Mouse layout, where it shows only above 80 % of the limit) is MARVIN’s own count (scans,
+          label files, the segmentation, undo steps and 3D surfaces, each buffer once); its tooltip
+          lists the parts and the limit expected for this device. It turns amber above 80 % of that
+          limit. The browser itself uses more (code, views, 3D), which a page cannot measure exactly.
+        </p>
+
+        <h2>15. Lasso, fill, thresholds, morphology</h2>
+        <p>
+          Poly Lasso fills a closed outline when released. Fill 2D grows a connected region on the
+          active slice, Fill 3D through the volume (face-connected voxels with the seed’s label).
+          With Threshold Lock on, painting, lasso, fill and dilation only change voxels inside the
+          chosen intensity range. Dilate / Erode 3D (6-N or 26-N), Clone Z+1, Clear Slice, Change
+          Labels (Space ▸ R) and Clear All are single undoable steps.
+        </p>
+
+        <h2>16. Undo, redo and versions</h2>
+        <p>
+          Up to 50 undo steps of label edits (at most 256 MB of changes, 128 MB on iPad). Ctrl/⌘ + Z
+          (or Undo in the top bar) undoes; Ctrl/⌘ + Shift + Z or Ctrl + Y redoes. There is one order for
+          everything: label edits and the steps of the <b>Steps</b> list (transforms, landmarks, tag points,
+          “Use these colours for all volumes”) are taken back newest first, in both workspaces. A click on
+          a step in the Steps list goes back or forward to just after it. <b>Versions</b> (the save-state
+          chip, Space ▸ V) lists all versions and the edit history, restores, downloads, saves the project
+          ZIP and sets the autosave interval.
+        </p>
+
+        <h2>17. Measurements, landmarks, 3D, cropping</h2>
+        <p>
+          <b>Measure</b> (D): drag between two points (distances in mm). <b>Tag point</b> (P) places a
+          tag point; the Objects drawer lists them. (The landmark pairs of Register are a separate list:
+          see 7.) <code>.tag</code> files import and export. The fourth panel
+          shows <b>3D</b> label surfaces (G builds the active label’s) or an intensity
+          <b>Profile</b>. Crop (Colour) hides what is outside a box, in the views
+          only: no voxel changes and nothing saved contains it. With the Crosshair tool, drag an edge of the green box to
+          resize it or its centre square to move it; Crop again (or Undo) shows everything.
+        </p>
+
+        <h2>18. Exporting</h2>
+        <p>
+          <b>Versions ▸ Download labels</b> writes the segmentation in its own format with the
+          scan’s header and voxel order. File I/O exports the labels or the view-grid MRI as <code>.mnc</code>,
+          <code>.mnc.gz</code>, <code>.nii</code> or <code>.nii.gz</code>; labels use the smallest
+          integer type that holds them. <b>Resample &amp; save</b> writes a layer onto another grid;
+          <b>Save moved volume</b> writes a moved file (see 7).
+          The round-trip tests in File I/O write and read back the labels in each format.
+        </p>
+
+        <h2>19. Keyboard and mouse reference</h2>
+        <table>
+          <thead><tr><th>Shortcut</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr><td><kbd data-action="file.open">Ctrl+O</kbd></td><td>Open files</td></tr>
+            <tr><td><kbd data-action="panel.files">L</kbd></td><td>Files section</td></tr>
+            <tr><td><kbd data-action="ws.toggle">T</kbd></td><td>Register ↔ Display (Register: Transform tools for the selected file)</td></tr>
+            <tr><td><kbd data-action="file.toggleVisible">V</kbd></td><td>Show or hide the selected layer</td></tr>
+            <tr><td><kbd data-action="file.checker">C</kbd></td><td>Checkerboard of the selected layer</td></tr>
+            <tr><td><kbd data-action="reg.nudgeLeft reg.nudgeRight reg.nudgeUp reg.nudgeDown" data-compact="Arrows">Arrows</kbd>, <kbd data-action="reg.nudgeAlongPlus reg.nudgeAlongMinus" data-compact="PageUp / PageDown">PageUp / PageDown</kbd>, <kbd data-action="reg.spinMinus reg.spinPlus" data-compact="Q / E">Q / E</kbd></td><td>In Register: shift the layer, move it through the slices, rotate it (Shift ×10)</td></tr>
+            <tr><td><kbd data-action="menu.main">Space</kbd></td><td>Main menu; inside it press an item’s letter, Backspace goes back, Esc closes</td></tr>
+            <tr><td>Space ▸ F</td><td>Segmenting: A add label, E edit, L all labels, Q quick bar, B brush, X eraser, P lasso, 2 / 3 fill, D dilate, T erode</td></tr>
+            <tr><td>Space ▸ D</td><td>Colour: <kbd data-action="colour.gray">D</kbd> gray, <kbd data-action="colour.hot">F</kbd> hot metal, <kbd data-action="colour.spectral">S</kbd> spectral, <kbd data-action="colour.red">E</kbd> red, <kbd data-action="colour.green">R</kbd> green, <kbd data-action="colour.blue">T</kbd> blue, <kbd data-action="colour.auto">A</kbd> auto window, <kbd data-action="colour.invert">I</kbd> invert, <kbd data-action="colour.more">M</kbd> all palettes</td></tr>
+            <tr><td>Space ▸ V</td><td>Versions</td></tr>
+            <tr><td><kbd data-action="edit.undo">Ctrl+Z</kbd>, <kbd data-action="edit.redo">Ctrl+Y  Ctrl+Shift+Z</kbd></td><td>Undo, redo</td></tr>
+            <tr><td><kbd data-action="file.saveVersion">Ctrl+S</kbd></td><td>Save a named version</td></tr>
+            <tr><td><kbd data-action="brush.dual">Ctrl+B</kbd></td><td>Coarse or detail brush</td></tr>
+            <tr><td><kbd data-action="label.slot1 label.slot2 label.slot3 label.slot4 label.slot5 label.slot6 label.slot7 label.slot8 label.slot9" data-compact="1 – 9">1 – 9</kbd>, <kbd data-action="label.prev label.next" data-compact="[ / ]">[ / ]</kbd></td><td>Quick-bar labels</td></tr>
+            <tr><td><kbd data-action="view.sliceNext view.slicePrev" data-compact="↑ ↓, + / −">↑ ↓, + / −</kbd></td><td>Slice of the active view (Shift + arrow: 10)</td></tr>
+            <tr><td>Click Mmax / Mmin, type, Enter</td><td>Set the window; ↑ ↓ nudge it (Shift ×10), Esc cancels</td></tr>
+            <tr><td><kbd data-action="view.fit">0</kbd></td><td>Fit the active view</td></tr>
+            <tr><td><kbd data-action="seg.toggleShow">B</kbd></td><td>Show or hide the segmentation</td></tr>
+            <tr><td><kbd data-action="label.surface">G</kbd></td><td>3D surface of the active label</td></tr>
+            <tr><td><kbd data-action="file.header">I</kbd></td><td>Header inspector</td></tr>
+            <tr><td><kbd data-action="view.rulers">M  F10</kbd></td><td>Millimetre rulers</td></tr>
+            <tr><td><kbd data-action="view.autoRotate3D">A</kbd></td><td>3D auto-rotation</td></tr>
+            <tr><td><kbd data-action="tool.crosshairToggle">N</kbd></td><td>Crosshair ↔ the last tool</td></tr>
+            <tr><td><kbd data-action="tool.pan">H</kbd> <kbd data-action="tool.measure">D</kbd> <kbd data-action="tool.tag">P</kbd></td><td>Pan and zoom, Measure, Tag point (both workspaces)</td></tr>
+            <tr><td><kbd data-action="tool.erase">E</kbd> <kbd data-action="tool.lasso">O</kbd> <kbd data-action="tool.fill2d">F</kbd> <kbd data-action="tool.fill3d">Shift+F</kbd></td><td>Display: Eraser, Lasso, Fill slice, Fill 3D</td></tr>
+            <tr><td><kbd data-action="tool.move">W</kbd> <kbd data-action="tool.rotate">R</kbd> <kbd data-action="tool.landmark">K</kbd></td><td>Register: Move file, Rotate file, Landmark ↔ Crosshair (<kbd data-action="lm.deleteActive">Delete  Backspace</kbd> removes the selected landmark)</td></tr>
+            <tr><td><kbd data-action="help.sheet">?</kbd></td><td>Shortcut sheet of the current workspace</td></tr>
+            <tr><td><kbd data-action="layout.dock">\</kbd></td><td>Mouse layout: hide or show the pinned cards (below 1,000 px: open or close the drawer)</td></tr>
+            <tr><td><kbd data-action="tool.brushEraser">X</kbd></td><td>Brush or eraser</td></tr>
+            <tr><td><kbd data-action="view.underTransparent">Z</kbd></td><td>Under-range transparency</td></tr>
+            <tr><td>Esc</td><td>Close the top menu or dialog, cancel a lasso, measurement or drag, leave Register, or stop a load</td></tr>
+            <tr><td>Left drag, Pencil, one finger</td><td>Active tool</td></tr>
+            <tr><td>Right drag, Shift + drag, Ctrl + click (Mac), pen eraser, Hold to erase</td><td>Erase with the active tool</td></tr>
+            <tr><td>Middle drag, Alt + drag</td><td>Crosshair</td></tr>
+            <tr><td>Ctrl + drag with either button (⌘ + drag on a Mac), two fingers</td><td>Pan, with every tool</td></tr>
+            <tr><td>Wheel, trackpad, pinch</td><td>Zoom around the pointer (Settings: the wheel can change the slice)</td></tr>
+            <tr><td>Right-click, long press</td><td>Menu of a view, a file or a tag point</td></tr>
+          </tbody>
+        </table>
+        <p>Shortcuts pause while you type in a field or read this page. Every action also has an on-screen control. Every key in this table can be changed in <b>Settings ▸ Keys</b>; the table shows the keys in use.</p>
+        <!-- v5.0d (stage D, WP1d and WP7): the Keys tab of Settings (35_keys.js renderKeysSettings) -->
+        <ul>
+          <li><b>Settings ▸ Keys</b> lists every action by group, with the workspace it acts in. <b>Search</b> finds an action or a key. <b>Change</b> waits for the new key (Esc cancels, Backspace removes the key), <b>+</b> adds a second key, <b>↺</b> goes back to the default.</li>
+          <li>A key already used in that workspace asks first: <b>Swap</b>, <b>Replace</b> or <b>Cancel</b>. Esc always closes and cancels; Tab and the browser’s own keys (Ctrl+W, Ctrl+T, F5 …) cannot be given.</li>
+          <li><b>Reset all keys</b> gives every action its default key again. <b>Export keys…</b> and <b>Import keys…</b> move your keys as one file (<code>marvin_keys.json</code>) to another browser or computer. Only your changes are kept, by this browser for this address; they are not part of a project.</li>
+          <li>The new keys show everywhere: this table, the shortcut sheet (?), the badges and tips of the buttons, the menus and the hints.</li>
+        </ul>
+
+        <h2>20. Platforms</h2>
+        <p>
+          Chrome, Edge, Firefox and Safari on Windows, macOS, Linux and iPadOS. Writing directly
+          into folders (project folder, Open folder…) needs Chrome or Edge on a computer; everything
+          else works everywhere. The page is one self-contained file: its libraries (Tailwind,
+          three.js, pako, jsfive, Lucide) and fonts are inside it, so it works without internet; the
+          <b>About</b> tab lists them with their licences.
+          Browser storage belongs to the page’s address: open
+          the same file or URL to find your segmentations again.
+        </p>
+      </article>
+    </section><!--@@examples_panel@@--><!--@@about_panel@@-->
+
+    <footer
+      id="editingFooter"
+      class="dp-footer bg-ink-bar border-t border-slate-800/90 flex flex-col shrink-0 z-30"
+    >
+      <!-- Labels bar (only while a segmentation is open): paint label, erase label, label operations -->
+      <div id="labelsBar" class="dp-labelsbar dp-seg-only px-3 py-1 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div class="dp-footer-left flex items-center gap-1.5">
+          <span
+            class="text-fs10 leading-tight font-semibold text-slate-400 shrink-0"
+            title="Keys 1-9 pick a quick-bar label; [ and ] step through all of them"
+            >Paint<br />label</span
+          >
+          <button id="quickBarPrev" type="button" onclick="scrollQuickBar(-1)" class="dp-icon-btn" title="Scroll the quick bar left">◀</button>
+          <div id="quickBarStrip" class="dp-quickbar"></div>
+          <button id="quickBarNext" type="button" onclick="scrollQuickBar(1)" class="dp-icon-btn" title="Scroll the quick bar right">▶</button>
+          <span id="quickBarPinned" class="flex items-center gap-1 shrink-0"></span>
+          <button type="button" onclick="openLabelEditor(null)" class="dp-icon-btn" title="Add a label (Space ▸ F ▸ A)">＋</button>
+          <button type="button" onclick="openLabelManager(false)" class="dp-icon-btn" title="All labels: names, colours, quick-bar choice, label tables (Space ▸ F ▸ L)">☰</button>
+          <input
+            id="inputPaintID"
+            type="number"
+            min="1"
+            max="2147483647"
+            value="1"
+            onchange="chooseLabel(this.value)"
+            title="Paint label ID (any integer from 1 to 2147483647)"
+            aria-label="Paint label ID"
+            class="w-20 bg-slate-900 text-xs p-1 rounded shrink-0"
+          />
+          <input
+            type="color"
+            id="inputLabelColor"
+            value="#10b981"
+            onchange="updateActiveLabelColor(this.value)"
+            class="w-6 h-6 rounded cursor-pointer bg-transparent border border-slate-700 shrink-0"
+            title="Colour of the active paint label"
+            aria-label="Colour of the active paint label"
+          />
+          <div class="flex items-center gap-1 ml-1 pl-2 border-l border-slate-800 text-fs11 shrink-0">
+            <label for="selectEraseLabel" class="text-slate-400">Erase to</label>
+            <input
+              id="selectEraseLabel"
+              type="number"
+              min="0"
+              max="2147483647"
+              value="0"
+              class="w-20 bg-slate-900 border border-slate-700 rounded p-1"
+              onchange="setEraseLabelID(Number(this.value))"
+              title="Label written by the eraser and by right-button / Shift strokes (0 = background)"
+            />
+          </div>
+          <div class="flex items-center gap-1 ml-1 pl-2 border-l border-slate-800 shrink-0">
+            <button id="btnHoldErase" type="button" class="dp-hold-erase" title="Hold with a finger of your other hand: while it is held, the Apple Pencil (or mouse) erases with the active tool">✋ Hold to erase</button>
+            <button id="btnPressure" type="button" onclick="togglePressure()" class="dp-mini" title="Apple Pencil / pen pressure sets the brush size (40 % to 100 % of the radius)">Pressure</button>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <div class="flex items-center gap-1 bg-slate-900 border border-slate-800 px-2 py-1 rounded-xl text-xs">
+            <button
+              onclick="runMorphology('dilate')"
+              class="px-2 py-1 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/30 font-medium"
+              title="Dilate the active label by one voxel in 3D"
+            >
+              Dilate 3D
+            </button>
+            <button
+              onclick="runMorphology('erode')"
+              class="px-2 py-1 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 hover:bg-rose-500/30 font-medium"
+              title="Erode the active label by one voxel in 3D"
+            >
+              Erode 3D
+            </button>
+            <button
+              id="btnConnMode"
+              onclick="toggleConnectivityMode()"
+              class="px-1.5 py-1 rounded bg-slate-800 text-fs10 font-mono-tech text-sky-300"
+              title="Neighbours used by dilate, erode and fills: 26 (cube) or 6 (faces)"
+            >
+              26-N
+            </button>
+          </div>
+          <button
+            onclick="toggleRemapModal()"
+            class="px-2.5 py-1.5 rounded-xl text-xs font-medium bg-amber-500/15 text-amber-300 border border-amber-500/30 hover:bg-amber-500/25"
+            title="Change labels: one label into another, optionally only inside an intensity range"
+          >
+            Change labels…
+          </button>
+        </div>
+      </div>
+
+      <!-- Status line (Touch layout): hints, readout, grid size, memory -->
+      <div id="statusLine" class="dp-status">
+        <span id="hintLine" class="dp-hint" aria-live="polite"></span>
+        <!-- Readout at the crosshair (or under the pointer) -->
+        <div
+          id="hudReadout" class="dp-hud flex items-center gap-2 font-mono-tech text-fs11 min-w-0"
+        >
+          <div class="flex items-center gap-1 shrink-0" title="World coordinates (mm)">
+            <span class="text-slate-400">XYZ</span>
+            <span id="hudWorldXYZ" class="text-emerald-300 font-semibold">(+0.0, +0.0, +0.0)mm</span>
+          </div>
+          <span class="text-slate-700" aria-hidden="true">|</span>
+          <div class="flex items-center gap-1 shrink-0" title="Voxel indices [I, J, K] of the view grid">
+            <span class="text-slate-400">IJK</span>
+            <span id="hudVoxelIJK" class="text-slate-200">[32, 32, 32]</span>
+          </div>
+          <span class="text-slate-700" aria-hidden="true">|</span>
+          <div class="flex items-center gap-1 shrink-0" title="Value of the view-grid volume (Register: of the column under the pointer, else of the target), after its file number">
+            <span class="text-slate-400">Value</span>
+            <!-- v5.0d (WP1c): the number of the file whose value is shown -->
+            <span id="hudValueTag" class="dp-file-num"></span>
+            <span id="hudIntensityT1" class="text-sky-300 font-semibold">0.0</span>
+          </div>
+          <span class="text-slate-700" aria-hidden="true">|</span>
+          <div class="flex items-center gap-1 shrink-0" title="Label under the crosshair">
+            <span class="text-slate-400">Label</span>
+            <span id="hudLabelVal" class="px-1.5 py-0.2 rounded bg-slate-800 text-slate-300">0 (Bg)</span>
+          </div>
+          <span class="text-slate-700" aria-hidden="true">|</span>
+          <div class="flex items-center gap-1 shrink-0" title="Length of the last measurement">
+            <span class="text-slate-400">Length</span>
+            <span id="hudDcDist" class="text-fuchsia-300">0.0 mm</span>
+          </div>
+        </div>
+        <span id="nativeSize" class="dp-status-item">64 × 64 × 64 native voxels</span>
+        <span id="memUse" class="dp-mem dp-status-item" title="MARVIN's own memory use">Memory 0.00 GB</span>
+      </div>
+    </footer>
+
+    <!-- ===================================================================== -->
+    <!-- 3B. MENUS ON A VIEW, A FILE OR A TAG POINT (right-click / long press)  -->
+    <!-- ===================================================================== -->
+    <div id="ctxMenu" class="dp-menu dp-ctx hidden" role="menu" aria-label="Menu"></div>
+    <div id="tipBox" class="dp-tip hidden" role="tooltip"></div>
+
+    <!-- ===================================================================== -->
+    <!-- 3C. SETTINGS AND KEYBOARD SHORTCUTS                                   -->
+    <!-- ===================================================================== -->
+    <div id="settingsModal" class="dp-modal fixed inset-0 bg-slate-950/75 z-50 hidden flex items-center justify-center p-4" aria-labelledby="settingsTitle">
+      <div class="dp-dialog bg-slate-900 border border-slate-700 rounded-lg max-w-3xl w-full shadow-2xl flex flex-col">
+        <div class="flex items-center justify-between border-b border-slate-800 px-5 py-3 shrink-0">
+          <h3 id="settingsTitle" class="text-sm font-bold text-slate-100">Settings</h3>
+          <button type="button" onclick="closeModal('settingsModal')" class="dp-icon-btn" aria-label="Close settings"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <!-- v5.0d (stage D, WP1d): General = the 5.0c settings; Keys = the user's own keys (35_keys.js) -->
+        <div class="px-5 pt-3 shrink-0">
+          <div class="dp-seg" role="tablist" aria-label="Settings pages">
+            <button type="button" role="tab" class="dp-on" aria-selected="true" aria-controls="settingsBody" data-set-tab="general">General</button>
+            <button type="button" role="tab" aria-selected="false" aria-controls="settingsKeysBody" data-set-tab="keys">Keys</button>
+          </div>
+        </div>
+        <div id="settingsBody" class="dp-scroll-y overflow-y-auto px-5 py-4 text-xs text-slate-300" role="tabpanel"></div>
+        <div id="settingsKeysBody" class="dp-scroll-y overflow-y-auto px-5 py-4 text-xs text-slate-300 hidden" role="tabpanel" aria-label="Keys"></div>
+      </div>
+    </div>
+    <div id="shortcutModal" class="dp-modal fixed inset-0 bg-slate-950/75 z-50 hidden flex items-center justify-center p-4" aria-labelledby="shortcutTitle">
+      <div class="dp-dialog bg-slate-900 border border-slate-700 rounded-lg max-w-3xl w-full shadow-2xl flex flex-col">
+        <div class="flex items-center justify-between border-b border-slate-800 px-5 py-3 shrink-0">
+          <h3 id="shortcutTitle" class="text-sm font-bold text-slate-100">Keyboard shortcuts</h3>
+          <button type="button" onclick="closeModal('shortcutModal')" class="dp-icon-btn" aria-label="Close"><i data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <div id="shortcutBody" class="dp-scroll-y overflow-y-auto px-5 py-4 text-xs text-slate-300"></div>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 4. FLOATING RADIAL PIE MENU (APPLE PENCIL PRO SQUEEZE / SPACEBAR)     -->
+    <!-- ===================================================================== -->
+    <div
+      id="radialMenuBackdrop"
+      class="fixed inset-0 bg-slate-950/60 z-50 hidden flex items-center justify-center"
+    >
+      <div id="radialMenu" class="dp-radial"></div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 5. MODAL: BATCH LABEL REASSIGNMENT (`Change Labels Inside Range`)     -->
+    <!-- ===================================================================== -->
+    <div
+      id="remapModal"
+      class="fixed inset-0 bg-slate-950/75 z-50 hidden flex items-center justify-center p-4"
+    >
+      <div
+        class="bg-slate-900 border border-slate-700 rounded-lg max-w-md w-full p-5 space-y-4 shadow-2xl"
+      >
+        <div
+          class="flex items-center justify-between border-b border-slate-800 pb-2.5"
+        >
+          <h3 class="text-sm font-bold text-slate-100">
+            Batch Reassign Labels (<code>Change Labels Inside Range</code>)
+          </h3>
+          <button
+            onclick="toggleRemapModal()"
+            class="text-slate-400 hover:text-white"
+          >
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <p class="text-xs text-slate-400">
+          Scans the 3D label volume and converts every voxel with source label
+          <b class="text-sky-300">L<sub>old</sub></b> into target label
+          <b class="text-emerald-300">L<sub>new</sub></b> where the underlying
+          MRI intensity falls within
+          <span class="font-mono-tech text-amber-300">[Imin, Imax]</span>.
+        </p>
+        <div class="grid grid-cols-2 gap-3 text-xs">
+          <div>
+            <label class="block text-slate-400 mb-1"
+              >Source Label (L<sub>old</sub>)</label
+            >
+            <input
+              id="remapOldID"
+              type="number"
+              min="0"
+              max="2147483647"
+              value="1"
+              class="w-24 bg-slate-900 border border-slate-700 rounded p-1"
+            />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1"
+              >Target Label (L<sub>new</sub>)</label
+            >
+            <input
+              id="remapNewID"
+              type="number"
+              min="0"
+              max="2147483647"
+              value="2"
+              class="w-24 bg-slate-900 border border-slate-700 rounded p-1"
+            />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Min MRI Intensity</label>
+            <input
+              type="number"
+              id="remapMinVal"
+              value="0"
+              min="0"
+              max="1000"
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 font-mono-tech"
+            />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Max MRI Intensity</label>
+            <input
+              type="number"
+              id="remapMaxVal"
+              value="1000"
+              min="0"
+              max="1000"
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2 text-slate-100 font-mono-tech"
+            />
+          </div>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button
+            onclick="toggleRemapModal()"
+            class="px-3 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-300"
+          >
+            Cancel
+          </button>
+          <button
+            onclick="executeBatchLabelRemap()"
+            class="px-4 py-1.5 rounded-lg bg-emerald-500 text-slate-950 font-bold text-xs hover:bg-emerald-400"
+          >
+            Apply Reassignment
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 6. MODAL: FILE I/O (LOAD & EXPORT .mnc, .mnc.gz, .nii, .nii.gz, .tag) -->
+    <!-- ===================================================================== -->
+    <div
+      id="fileModal"
+      class="fixed inset-0 bg-slate-950/75 z-50 hidden flex items-center justify-center p-4"
+    >
+      <div
+        class="bg-slate-900 border border-slate-700 rounded-lg max-w-2xl w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+      >
+        <div
+          class="flex items-center justify-between border-b border-slate-800 pb-2.5"
+        >
+          <div class="flex items-center gap-2">
+            <i data-lucide="hard-drive" class="w-4 h-4 text-sky-400"></i>
+            <h3 class="text-sm font-bold text-slate-100">
+              Multi-Format Neuroimaging I/O (.mnc, .mnc.gz, .nii, .nii.gz, .tag)
+            </h3>
+          </div>
+          <button
+            onclick="toggleFileModal()"
+            class="text-slate-400 hover:text-white"
+          >
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <!-- 1. Load Anatomical MRI Volume -->
+          <div
+            class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 space-y-2"
+          >
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-sky-300"
+                >1. Open a volume (added to Files)</span
+              >
+              <span class="text-fs10 text-slate-400">each file gets the next slot (#1, #2, …) in Files</span>
+            </div>
+            <p class="text-fs11 text-slate-400 leading-relaxed">
+              Magic-byte auto-detection for <b>MINC 1.0</b> (NetCDF
+              <code>CDF\x01</code>), <b>MINC 2.0</b> (HDF5
+              <code>\x89HDF</code>), <b>NIfTI-1/2</b> (<code>.nii</code>), and
+              <b>GZIP</b> streams (<code>0x1F 0x8B</code> <code>.mnc.gz</code> /
+              <code>.nii.gz</code>).
+            </p>
+            <input
+              type="file"
+              id="inputVolumeFile"
+              accept=".mnc,.nii,.gz,.mgh,.mgz,application/gzip,application/octet-stream"
+              onchange="handleUniversalFileUpload(event, 'volume-add')"
+              class="block w-full text-fs11 text-slate-300 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-sky-500/20 file:text-sky-300 hover:file:bg-sky-500/30 cursor-pointer"
+            />
+          </div>
+
+          <!-- 2. Load Segmentation Label Volume (-label <file>) -->
+          <div
+            class="bg-slate-900/90 border border-slate-800 rounded-xl p-3 space-y-2"
+          >
+            <div class="flex items-center justify-between">
+              <span class="font-semibold text-emerald-300"
+                >2. Load Label Volume (<code>-label</code>)</span
+              >
+              <label class="flex items-center gap-1 text-fs10 text-slate-400">
+                <input
+                  type="checkbox"
+                  id="chkMergeLabels"
+                  checked
+                  class="rounded"
+                />
+                <span>Additive Merge</span>
+              </label>
+            </div>
+            <p class="text-fs11 text-slate-400 leading-relaxed">
+              Load discrete integer ROI masks from <code>.mnc</code>,
+              <code>.mnc.gz</code>, <code>.nii</code>, <code>.nii.gz</code>, or
+              MNI <code>.tag</code> files directly onto the 3D segmentation
+              lattice.
+            </p>
+            <input
+              type="file"
+              id="inputLabelFile"
+              accept=".mnc,.nii,.gz,.mgh,.mgz,.tag,application/gzip,application/octet-stream"
+              onchange="handleUniversalFileUpload(event, 'label')"
+              class="block w-full text-fs11 text-slate-300 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-emerald-500/20 file:text-emerald-300 hover:file:bg-emerald-500/30 cursor-pointer"
+            />
+          </div>
+        </div>
+
+        <!-- 3. Binary Export Workstation (.mnc, .mnc.gz, .nii, .nii.gz, .tag) -->
+        <div
+          class="bg-slate-900/90 border border-slate-800 rounded-xl p-3.5 space-y-2.5 text-xs"
+        >
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-semibold text-amber-300"
+              >3. Binary Export: Painted Labels or Cropped MRI Volume</span
+            >
+            <div class="flex items-center gap-1.5">
+              <span class="text-fs11 text-slate-400">Export Source:</span>
+              <select
+                id="selectExportTarget"
+                class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs text-slate-100 font-medium"
+              >
+                <option value="labels">
+                  Painted label volume (uint8 / int16 / int32, as needed)
+                </option>
+                <option value="mri">Primary MRI volume (float32, or the source’s integer type)</option>
+              </select>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <button
+              onclick="exportNeuroBinary('mnc', false)"
+              class="px-3 py-1.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/40 font-semibold hover:bg-sky-500/30"
+            >
+              Export .mnc (MINC 1.0)
+            </button>
+            <button
+              onclick="exportNeuroBinary('mnc', true)"
+              class="px-3 py-1.5 rounded-lg bg-sky-500/20 text-sky-300 border border-sky-500/40 font-semibold hover:bg-sky-500/30"
+            >
+              Export .mnc.gz (GZIP)
+            </button>
+            <button
+              onclick="exportNeuroBinary('nii', false)"
+              class="px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold hover:bg-emerald-500/30"
+            >
+              Export .nii (NIfTI-1)
+            </button>
+            <button
+              onclick="exportNeuroBinary('nii', true)"
+              class="px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 font-semibold hover:bg-emerald-500/30"
+            >
+              Export .nii.gz (GZIP)
+            </button>
+            <button
+              onclick="exportMniTagFile()"
+              class="px-3 py-1.5 rounded-lg bg-fuchsia-500/20 text-fuchsia-300 border border-fuchsia-500/40 font-semibold hover:bg-fuchsia-500/30"
+            >
+              Export .tag (MNI Tags)
+            </button>
+          </div>
+        </div>
+
+        <!-- Versions and automatic backups -->
+        <div
+          class="bg-slate-900/90 border border-teal-800/60 rounded-xl p-3 flex flex-wrap items-center gap-2 text-xs"
+        >
+          <span class="font-semibold text-teal-300">Versions &amp; backups</span>
+          <span class="text-fs11 text-slate-400 flex-1 min-w-[12rem]"
+            >After you create a segmentation, every edit is journaled at once and a full version is saved
+            every 1–30 minutes (10 by default) in its project folder or browser storage. Ctrl/Cmd+S saves a named
+            version. On iPad, save the project ZIP to Files regularly.</span
+          >
+          <button type="button" class="dp-btn dp-btn-primary" onclick="History.openModal()">Versions…</button>
+        </div>
+        <!-- 4. In-Browser Round-Trip Self-Test & Demo Reset -->
+        <div
+          class="bg-slate-950/90 border border-slate-800 rounded-xl p-3 space-y-2 text-xs"
+        >
+          <div class="flex items-center justify-between">
+            <span class="font-semibold text-cyan-300"
+              >4. Live Binary Round-Trip Self-Tests (Generate → Compress →
+              Magic-Byte Parse)</span
+            >
+            <span
+              id="lblSelfTestStatus"
+              class="font-mono-tech text-fs10 text-slate-400"
+              >Ready</span
+            >
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button
+              onclick="runFormatRoundTripTest('mnc', false)"
+              class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono-tech text-fs11"
+            >
+              Test .mnc
+            </button>
+            <button
+              onclick="runFormatRoundTripTest('mnc', true)"
+              class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono-tech text-fs11"
+            >
+              Test .mnc.gz
+            </button>
+            <button
+              onclick="runFormatRoundTripTest('nii', false)"
+              class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono-tech text-fs11"
+            >
+              Test .nii
+            </button>
+            <button
+              onclick="runFormatRoundTripTest('nii', true)"
+              class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 font-mono-tech text-fs11"
+            >
+              Test .nii.gz
+            </button>
+            <span class="text-slate-700 mx-1">|</span>
+            <button
+              onclick="resetDemoBrainLabels()"
+              class="px-2.5 py-1 rounded bg-slate-800 text-slate-200 hover:bg-slate-700 text-fs11"
+            >
+              Re-Seed Demo Phantom
+            </button>
+            <button
+              onclick="clearAllVolumeLabels()"
+              class="px-2.5 py-1 rounded bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30 text-fs11"
+            >
+              Clear Labels (0)
+            </button>
+          </div>
+        </div>
+
+        <div class="flex justify-between items-center pt-1">
+          <span class="text-fs11 text-slate-400"
+            >Tip: drag &amp; drop scans, label volumes, <code>.tag</code> files, label tables or a project <code>.zip</code> onto the workspace (several at once).</span
+          >
+          <button
+            onclick="toggleFileModal()"
+            class="px-4 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-200 hover:bg-slate-700"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 6B. MODAL: HEADER, 4x4 AFFINE MATRIX & PROVENANCE INSPECTOR           -->
+    <!-- ===================================================================== -->
+    <div
+      id="headerModal"
+      class="fixed inset-0 bg-slate-950/75 z-50 hidden flex items-center justify-center p-4"
+    >
+      <div
+        class="bg-slate-900 border border-slate-700 rounded-lg max-w-2xl w-full p-5 space-y-4 shadow-2xl max-h-[90vh] overflow-y-auto"
+      >
+        <div
+          class="flex items-center justify-between border-b border-slate-800 pb-2.5"
+        >
+          <div class="flex items-center gap-2">
+            <i data-lucide="file-code-2" class="w-4 h-4 text-cyan-400"></i>
+            <h3 class="text-sm font-bold text-slate-100">
+              File header: voxel-to-world matrix and history<span id="headerTitleName" class="font-normal text-slate-400"></span>
+            </h3>
+          </div>
+          <button
+            onclick="toggleHeaderModal()"
+            class="text-slate-400 hover:text-white"
+          >
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <!-- v5.0d (stage D, WP2): the file's path (full path, the path it was opened by, or its name only);
+             data-layer-path marks it as a path line, like the one in the Files list (no "#n" before the name) -->
+        <div id="hdrPath" data-layer-path class="text-fs11 font-mono-tech text-slate-300 break-all"></div>
+
+        <div
+          class="grid grid-cols-2 sm:grid-cols-3 gap-2.5 text-xs font-mono-tech"
+        >
+          <div class="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+            <div class="text-fs10 text-slate-400">Detected Container</div>
+            <div id="hdrFormat" class="text-cyan-300 font-semibold mt-0.5">
+              MINC 1.0 (NetCDF)
+            </div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+            <div class="text-fs10 text-slate-400">
+              Magic Bytes &amp; Endian
+            </div>
+            <div id="hdrMagic" class="text-emerald-300 font-semibold mt-0.5">
+              43 44 46 01 (Big)
+            </div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+            <div class="text-fs10 text-slate-400">Voxel Datatype</div>
+            <div id="hdrDatatype" class="text-amber-300 font-semibold mt-0.5">
+              NC_SHORT (int16)
+            </div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+            <div class="text-fs10 text-slate-400">Native Dimensions</div>
+            <div id="hdrDims" class="text-slate-100 mt-0.5">
+              64 × 64 × 64 (z,y,x)
+            </div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+            <div class="text-fs10 text-slate-400">Voxel Step (dx,dy,dz)</div>
+            <div id="hdrSteps" class="text-slate-100 mt-0.5">
+              2.50, 2.50, 2.50 mm
+            </div>
+          </div>
+          <div class="bg-slate-900 border border-slate-800 rounded-lg p-2.5">
+            <div class="text-fs10 text-slate-400">Origin (startx,y,z)</div>
+            <div id="hdrStarts" class="text-slate-100 mt-0.5">
+              -80.0, -80.0, -80.0 mm
+            </div>
+          </div>
+        </div>
+
+        <!-- 4x4 Voxel-to-World Affine Matrix (sform / MINC direction_cosines) -->
+        <div
+          class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1.5"
+        >
+          <div class="flex items-center justify-between text-xs">
+            <span class="font-semibold text-sky-300"
+              >4×4 Voxel-to-World Stereotaxic Affine Matrix (MNI RAS mm)</span
+            >
+            <span
+              id="hdrScalingInfo"
+              class="font-mono-tech text-fs10 text-slate-400"
+              >slope=1.0, inter=0.0</span
+            >
+          </div>
+          <pre
+            id="hdrAffineMatrix"
+            class="font-mono-tech text-fs11 text-emerald-300 leading-relaxed overflow-x-auto"
+          ></pre>
+        </div>
+
+        <!-- MINC History & NIfTI Description Provenance -->
+        <div
+          class="bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-1"
+        >
+          <div class="text-xs font-semibold text-amber-300">
+            MINC <code>:history</code> / NIfTI <code>descrip</code> Provenance
+          </div>
+          <pre
+            id="hdrHistory"
+            class="font-mono-tech text-fs11 text-slate-300 whitespace-pre-wrap leading-relaxed max-h-28 overflow-y-auto"
+          ></pre>
+        </div>
+
+        <div class="flex justify-end">
+          <button
+            onclick="toggleHeaderModal()"
+            class="px-4 py-1.5 rounded-lg bg-slate-800 text-xs text-slate-200 hover:bg-slate-700"
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+
+
+    <div id="labelManagerModal" class="fixed inset-0 bg-slate-950/75 z-50 hidden flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-slate-700 rounded-lg max-w-4xl w-full p-5 space-y-3 shadow-2xl max-h-[92vh] flex flex-col">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-2.5">
+          <h3 class="text-sm font-bold text-slate-100">Labels</h3><span id="lmSummary" class="text-fs11 text-slate-400 flex-1 text-right"></span>
+          <button
+            type="button"
+            onclick="closeModal('labelManagerModal')"
+            class="text-slate-400 hover:text-white"
+            title="Close (Esc)"
+          >
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 text-xs">
+          <input id="lmSearch" type="search" placeholder="Search ID or name" class="dp-input w-48" />
+          <select id="lmFilter" class="dp-input" title="Which labels to list">
+            <option value="all">All labels</option>
+            <option value="used">Painted in this scan</option>
+            <option value="quick">Quick bar (in its order)</option>
+            <option value="unused">Not painted</option>
+          </select>
+          <button type="button" class="dp-btn dp-btn-primary" onclick="openLabelEditor(null)">＋ Add label</button>
+          <span class="flex-1"></span>
+          <label class="flex items-center gap-1.5 text-slate-300"
+            >Quick bar shows
+            <input
+              id="qbVisibleInput"
+              type="number"
+              min="1"
+              max="30"
+              class="dp-input w-16"
+              onchange="setQuickBarVisible(this.value)"
+            />
+            labels at a time</label
+          >
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-xs">
+          <span class="text-slate-400">Quick bar:</span>
+          <button type="button" class="dp-btn" onclick="quickBarAddInUse()">Add all painted labels</button>
+          <button type="button" class="dp-btn" onclick="quickBarSortById()">Sort by ID</button>
+          <button type="button" class="dp-btn" onclick="quickBarClear()">Empty it</button>
+          <span class="text-fs11 text-slate-500">Tick “Quick” to add a label; the “Quick bar” list sets the order (◀ ▶).</span>
+        </div>
+        <div class="dp-table-wrap flex-1 min-h-0">
+          <table class="dp-table">
+            <thead>
+              <tr>
+                <th title="Show in the quick bar">Quick</th>
+                <th>Colour</th>
+                <th>ID</th>
+                <th>Name</th>
+                <th>Short</th>
+                <th class="dp-right">Voxels</th>
+                <th title="Visible in the views">Show</th>
+                <th></th>
+              </tr>
+            </thead>
+            <tbody id="labelManagerRows"></tbody>
+          </table>
+          <div class="p-2"><button id="lmMore" type="button" class="dp-btn" style="display: none"></button></div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 text-xs border-t border-slate-800 pt-2.5">
+          <label class="dp-btn" title="FreeSurfer LUT, ITK-SNAP label file, BIDS dseg.tsv, CSV or JSON"
+            >Import label table…<input id="lmImportFile" type="file" accept=".txt,.tsv,.csv,.json,.ctbl,.lut,text/plain,application/json"
+          /></label>
+          <label class="flex items-center gap-1 text-slate-400"
+            ><input id="lmImportReplace" type="checkbox" /> replace the current table</label
+          >
+          <span class="flex-1"></span>
+          <span class="text-slate-400">Export table:</span>
+          <button type="button" class="dp-btn" onclick="exportLabelTable('fs')">FreeSurfer LUT</button>
+          <button type="button" class="dp-btn" onclick="exportLabelTable('itk')">ITK-SNAP</button>
+          <button type="button" class="dp-btn" onclick="exportLabelTable('tsv')">BIDS .tsv</button>
+          <button type="button" class="dp-btn" onclick="exportLabelTable('json')">JSON</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="labelEditModal" class="fixed inset-0 bg-slate-950/75 z-[55] hidden flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-slate-700 rounded-lg max-w-md w-full p-5 space-y-3 shadow-2xl max-h-[92vh] overflow-y-auto dp-scroll-y">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-2.5">
+          <h3 id="labelEditTitle" class="text-sm font-bold text-slate-100">Add label</h3>
+          <button
+            type="button"
+            onclick="closeModal('labelEditModal')"
+            class="text-slate-400 hover:text-white"
+            title="Close (Esc)"
+          >
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <form onsubmit="event.preventDefault(); saveLabelEditor();" class="space-y-3 text-xs">
+          <div class="grid gap-x-3 gap-y-2 items-center" style="grid-template-columns: 6rem 1fr">
+            <label for="labelEditID" class="text-slate-400">Label ID</label>
+            <input
+              id="labelEditID"
+              type="number"
+              min="1"
+              max="2147483647"
+              step="1"
+              class="dp-input w-36"
+              oninput="labelEditIdChanged()"
+            />
+            <label for="labelEditName" class="text-slate-400">Name</label>
+            <input id="labelEditName" type="text" maxlength="200" placeholder="e.g. Left-Hippocampus" class="dp-input w-full" />
+            <label for="labelEditShort" class="text-slate-400">Short name</label>
+            <input id="labelEditShort" type="text" maxlength="24" placeholder="shown on the quick bar" class="dp-input w-40" />
+            <label for="labelEditColor" class="text-slate-400">Colour</label>
+            <input
+              id="labelEditColor"
+              type="color"
+              class="w-10 h-7 rounded border border-slate-700 bg-transparent cursor-pointer"
+            />
+          </div>
+          <div id="labelEditRelabelRow" class="dp-panel dp-panel-amber" style="display: none">
+            <label class="flex items-start gap-2"
+              ><input id="labelEditRelabel" type="checkbox" checked class="mt-0.5" /><span id="labelEditRelabelText"></span
+            ></label>
+          </div>
+          <div class="flex flex-wrap gap-x-4 gap-y-1.5 text-slate-300">
+            <label class="flex items-center gap-1.5"><input id="labelEditVisible" type="checkbox" checked /> Visible in the views</label>
+            <label class="flex items-center gap-1.5"><input id="labelEditQuick" type="checkbox" /> In the quick bar</label>
+            <label class="flex items-center gap-1.5"><input id="labelEditPaint" type="checkbox" /> Paint with it now</label>
+          </div>
+          <p id="labelEditCount" class="text-fs11 text-slate-400"></p>
+          <div class="flex items-center gap-2 pt-1">
+            <button id="labelEditDelete" type="button" class="dp-btn dp-btn-danger" onclick="deleteLabelFromEditor()" title="Its voxels become 0 (background); Ctrl/Cmd+Z undoes that. Removing the entry from the label table cannot be undone: add the label again by hand.">
+              Delete label
+            </button>
+            <span class="flex-1"></span>
+            <button type="button" class="dp-btn" onclick="closeModal('labelEditModal')">Cancel</button>
+            <button type="submit" class="dp-btn dp-btn-primary">Save</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="paletteModal" class="fixed inset-0 bg-slate-950/75 z-50 hidden flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-slate-700 rounded-lg max-w-3xl w-full p-5 space-y-3 shadow-2xl max-h-[92vh] overflow-y-auto dp-scroll-y">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-2.5">
+          <h3 class="text-sm font-bold text-slate-100">Colour palettes</h3>
+          <button
+            type="button"
+            onclick="closeModal('paletteModal')"
+            class="text-slate-400 hover:text-white"
+            title="Close (Esc)"
+          >
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <p class="text-fs11 text-slate-400 leading-relaxed">
+          MINC Display / minc-toolkit maps, Jet and Turbo, and the perceptually uniform
+          matplotlib maps (viridis, magma, inferno, plasma, cividis). Letters in brackets are the
+          keys of the Colour menu (Space ▸ D).
+        </p>
+        <label class="flex items-center gap-2 text-xs text-slate-300"
+          ><input id="chkPaletteInvert" type="checkbox" onchange="toggleLUTInvert(this.checked)" /> Invert the palette</label
+        >
+        <div id="paletteGrid"></div>
+      </div>
+    </div>
+
+    <div id="historyModal" class="fixed inset-0 bg-slate-950/75 z-50 hidden flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-slate-700 rounded-lg max-w-4xl w-full p-5 space-y-3 shadow-2xl max-h-[92vh] overflow-y-auto dp-scroll-y">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-2.5">
+          <div class="flex items-center gap-2"><i data-lucide="history" class="w-4 h-4 text-teal-300"></i><h3 class="text-sm font-bold text-slate-100">Segmentation: versions, project folder, autosave</h3></div>
+          <button
+            type="button"
+            onclick="closeModal('historyModal')"
+            class="text-slate-400 hover:text-white"
+            title="Close (Esc)"
+          >
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="historyModalBody" class="space-y-3 text-xs"></div>
+      </div>
+    </div>
+
+    <div id="openFilesModal" class="fixed inset-0 bg-slate-950/75 z-50 hidden flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-slate-700 rounded-lg max-w-5xl w-full p-5 space-y-3 shadow-2xl max-h-[92vh] overflow-y-auto dp-scroll-y">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-2.5">
+          <div class="flex items-center gap-2"><i data-lucide="folder-open" class="w-4 h-4 text-sky-300"></i><h3 class="text-sm font-bold text-slate-100" data-tip="Ctrl/⌘+O · several at once, like Freeview">Open files</h3><span class="text-fs11 text-slate-500 dpc-not-mouse">Ctrl/⌘+O · several at once, like Freeview</span></div>
+          <button
+            type="button"
+            onclick="closeModal('openFilesModal')"
+            class="text-slate-400 hover:text-white"
+            title="Close (Esc)"
+          >
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="openFilesBody" class="space-y-3 text-xs"></div>
+        <input id="openFilesInput" type="file" multiple class="dp-visually-hidden" tabindex="-1" aria-hidden="true" />
+      </div>
+    </div>
+
+    <div id="newSegModal" class="fixed inset-0 bg-slate-950/75 z-50 hidden flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-slate-700 rounded-lg max-w-3xl w-full p-5 space-y-3 shadow-2xl max-h-[92vh] overflow-y-auto dp-scroll-y">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-2.5">
+          <div class="flex items-center gap-2"><i data-lucide="brush" class="w-4 h-4 text-pink-300"></i><h3 class="text-sm font-bold text-slate-100">New segmentation</h3></div>
+          <button
+            type="button"
+            onclick="closeModal('newSegModal')"
+            class="text-slate-400 hover:text-white"
+            title="Close (Esc)"
+          >
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="newSegModalBody" class="space-y-3 text-xs"></div>
+      </div>
+    </div>
+
+    <div id="saveMovedModal" class="fixed inset-0 bg-slate-950/75 z-50 hidden flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-slate-700 rounded-lg max-w-2xl w-full p-5 space-y-3 shadow-2xl max-h-[92vh] overflow-y-auto dp-scroll-y">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-2.5">
+          <div class="flex items-center gap-2"><i data-lucide="save" class="w-4 h-4 text-amber-300"></i><h3 class="text-sm font-bold text-slate-100" data-tip="A new file: the original stays untouched">Save moved volume</h3><span class="text-fs11 text-slate-500 dpc-not-mouse">new file · the original stays untouched</span></div>
+          <button
+            type="button"
+            onclick="closeModal('saveMovedModal')"
+            class="text-slate-400 hover:text-white"
+            title="Close (Esc)"
+          >
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="saveMovedModalBody" class="space-y-3 text-xs"></div>
+      </div>
+    </div>
+
+    <div id="resampleModal" class="fixed inset-0 bg-slate-950/75 z-50 hidden flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-slate-700 rounded-lg max-w-2xl w-full p-5 space-y-3 shadow-2xl max-h-[92vh] overflow-y-auto dp-scroll-y">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-2.5">
+          <div class="flex items-center gap-2"><i data-lucide="grid-3x3" class="w-4 h-4 text-amber-300"></i><h3 class="text-sm font-bold text-slate-100">Resample &amp; save</h3></div>
+          <button
+            type="button"
+            onclick="closeModal('resampleModal')"
+            class="text-slate-400 hover:text-white"
+            title="Close (Esc)"
+          >
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+        <div id="resampleModalBody" class="space-y-3 text-xs"></div>
+      </div>
+    </div>
+
+    <!-- Saved-work notice shown at start-up (filled by the version history) -->
+    <div
+      id="recoveryBanner"
+      class="hidden fixed top-14 left-1/2 -translate-x-1/2 z-40 w-max max-w-[92vw] flex flex-wrap items-center gap-3 px-4 py-2.5 rounded-xl bg-amber-950/95 border border-amber-500/50 text-xs text-amber-100 shadow-2xl"
+    ></div>
+
+    <!-- Load progress (streamed reading; Esc or Cancel stops it) -->
+    <div
+      id="loadOverlay"
+      class="hidden fixed inset-0 z-[60] bg-slate-950/75 flex items-center justify-center p-4"
+    >
+      <div class="bg-slate-900 border border-slate-700 rounded-lg w-full max-w-md p-5 space-y-3 shadow-2xl">
+        <div class="flex items-center gap-2 min-w-0">
+          <i data-lucide="loader" class="w-4 h-4 text-sky-400 animate-spin shrink-0"></i>
+          <span class="text-sm font-semibold text-slate-100 shrink-0">Loading</span>
+          <span id="loadOverlayName" class="text-xs text-slate-400 truncate"></span>
+        </div>
+        <div class="h-2 rounded-full bg-slate-800 overflow-hidden">
+          <div id="loadOverlayBar" class="h-full bg-sky-400" style="width: 0%"></div>
+        </div>
+        <div class="flex items-center justify-between gap-2">
+          <span id="loadOverlayText" class="text-fs11 font-mono-tech text-slate-400"></span>
+          <button type="button" onclick="cancelLoad()" class="dp-btn">Cancel [Esc]</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MARVIN 1.2: Volume Calculator modal -->
+    <div id="volCalcModal" class="fixed inset-0 bg-slate-950/75 z-50 hidden flex items-center justify-center p-4">
+      <div class="bg-slate-900 border border-slate-700 rounded-lg max-w-xl w-full p-4 space-y-3 shadow-lg max-h-[92vh] overflow-y-auto dp-scroll-y">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-2">
+          <h3 class="text-sm font-semibold text-slate-100">Volume Calculator</h3>
+          <button type="button" onclick="closeModal('volCalcModal')" class="text-slate-400 hover:text-slate-100 px-1.5 py-0.5 rounded" aria-label="Close">✕</button>
+        </div>
+
+        <div class="dp-vc-tabs" role="tablist" aria-label="Calculator mode">
+          <button type="button" role="tab" class="dp-vc-tab dp-on" data-vc-tab="mask" aria-selected="true">Threshold / Mask</button>
+          <button type="button" role="tab" class="dp-vc-tab" data-vc-tab="scalar" aria-selected="false">Scalar Math</button>
+          <button type="button" role="tab" class="dp-vc-tab" data-vc-tab="binary" aria-selected="false">Two Volumes</button>
+          <button type="button" role="tab" class="dp-vc-tab" data-vc-tab="expr" aria-selected="false">Expression</button>
+        </div>
+
+        <div data-vc-pane="mask" class="dp-vc-pane space-y-2 text-xs">
+          <div class="dp-vc-row">
+            <label>Volume <select id="vcMaskVol" class="dpc-field"></select></label>
+            <label>Condition
+              <select id="vcMaskOp" class="dpc-field">
+                <option value="<">&lt; (less than)</option>
+                <option value="<=">&le; (at most)</option>
+                <option value=">">&gt; (greater than)</option>
+                <option value=">=">&ge; (at least)</option>
+                <option value="==">== (equal)</option>
+                <option value="!=">!= (not equal)</option>
+                <option value="between">between [lo, hi]</option>
+              </select>
+            </label>
+            <label>Value <input id="vcMaskThr" type="number" step="any" value="0.05" class="dpc-field dp-vc-num" /></label>
+            <label id="vcMaskHiWrap" class="hidden">to <input id="vcMaskThrHi" type="number" step="any" value="1" class="dpc-field dp-vc-num" /></label>
+          </div>
+        </div>
+
+        <div data-vc-pane="scalar" class="dp-vc-pane hidden space-y-2 text-xs">
+          <div class="dp-vc-row">
+            <label>Volume <select id="vcScalarVol" class="dpc-field"></select></label>
+            <label>Operation
+              <select id="vcScalarOp" class="dpc-field">
+                <option value="*">Multiply (×)</option>
+                <option value="+">Add (+)</option>
+                <option value="-">Subtract (−)</option>
+                <option value="/">Divide (÷)</option>
+              </select>
+            </label>
+            <label>Constant <input id="vcScalarVal" type="number" step="any" value="1" class="dpc-field dp-vc-num" /></label>
+          </div>
+        </div>
+
+        <div data-vc-pane="binary" class="dp-vc-pane hidden space-y-2 text-xs">
+          <div class="dp-vc-row">
+            <label>Volume A <select id="vcBinA" class="dpc-field"></select></label>
+            <label>Operation
+              <select id="vcBinOp" class="dpc-field">
+                <option value="*">Multiply (A × B)</option>
+                <option value="mask_nan">Mask A by B (outside → NaN)</option>
+                <option value="mask_zero">Mask A by B (outside → 0)</option>
+                <option value="+">Add (A + B)</option>
+                <option value="-">Subtract (A − B)</option>
+                <option value="/">Divide (A ÷ B)</option>
+              </select>
+            </label>
+            <label>Volume B <select id="vcBinB" class="dpc-field"></select></label>
+          </div>
+        </div>
+
+        <div data-vc-pane="expr" class="dp-vc-pane hidden space-y-1.5 text-xs">
+          <div id="vcVolChips" class="dp-vc-chips"></div>
+        </div>
+
+        <div class="space-y-1 text-xs">
+          <label class="block text-slate-400" for="vcExprInput">Formula (<code>v1</code>, <code>v2</code>, … or <code>A[0]</code>, <code>A[1]</code>, …; functions: <code>abs</code>, <code>sqrt</code>, <code>log</code>, <code>min</code>, <code>max</code>, <code>isnan</code>)</label>
+          <input id="vcExprInput" type="text" class="dpc-field w-full font-mono-tech" spellcheck="false" autocomplete="off" placeholder="e.g. v3 < 0.05" />
+        </div>
+
+        <div class="dp-vc-row text-xs">
+          <label class="flex-1">Output file name <input id="vcOutName" type="text" class="dpc-field w-full font-mono-tech" spellcheck="false" /></label>
+          <label>Open as
+            <select id="vcOutRole" class="dpc-field">
+              <option value="labels">Label map / Mask</option>
+              <option value="volume">Intensity volume</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
+          <label class="inline-flex items-center gap-1.5"><input id="vcSaveDisk" type="checkbox" /> Save file to disk</label>
+          <label id="vcOverwriteWrap" class="hidden inline-flex items-center gap-1.5"><input id="vcOverwrite" type="checkbox" /> Overwrite if exists</label>
+          <span id="vcSaveDest" class="text-fs10 text-slate-400"></span>
+        </div>
+
+        <div id="vcError" class="hidden text-xs text-rose-300 bg-rose-950/50 border border-rose-800/70 rounded px-2.5 py-1.5"></div>
+
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+          <button type="button" onclick="closeModal('volCalcModal')" class="dp-tb">Cancel</button>
+          <button id="btnVcRun" type="button" onclick="runVolCalcFromModal()" class="dp-tb dp-vc-primary">Create Volume</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- MARVIN 1.3: Unified Safe Save Destination modal -->
+    <div id="safeSaveModal" class="fixed inset-0 bg-slate-950/75 z-[60] hidden flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="safeSaveTitle">
+      <div class="bg-slate-900 border border-slate-700 rounded-lg max-w-xl w-full p-4 space-y-3 shadow-lg max-h-[92vh] overflow-y-auto dp-scroll-y">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-2">
+          <h3 id="safeSaveTitle" class="text-sm font-semibold text-slate-100">Save file safely</h3>
+          <button type="button" id="btnSafeSaveX" class="text-slate-400 hover:text-slate-100 px-1.5 py-0.5 rounded" aria-label="Close">✕</button>
+        </div>
+        <div id="safeSaveBody" class="space-y-3"></div>
+      </div>
+    </div>
+
+    <!-- Drag-and-drop target -->
+    <div
+      id="dropOverlay"
+      class="hidden fixed inset-0 z-[65] pointer-events-none flex items-center justify-center bg-slate-950/60 border-2 border-dashed border-sky-400/70"
+    >
+      <div class="px-5 py-3 rounded-lg bg-slate-900 border border-slate-700 text-sm text-slate-100 text-center max-w-md">
+        Drop scans (.nii, .nii.gz, .mnc, .mnc.gz), label maps, colour tables, transforms (.xfm, .lta, .txt, .mat), .tag files, folders or a project .zip
+      </div>
+    </div>
+
+    <!-- ===================================================================== -->
+    <!-- 7. APPLICATION JAVASCRIPT ENGINE                                      -->
+    <!-- ===================================================================== -->
+    <script>
+<!--@@include js/*.js@@-->
+    </script>
+  </body>
+</html>
