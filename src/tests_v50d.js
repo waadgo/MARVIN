@@ -2576,7 +2576,8 @@
       await runResample();
       await settle();
       const out1 = T.lastDownload;
-      expectNew(lw && out1 && /_in_tps_target\.nii\.gz$/.test(out1.name), `Resample & save wrote ${out1 ? out1.name : "nothing"}`);
+      // MARVIN 1.4 (N1 A): extension-preserving pair filename with _resampled suffix
+      expectNew(lw && out1 && /_to_tps_target_nii_gz_resampled\.nii\.gz$/.test(out1.name), `Resample & save wrote ${out1 ? out1.name : "nothing"}`);
       if (out1) await upload("tps/app_resampled.nii.gz", out1.blob);
       // the 12-number fit of the same landmarks, resampled the same way, for check_tps.py's comparison
       const aff = lmFit(P, Q, "affine");

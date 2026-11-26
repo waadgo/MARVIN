@@ -44,7 +44,7 @@
         let metaTimer = 0;
         let historyLines = [];
         let modalView = { journal: 80 };
-        const folder = { handle: null, state: FOLDER_SUPPORTED ? "none" : "unsupported", error: "", mayCreate: null }; // state: none | ok | permission | missing | error | unsupported
+        const folder = { handle: null, launcherDir: "", launcherSub: "", state: FOLDER_SUPPORTED ? "none" : "unsupported", error: "", mayCreate: null }; // state: none | ok | permission | missing | error | unsupported
         const mem = Object.fromEntries(STORES.map((s) => [s, new Map()]));
 
         // ---------- small utilities ----------
@@ -582,6 +582,8 @@
           journalBytesSince = 0;
           historyLines = [];
           folder.handle = null;
+          folder.launcherDir = "";
+          folder.launcherSub = "";
           folder.state = FOLDER_SUPPORTED ? "none" : "unsupported";
           folder.error = "";
           folder.mayCreate = null;
@@ -638,6 +640,27 @@
           if (sessionEvents.length) p.events.push(...sessionEvents.splice(0));
           folder.mayCreate = id; // the new project's folder is created by its first version
           if (o.folderHandle) await setFolder(o.folderHandle, !!o.folderSelf);
+          else if (typeof launcherUI === "object" && launcherUI.state === "on" && launcherUI.history && typeof launcherHistoryProbe === "function") {
+            // MARVIN 1.4: when connected to marvin_open.py, automatically probe and enable on-disk
+            // segmentation history in the scan's folder (or first --root) without a Chrome folder picker.
+            const prefDir =
+              (typeof safeSaveParentDir === "function" && anchorLayer && anchorLayer.givenPath && safeSaveParentDir(anchorLayer.givenPath)) ||
+              (launcherUI.roots && launcherUI.roots[0]) ||
+              "";
+            if (prefDir) {
+              const probe = await launcherHistoryProbe(prefDir);
+              if (probe && probe.ok && probe.writable) {
+                folder.launcherDir = probe.dir || prefDir;
+                folder.launcherSub = `${slug(name)}_marvin_seg`;
+                folder.state = "ok";
+                folder.error = "";
+                paths.project = joinPath(folder.launcherDir, folder.launcherSub);
+              } else {
+                folder.state = "error";
+                folder.error = (probe && probe.reason) || `Folder is not writable: ${prefDir}`;
+              }
+            }
+          }
           await refreshPaths();
           // what happened before the segmentation existed (layers opened, transforms) opens its history.jsonl
           for (const e of p.events) addHistoryLine(e);
@@ -990,7 +1013,30 @@
               crc32: rec.crc32.toString(16).padStart(8, "0"),
               sha256: rec.sha256,
             });
-            if (folder.state === "ok") await mirrorVersion(p, rec, data, frozen);
+            if (folder.state === "ok") {
+              await mirrorVersion(p, rec, data, frozen);
+              if (folder.state === "ok" && typeof historyWarnClear === "function") historyWarnClear(`seg:${p.id}`);
+            } else if (!isDemo && typeof historyWarnPush === "function" && kind !== "initial") {
+              // MARVIN 1.4 (2A): warn on EVERY failed/diskless segmentation checkpoint attempt!
+              const why =
+                folder.state === "missing"
+                  ? `Project folder not found (${shownPath("", true)}).`
+                  : folder.state === "permission"
+                    ? "Project folder write permission needs reconnecting."
+                    : folder.state === "error" && folder.error
+                      ? folder.error
+                      : folder.state === "unsupported"
+                        ? "This browser cannot write project folders automatically (use marvin_open.py or export ZIP)."
+                        : "No disk project folder is linked (stored in browser IndexedDB only).";
+              historyWarnPush({
+                key: `seg:${p.id}`,
+                scope: "segmentation",
+                title: `Segmentation "${p.name || p.filename}"`,
+                reason: why,
+                onChooseFolder: FOLDER_SUPPORTED ? () => chooseFolder() : null,
+                onManualSave: () => exportZip(),
+              });
+            }
             await applyRetention(p);
             // 3D surfaces whose label changed are rebuilt with each version (setting; section 32)
             if (typeof meshesAfterVersion === "function") meshesAfterVersion();
@@ -1237,11 +1283,24 @@
           try {
             await fn();
           } catch (err) {
-            if (err && err.name === "NotFoundError") return setFolderMissing();
-            folder.state = err && err.name === "NotAllowedError" ? "permission" : "error";
-            folder.error = (err && err.message) || String(err);
-            showToast(`Project folder: ${folder.error}`);
-            updateStatusChip();
+            if (err && err.name === "NotFoundError") {
+              setFolderMissing();
+            } else {
+              folder.state = err && err.name === "NotAllowedError" ? "permission" : "error";
+              folder.error = (err && err.message) || String(err);
+              showToast(`Project folder: ${folder.error}`);
+              updateStatusChip();
+            }
+            if (project && !isDemo && typeof historyWarnPush === "function") {
+              historyWarnPush({
+                key: `seg:${project.id}`,
+                scope: "segmentation",
+                title: `Segmentation "${project.name || project.filename}"`,
+                reason: folder.error || missingFolderText(),
+                onChooseFolder: FOLDER_SUPPORTED ? () => chooseFolder() : null,
+                onManualSave: () => exportZip(),
+              });
+            }
           }
         }
         // { id } of the project.json in a folder, null when there is none
@@ -1279,7 +1338,19 @@
           }
           return folder.state;
         }
+        function launcherRelPath(path) {
+          const sub = project ? fbase(project) : "";
+          const prefix = sub ? `${sub}/` : "";
+          const rel = prefix && path.startsWith(prefix) ? path.slice(prefix.length) : path;
+          return rel.replace(/^\/+/, "");
+        }
         async function folderWrite(path, data) {
+          if (folder.launcherDir && folder.launcherSub && typeof launcherHistoryWrite === "function") {
+            const rel = launcherRelPath(path);
+            const res = await launcherHistoryWrite(folder.launcherDir, folder.launcherSub, rel, data, "replace");
+            if (!res || !res.ok) throw new Error((res && res.text) || `Could not write ${rel} via launcher`);
+            return;
+          }
           const parts = path.split("/"),
             name = parts.pop();
           const fh = await (await folderDir(parts.join("/"))).getFileHandle(name, { create: true });
@@ -1288,6 +1359,12 @@
           await w.close();
         }
         async function folderAppend(path, text) {
+          if (folder.launcherDir && folder.launcherSub && typeof launcherHistoryWrite === "function") {
+            const rel = launcherRelPath(path);
+            const res = await launcherHistoryWrite(folder.launcherDir, folder.launcherSub, rel, text, "append");
+            if (!res || !res.ok) throw new Error((res && res.text) || `Could not append ${rel} via launcher`);
+            return;
+          }
           const parts = path.split("/"),
             name = parts.pop();
           const fh = await (await folderDir(parts.join("/"))).getFileHandle(name, { create: true });
@@ -1298,6 +1375,7 @@
           await w.close();
         }
         async function folderRemove(...paths) {
+          if (folder.launcherDir && folder.launcherSub) return; // launcher history is non-destructive (never deletes)
           await folderOp(async () => {
             for (const path of paths) {
               const parts = path.split("/");
@@ -1309,6 +1387,7 @@
           });
         }
         async function folderHas(path) {
+          if (folder.launcherDir && folder.launcherSub) return false;
           const parts = path.split("/"),
             name = parts.pop();
           try {
@@ -1383,7 +1462,10 @@
           const f = segFormatParts(p.segFormat);
           const name = fpath(p, segFileOf(p));
           if (f.ext === "nii.gz" && niiGz) await folderWrite(name, niiGz);
-          else {
+          else if (folder.launcherDir && folder.launcherSub) {
+            const blob = await specToBlob(segSpecFor(p, arr), f.format, f.gzip);
+            await folderWrite(name, blob);
+          } else {
             const parts = name.split("/"),
               file = parts.pop();
             const fh = await (await folderDir(parts.join("/"))).getFileHandle(file, { create: true });
@@ -1478,15 +1560,16 @@
         // path: the project folder's full path when it is known, else "folder/sub-folder";
         // dir: the same with a closing separator; rel: always "folder/sub-folder"; full: "" or the full path
         function folderInfo() {
+          const hasLauncher = !!(folder.launcherDir && folder.launcherSub);
           return {
-            supported: FOLDER_SUPPORTED,
+            supported: FOLDER_SUPPORTED || hasLauncher,
             active: !!project && folder.state === "ok",
             state: folder.state,
-            name: folder.handle ? folder.handle.name : "",
+            name: hasLauncher ? folder.launcherSub : folder.handle ? folder.handle.name : "",
             path: shownPath(),
             dir: shownPath("", true),
-            rel: project && folder.handle ? [folder.handle.name, fbase(project)].filter(Boolean).join("/") : "",
-            full: project && folder.handle ? paths.project : "",
+            rel: hasLauncher ? folder.launcherSub : project && folder.handle ? [folder.handle.name, fbase(project)].filter(Boolean).join("/") : "",
+            full: hasLauncher ? joinPath(folder.launcherDir, folder.launcherSub) : project && folder.handle ? paths.project : "",
           };
         }
 
@@ -1646,7 +1729,10 @@
         async function refreshPaths() {
           const p = project;
           const base = p && folder.handle ? await locate(folder.handle) : "";
-          if (p === project) paths.project = base ? joinPath(base, fbase(p)) : "";
+          if (p === project) {
+            if (folder.launcherDir && folder.launcherSub) paths.project = joinPath(folder.launcherDir, folder.launcherSub);
+            else paths.project = base ? joinPath(base, fbase(p)) : "";
+          }
           await refreshLayerPaths();
           updateStatusChip();
           if (isModalOpen("historyModal")) renderModal();
@@ -1668,7 +1754,13 @@
         // A file or folder of the project, as shown to people: the full path when it is known,
         // else "folder/sub-folder/rel". isDir adds the closing separator.
         function shownPath(rel = "", isDir = false) {
-          if (!project || !folder.handle) return "";
+          if (!project) return "";
+          if (folder.launcherDir && folder.launcherSub) {
+            const base = joinPath(folder.launcherDir, folder.launcherSub);
+            const full = joinPath(base, rel);
+            return isDir ? full + pathSep(full) : full;
+          }
+          if (!folder.handle) return "";
           const full = paths.project ? joinPath(paths.project, rel) : "";
           const s = full || [folder.handle.name, fbase(project), ...String(rel).split("/")].filter(Boolean).join("/");
           return isDir ? s + (full ? pathSep(full) : "/") : s;
@@ -2439,7 +2531,7 @@
                   "Rename…",
                   'title="One new name for the segmentation, its project folder, labels file and colour table (version files keep their names)"',
                 )}</div>
-                <div class="text-fs11 text-slate-400">on ${escapeHtml(p.filename)} · ${p.dims.join("×")} voxels · labels file <span class="font-mono-tech text-slate-300 break-all">${escapeHtml(folder.handle ? shownPath(segFileOf(p)) : segFileOf(p))}</span> · started ${escapeHtml(when(p.created))} ·
+                <div class="text-fs11 text-slate-400">on ${escapeHtml(p.filename)} · ${p.dims.join("×")} voxels · labels file <span class="font-mono-tech text-slate-300 break-all dp-copyable-path">${escapeHtml(folder.handle || folder.launcherDir ? shownPath(segFileOf(p)) : segFileOf(p))}</span> · started ${escapeHtml(when(p.created))} ·
                   ${p.head.seq.toLocaleString()} edits · ${versions.length} versions kept</div></div>
                 <div class="text-fs11 ${dirtyOps ? "text-sky-300" : "text-emerald-300"}">${
                   dirtyOps ? `${dirtyOps} edits since the last version · next version in ${Math.ceil(left / 60000)} min` : "All edits are in a saved version"
@@ -2484,8 +2576,8 @@
               ${folder.state === "missing" && p ? btn("folder-find", "Find project folder…", 'title="Point to the project folder where it is now (its project.json must belong to this segmentation)"', "dp-btn-primary") : ""}
               ${folder.state === "unsupported" || !p ? "" : folder.state === "permission" ? btn("folder-reconnect", "Reconnect folder", "", "dp-btn-primary") : btn("folder-choose", folder.state === "ok" ? "Change folder" : folder.state === "missing" ? "Use another folder…" : "Choose project folder")}
               ${folder.handle && p && folder.state !== "missing" ? btn("folder-path", paths.project ? "Change full path…" : "Set full path…", 'title="Type or paste where this folder is on the computer"') : ""}
-              ${folder.handle && p && paths.project && folder.state !== "missing" ? btn("copy-path", "Copy path", `data-path="${escapeHtml(shownPath("", true))}"`) : ""}
-              ${folder.handle ? btn("folder-forget", "Stop using folder") : ""}</div>
+              ${(folder.handle || folder.launcherDir) && p && paths.project && folder.state !== "missing" ? btn("copy-path", "Copy path", `data-path="${escapeHtml(shownPath("", true))}"`) : ""}
+              ${folder.handle || folder.launcherDir ? btn("folder-forget", "Stop using folder") : ""}</div>
             ${lastError ? `<div class="text-rose-300">${escapeHtml(lastError.message)} ${btn("clear-error", "Dismiss")}</div>` : ""}</div>`;
           if (p) {
             html += `<div class="dp-section-title">Versions</div><div class="dp-table-wrap"><table class="dp-table"><thead><tr>
@@ -2532,6 +2624,13 @@
                 ${p && sameGeometry(o) ? btn("load-into", "Copy into this segmentation", `data-id="${o.id}"`) : ""}
                 ${btn("rename-other", "Rename…", `data-id="${o.id}" title="Continue it to rename"`)}${btn("dl-other", "⬇ labels", `data-id="${o.id}"`)}${btn("zip-other", "ZIP", `data-id="${o.id}"`)}${btn("del-other", "Delete", `data-id="${o.id}" title="Deletes the stored history of this segmentation in this browser. Cannot be undone (export a ZIP first)."`, "dp-btn-danger")}</td></tr>`;
             html += `</tbody></table></div>`;
+          }
+          if (typeof recentSavedPaths !== "undefined" && Array.isArray(recentSavedPaths) && recentSavedPaths.length) {
+            html += `<div class="dp-section-title">Recent saved paths (this session)</div><div class="dp-panel space-y-1 text-fs11">`;
+            for (const rp of recentSavedPaths.slice(0, 12)) {
+              html += `<div class="flex items-center gap-2"><span class="dp-copyable-path font-mono-tech text-slate-200 break-all flex-1">${escapeHtml(rp.path)}</span>${btn("copy-path", "Copy", `data-path="${escapeHtml(rp.path)}"`)}</div>`;
+            }
+            html += `</div>`;
           }
           body.innerHTML = html;
         }

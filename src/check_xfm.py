@@ -42,12 +42,12 @@ def fsl(path):
 
 
 print("== matrices (max abs difference)")
-print(f"ours .xfm vs M            {np.abs(xfm(f'{O}/mov_to_ref.xfm') - M).max():.2e}")
+print(f"ours .xfm vs M            {np.abs(xfm(f'{O}/mov_nii_gz_to_ref_nii_gz.xfm') - M).max():.2e}")
 print(f"lta_convert .xfm vs M     {np.abs(xfm(f'{C}/lta2mni.xfm') - M).max():.2e}   (lta_convert read our .lta)")
-print(f"ours ITK vs M             {np.abs(itk(f'{O}/mov_to_ref.txt') - M).max():.2e}")
+print(f"ours ITK vs M             {np.abs(itk(f'{O}/mov_nii_gz_to_ref_nii_gz.txt') - M).max():.2e}")
 print(f"lta_convert ITK vs M      {np.abs(itk(f'{C}/lta2itk.txt') - M).max():.2e}")
-print(f"ours FSL vs lta_convert   {np.abs(fsl(f'{O}/mov_to_ref.mat') - fsl(f'{C}/lta2fsl.mat')).max():.2e}")
-print(f"FSL from .xfm (FS) vs ours {np.abs(fsl(f'{D}/fs_mov_to_ref.mat') - fsl(f'{O}/mov_to_ref.mat')).max():.2e}")
+print(f"ours FSL vs lta_convert   {np.abs(fsl(f'{O}/mov_nii_gz_to_ref_nii_gz.mat') - fsl(f'{C}/lta2fsl.mat')).max():.2e}")
+print(f"FSL from .xfm (FS) vs ours {np.abs(fsl(f'{D}/fs_mov_to_ref.mat') - fsl(f'{O}/mov_nii_gz_to_ref_nii_gz.mat')).max():.2e}")
 
 print("== resampled intensities (mov on the ref grid), inside the brain and away from the edges")
 dp = load(f"{O}/mov_in_ref_dp.nii.gz")

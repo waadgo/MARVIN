@@ -3776,3 +3776,335 @@
       body.dp-reg-on .dp-reg-col-hide {
         display: none !important;
       }
+
+      /* =====================================================================
+         MARVIN 1.4:
+         - Non-overlapping yellow failed-checkpoint warning stack (#historyWarnBar)
+         - Selectable & copyable paths in toasts, headers, modals & history cards
+         - Collapsible Registration objects (.dp-regobj-*)
+         - Multi-volume Merged Mix popover (.dp-reg-mixpop) & independent Label underlay select
+         ===================================================================== */
+      /* Selectable text for paths and status announcements (overrides body.select-none cleanly) */
+      #toastBanner,
+      #toastBanner .dp-toast-msg,
+      #hdrPath,
+      [data-layer-path],
+      .dp-ss-status,
+      .dp-hwarn-text,
+      .dp-copyable-path {
+        user-select: text;
+        -webkit-user-select: text;
+        cursor: text;
+      }
+      #toastBanner .dp-toast-copy {
+        flex: 0 0 auto;
+        width: 22px;
+        height: 22px;
+        display: inline-grid;
+        place-items: center;
+        border-radius: 4px;
+        border: 1px solid rgb(var(--dpc-line));
+        background: rgb(var(--dpc-panel2));
+        color: rgb(var(--dpc-muted));
+        cursor: pointer;
+      }
+      #toastBanner .dp-toast-copy:hover {
+        color: rgb(var(--dpc-text));
+        border-color: rgb(var(--dpc-accent) / 0.6);
+      }
+      #toastBanner .dp-toast-copy.dp-toast-copied {
+        color: #10b981;
+        border-color: rgba(16, 185, 129, 0.7);
+      }
+
+      /* Non-overlapping yellow warning stack (normal flex flow above #workspacePanel -> 0 px slice overlap) */
+      .dp-hwarn-bar {
+        flex: 0 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 4px 8px;
+        z-index: 41;
+        background: transparent;
+      }
+      .dp-hwarn-bar.hidden {
+        display: none !important;
+      }
+      body.dp-mouse #historyWarnBar:not(.hidden) {
+        margin: calc(var(--dpc-top-h) + 2 * var(--dpc-gap) - 4px) var(--dpc-gap) 4px calc(var(--dpc-rail-w) + 2 * var(--dpc-gap));
+        padding: 0;
+      }
+      body.dp-mouse.dp-hwarn-shown[data-ws="register"] #regGrid {
+        margin-top: 4px;
+      }
+      body.dp-mouse.dp-hwarn-shown #leftBar,
+      body.dp-mouse.dp-hwarn-shown #leftBarResizer {
+        margin-top: 4px;
+      }
+      .dp-hwarn-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        padding: 6px 10px;
+        border-radius: 7px;
+        background: #fef08a;
+        border: 1.5px solid #ca8a04;
+        color: #1c1917;
+        font-size: calc(11.5px * var(--ts, 1));
+        line-height: 1.3;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.25);
+      }
+      .dp-hwarn-ico {
+        font-size: calc(14px * var(--ts, 1));
+        color: #a16207;
+        flex: none;
+      }
+      .dp-hwarn-text {
+        flex: 1 1 260px;
+        min-width: 0;
+        color: #1c1917;
+      }
+      .dp-hwarn-acts {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex: none;
+        margin-left: auto;
+      }
+      .dp-hwarn-btn {
+        padding: 2px 8px;
+        border-radius: 5px;
+        border: 1px solid #a16207;
+        background: #fef9c3;
+        color: #1c1917;
+        font-size: calc(11px * var(--ts, 1));
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .dp-hwarn-btn:hover {
+        background: #fde047;
+      }
+      .dp-hwarn-btn-strong {
+        background: #b45309;
+        border-color: #92400e;
+        color: #ffffff;
+      }
+      .dp-hwarn-btn-strong:hover {
+        background: #92400e;
+      }
+      .dp-hwarn-close {
+        width: 24px;
+        height: 24px;
+        display: inline-grid;
+        place-items: center;
+        border-radius: 5px;
+        border: 1px solid #a16207;
+        background: rgba(255, 255, 255, 0.55);
+        color: #1c1917;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .dp-hwarn-close:hover {
+        background: #ffffff;
+      }
+      #btnHistory.dp-hist-warn-active {
+        border-color: rgba(245, 158, 11, 0.75) !important;
+        box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.45);
+      }
+
+      /* Collapsible Registration Object cards (#regObjectsBody) */
+      .dp-regobj-headbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        margin-bottom: 4px;
+      }
+      .dp-regobj-headtitle {
+        font-size: calc(10.5px * var(--ts, 1));
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: rgb(var(--dpc-muted, var(--t-slate-400)));
+      }
+      .dp-regobj-newbox {
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        padding: 7px;
+        margin-bottom: 6px;
+        border-radius: 6px;
+        border: 1px solid rgb(var(--dpc-line, var(--b-slate-700)));
+        background: rgb(var(--dpc-panel2, var(--c-slate-900)));
+      }
+      .dp-regobj-newbox label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        font-size: calc(10.5px * var(--ts, 1));
+      }
+      .dp-regobj-newbox select {
+        flex: 1 1 auto;
+        max-width: 170px;
+      }
+      .dp-regobj-card {
+        border: 1px solid rgb(var(--dpc-line, var(--b-slate-700)));
+        border-radius: 6px;
+        background: rgb(var(--dpc-panel2, var(--c-slate-900)) / 0.55);
+        margin-bottom: 5px;
+        overflow: hidden;
+      }
+      .dp-regobj-card.dp-regobj-active {
+        border-color: rgb(var(--dpc-accent, var(--b-sky-400)) / 0.75);
+      }
+      .dp-regobj-cardhead {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 4px 6px;
+        background: rgb(var(--dpc-panel2, var(--c-slate-900)) / 0.85);
+      }
+      .dp-regobj-chev {
+        width: 18px;
+        height: 18px;
+        flex: none;
+        color: rgb(var(--dpc-muted, var(--t-slate-400)));
+        cursor: pointer;
+      }
+      .dp-regobj-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        text-align: left;
+        font-size: calc(10.5px * var(--ts, 1));
+        font-weight: 600;
+        color: rgb(var(--dpc-text, var(--t-slate-100)));
+        display: flex;
+        align-items: center;
+        cursor: pointer;
+      }
+      .dp-regobj-pill {
+        flex: none;
+        padding: 1px 5px;
+        border-radius: 4px;
+        font-size: calc(9px * var(--ts, 1));
+        font-weight: 700;
+        white-space: nowrap;
+      }
+      .dp-regobj-ok {
+        background: rgba(16, 185, 129, 0.18);
+        color: #34d399;
+      }
+      .dp-regobj-idle {
+        background: rgba(148, 163, 184, 0.16);
+        color: rgb(var(--dpc-muted, var(--t-slate-400)));
+      }
+      .dp-regobj-warn {
+        background: rgba(245, 158, 11, 0.24);
+        color: #fbbf24;
+      }
+      .dp-regobj-applied {
+        background: rgb(var(--dpc-accent, var(--c-sky-500)) / 0.2);
+        color: rgb(var(--dpc-accent-text, var(--t-sky-300)));
+      }
+      .dp-regobj-draft {
+        background: rgba(148, 163, 184, 0.16);
+        color: rgb(var(--dpc-muted, var(--t-slate-400)));
+      }
+      .dp-regobj-body {
+        padding: 6px;
+        border-top: 1px solid rgb(var(--dpc-line, var(--b-slate-800)));
+        font-size: calc(10px * var(--ts, 1));
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .dp-regobj-pathrow {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 4px;
+        word-break: break-all;
+      }
+      .dp-btn-xs {
+        padding: 1px 5px;
+        font-size: calc(9.5px * var(--ts, 1));
+      }
+      .dp-regobj-note {
+        padding: 3px 6px;
+        border-radius: 4px;
+        font-size: calc(9.5px * var(--ts, 1));
+        line-height: 1.3;
+      }
+      .dp-regobj-note-info {
+        background: rgb(var(--dpc-accent, var(--c-sky-500)) / 0.12);
+        color: rgb(var(--dpc-accent-text, var(--t-sky-300)));
+      }
+      .dp-regobj-note-warn {
+        background: rgba(245, 158, 11, 0.16);
+        color: #fbbf24;
+      }
+      .dp-regobj-disc {
+        padding: 6px;
+        margin-bottom: 6px;
+        border-radius: 6px;
+        border: 1px solid rgba(245, 158, 11, 0.55);
+        background: rgba(120, 53, 15, 0.35);
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      .dp-regobj-disc-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 4px;
+        font-size: calc(10px * var(--ts, 1));
+      }
+
+      /* Independent label column underlay select & Multi-volume Merged Mix popover */
+      .dp-reg-ulsel {
+        max-width: 112px;
+        height: 20px;
+        font-size: calc(10px * var(--ts, 1));
+        padding: 0 3px;
+      }
+      .dp-reg-mixpop {
+        max-height: 70vh;
+        overflow-y: auto;
+      }
+      .dp-reg-mixrow {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: calc(10.5px * var(--ts, 1));
+      }
+      .dp-reg-mixchk {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        flex: 1 1 115px;
+        min-width: 0;
+        cursor: pointer;
+      }
+      .dp-reg-mixrow input[type="range"] {
+        flex: 0 1 70px;
+        min-width: 44px;
+      }
+      .dp-reg-mixnum {
+        width: 44px;
+        padding: 1px 3px;
+        text-align: right;
+        font-family: var(--dpc-mono, monospace);
+      }
+      .dp-reg-mixsec {
+        font-size: calc(9.5px * var(--ts, 1));
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: rgb(var(--dpc-muted, var(--t-slate-400)));
+        margin-top: 6px;
+      }

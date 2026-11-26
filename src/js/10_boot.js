@@ -250,6 +250,9 @@
           bindNewSegDialog();
           bindPencilControls();
           bindFloatPanels();
+          if (typeof bindRegHistoryV14 === "function") bindRegHistoryV14();
+          if (typeof bindViewMaskControls === "function") bindViewMaskControls();
+          if (typeof bindPngExportModal === "function") bindPngExportModal();
         });
         step("settings", bindSettings);
         // v5.0d (stage D, WP1d): the user's own keys from the browser (35_keys.js), before the interface step

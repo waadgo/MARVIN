@@ -520,6 +520,9 @@
         if (typeof renderLandmarkPanel === "function") renderLandmarkPanel();
         if (typeof renderRecordPanel === "function") renderRecordPanel();
         if (typeof updateValueReadouts === "function") updateValueReadouts();
+        if (typeof renderViewMaskControls === "function") renderViewMaskControls();
+        if (typeof renderRegObjectsPanel === "function") renderRegObjectsPanel();
+        if (typeof renderHistoryWarnBar === "function") renderHistoryWarnBar();
       }
 
       // ---------- display settings: the Colour panel edits `dispLayer` ----------
@@ -640,6 +643,7 @@
         markViewsDirty();
         renderLayersPanelSoon();
         if (typeof regFilesChanged === "function") regFilesChanged();
+        if (typeof renderViewMaskControls === "function") renderViewMaskControls();
       }
 
       // ---------- drawing ----------
@@ -1046,6 +1050,8 @@
         if (typeof regFilesChanged === "function") regFilesChanged();
         // v5.0d (WP1c): the new file's number is shown everywhere in the next frame
         fileNumbersChanged();
+        if (typeof renderViewMaskControls === "function") renderViewMaskControls();
+        if (typeof renderRegObjectsPanel === "function") renderRegObjectsPanel();
         return L;
       }
       function removeLayer(L) {
@@ -1082,6 +1088,8 @@
         if (typeof alignPanelRefresh === "function") alignPanelRefresh();
         // v5.0d (WP1c): the files above it close up (#3 becomes #2): every shown number in the next frame
         fileNumbersChanged();
+        if (typeof renderViewMaskControls === "function") renderViewMaskControls();
+        if (typeof renderRegObjectsPanel === "function") renderRegObjectsPanel();
         History.logEvent({ type: "layer-removed", layer: L.name });
         showToast(`Removed layer ${tagBefore}`);
       }
@@ -1244,6 +1252,8 @@
         volumeScale = 1;
         updateLayerMatrices();
         renderLayersPanelSoon();
+        if (typeof renderViewMaskControls === "function") renderViewMaskControls();
+        if (typeof renderRegObjectsPanel === "function") renderRegObjectsPanel();
       }
       function totalLayerBytes() {
         return layers.reduce((s, L) => s + layerBytes(L), 0) + (labelVolume ? labelVolume.byteLength : 0);

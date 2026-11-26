@@ -1,7 +1,83 @@
 # Changelog
 
-Only MARVIN 1.3 is distributed. The earlier versions, under the name MNI DisplayPad, are described here for
-reference; their pages are not part of this release.
+Only MARVIN 1.4 is distributed. The earlier versions, under the name MNI DisplayPad and MARVIN 1.0–1.3, are
+described here for reference; their pages are not part of this release.
+
+## MARVIN 1.4 (2026-11-26)
+
+> **Important safety notice for MARVIN 1.0–1.3 users:** In versions earlier than 1.4, registration steps
+> (landmarks, manual alignment nudges, transforms) were kept only in browser memory and were NOT saved
+> automatically to disk. Upgrade immediately to MARVIN 1.4.
+
+MARVIN 1.3 with verified automatic on-disk Registration & Segmentation history, non-overlapping yellow
+failed-checkpoint warnings, selectable/copyable paths, explicit collapsible multi-volume Registration cards with
+extension-preserving filenames, a Global View-Only Foreground/Background Mask, overhauled theme-independent
+high-DPI PNG export, fully independent draggable Register label columns, multi-volume Register Merged controls,
+and Worked Example 6.
+
+- **Automatic verified on-disk Registration & Segmentation history (`39_reghistory.js`, `09_history.js`, `marvin_open.py`):**
+  - `marvin_open.py` now prefers stable port `18765` (stepping up only if busy) so browser origin storage stays
+    consistent across launches, and adds verified on-disk history endpoints (`/api/history_probe` performing a real
+    atomic write+fsync+unlink test, `/api/history_write` with atomic replace and NDJSON append, mode `700`/`600`,
+    byte-count verification, `/api/history_discover` + `~/.config/marvin/history_index.json`, and `/api/history_read`).
+  - Every registration step (landmark edit, transform nudge, fit, undo/redo) automatically checkpoints
+    `registration.json`, checksummed append-only `steps.jsonl`, `latest.xfm`, `landmarks.tag`, and
+    `checkpoints/step_NNNN.json` into `<moving>_to_<target>_marvin_reg/` (via `marvin_open.py` automatically, or via
+    a verified Chrome/Edge `showDirectoryPicker` folder). Reopening the scans offers one-click **Continue** restore.
+  - Launcher-connected segmentations now also initialize an automatic disk-backed `*_marvin_seg/` folder without
+    requiring Chrome's folder picker.
+- **Explicit collapsible Registration cards & unambiguous extension-preserving naming (3+ volume support):**
+  - The Register Inspector (**Align** tab) displays one collapsible card per **Moving → Target** pair showing Moving,
+    Target, transform summary, landmark count, step count, copyable history path, **+ New pair…**, and **Applied /
+    Draft** status.
+  - Landmarks are strictly pair-scoped (creating a second pair in a 3+ volume session never contaminates the first),
+    with a one-click **Copy points from…** helper for shared volumes, chain notes (`#3 → #1` while `#1 → #2`),
+    cycle detection & refusal, and safe shared-moving Draft/Applied switching.
+  - Default registration filenames preserve extensions unambiguously (for example `volume_ukbb.mnc` →
+    `volume_target.nii.gz` writes `volume_ukbb_mnc_to_volume_target_nii_gz.xfm`,
+    `volume_ukbb_mnc_to_volume_target_nii_gz_rigid.xfm`, `volume_ukbb_mnc_to_volume_target_nii_gz.tag`,
+    `volume_ukbb_mnc_to_volume_target_nii_gz_resampled.nii.gz`, and `volume_ukbb_mnc_to_volume_target_nii_gz_marvin_reg/`).
+- **Non-overlapping high-contrast yellow failed-checkpoint warning stack (`#historyWarnBar`):**
+  - Whenever ANY Registration or Segmentation disk checkpoint fails or cannot write to disk, a bright yellow alert
+    bar appears in normal flex flow directly above `#workspacePanel` (0 px overlap with any slice viewport) with
+    attempt counter, timestamp, exact reason, **Choose folder…**, **Save manually…**, and an explicit **Close (`✕`)**
+    button per message. Dismissing a message never suppresses future reminders: every subsequent failed checkpoint
+    re-pops the warning automatically.
+- **Selectable & copyable paths everywhere:**
+  - Status toast announcements (`#toastBanner`, now pausing auto-hide while hovered or selected), header path,
+    Files paths, Safe Save readouts, Registration cards, and the Versions modal (**Recent saved paths** list) allow
+    direct drag-selection (`user-select: text`) and one-click SVG **Copy** buttons.
+- **Global View-Only Foreground/Background Render Mask (`40_viewmask.js`):**
+  - Inside **Colour ▸ Foreground mask**, choose any open label map or mask volume (even while its visibility eye is
+    **OFF**) and set the background across ALL opened volumes, labels, segmentations, Register columns, Merged view,
+    and PNG exports to any fixed colour (for example pure white `#ffffff`), without ever modifying voxel data on disk
+    or in memory. Orientation letters (`L/R/A/P/S/I`) automatically switch to dark ink on light backgrounds.
+- **Overhauled theme-independent high-DPI PNG saving mode (`41_pngexport.js`, `#pngExportModal`):**
+  - Dedicated offscreen high-DPI compositor with live preview modal (**View ▸ Save picture (PNG)…**):
+    - Uniform logical scaling (`1×`–`4×`, default `2×`) so text height, padding, and colorbar proportions remain
+      strictly identical at every resolution.
+    - Configurable toggles: **Colourbar & ranges** (default ON), **Histogram per volume** (default OFF),
+      **Slice location** (default ON), **Crosshair lines** (default OFF), **Flush zero-gap tiles** (default ON),
+      **Row/column filenames** (default ON), **Full paths footer** (`- Volume 1: /path/…`, default ON),
+      **Merged mix recipe** (default ON), and **PNG Theme (Dark / Light)** completely independent of the app UI
+      theme (never white text on white background).
+- **Independent draggable Register `LABELS` columns:**
+  - Every visible label map in Register is a first-class column with its own `⠿` drag grip (freely movable to any
+    position, including before Target `#1`), independent transform `L.T`, independent **Underlay volume** selector
+    (any open volume or Off), and optional **Overlay on host** toggle.
+- **Multi-volume Register Merged view (`Mix…` popover):**
+  - Click **Mix…** in the Merged header to enable/disable individual volumes and label overlays, adjust `%` weights
+    with **Equal %** / **Normalize 100%** / **Target + Moving** buttons, perform true N-volume RGB **Blend**, step
+    through all enabled volumes in **Toggle/Flicker** (`1/N … N/N` + **Next ▸** button), and display N-volume
+    **Checkerboard** (2, 3, 4+ volumes with adjustable tile size).
+- **Critical update support & Worked Example 6:**
+  - `make_release.py` adds `--urgency` (`normal` / `critical`) and `--message` fields to `marvin_update.json`;
+    `marvin_open.py` surfaces critical banners, re-prompts even if previously declined, and supports `--auto-update` /
+    `"auto_update": true` for opted-in lab copies.
+  - Added **Example 6: Register two scans with landmarks and automatic history** (`src/examples/ex6_register.jpg`)
+    to the built-in **Examples** tab.
+- New browser suites `v14` (13 checks) and `v14save` (8 launcher checks + on-disk mode `600` CLI check), expanded
+  `check_launcher.py` (294 checks), `check_licences.py` (107 checks), and targeted regression suites passing offline.
 
 ## MARVIN 1.3 (2026-11-22)
 

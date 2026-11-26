@@ -311,8 +311,11 @@
         return out;
       }
 
-      // The picture as PNG bytes (a Blob). canvas.toBlob is asynchronous; a promise wraps it.
+      // The picture as PNG bytes (a Blob). Uses MARVIN 1.4 theme-independent high-DPI compositor
+      // (`pictureBlobV14` in `41_pngexport.js`) when available, preserving `composePicture()` above
+      // for legacy unit checks.
       function pictureBlob(options = {}) {
+        if (typeof pictureBlobV14 === "function") return pictureBlobV14(options);
         const canvas = composePicture(options);
         return new Promise((resolve, reject) => {
           canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("the browser could not make the PNG"))), "image/png");
@@ -320,11 +323,11 @@
       }
 
       // Save picture…: saves <scan>_picture.png safely via safeSaveFile()
-      async function savePictureFile() {
+      async function savePictureFile(options = {}) {
         toggleViewStateMenu(false);
         if (!anchorLayer || isDemo) return showToast("Save picture: open a scan first");
         try {
-          const blob = await pictureBlob();
+          const blob = await pictureBlob(options);
           const name = `${viewStateBaseName()}_picture.png`;
           const res = await safeSaveFile(blob, name, {
             title: "Save picture (PNG)",

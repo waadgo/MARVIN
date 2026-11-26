@@ -63,6 +63,11 @@
         blend: 0.5,
         flickerTimer: 0,
         flickerPhase: 0,
+        flickerIdx: 0, // MARVIN 1.4: cycles 0..N-1 through all enabled Merged volumes
+        mix: {}, // MARVIN 1.4: { [layerId]: { enabled: boolean, weight: number (0..100) } }
+        mixCustomized: false, // false = auto Target/Moving; true = explicit user mix selection
+        checkerTile: 20, // MARVIN 1.4: checkerboard tile size in slice px (supports 2, 3, 4+ volumes)
+        mixPop: null, // open Mix… popover { el }
         spaces: new Map(), // layer id -> space of its column
         merged_sp: null,
         sig: "",
@@ -149,18 +154,34 @@
         }
         regBuild(); // new columns only when their list, the target or the moving volume changed
         if (alignUI.open) alignPanelRefresh(); // redraws the panel when its file is another one now
+        if (typeof regObjSyncActivePair === "function") regObjSyncActivePair(regMoving(), regTarget());
       }
-      // columns left to right before Merged (MARVIN 1.3): each visible intensity volume
-      // in Files order, immediately followed by any visible label files hosted on it (with own-column on),
-      // then any unhosted visible label files (with own-column on). Merged appears only when >= 2 volumes exist.
+      // MARVIN 1.4 (4A): Label columns are completely independent first-class Register columns.
+      // Every visible intensity volume and every visible label map (with own-column on) stands
+      // directly in Files (`layers`) order, can be freely dragged to any column slot via its `⠿`
+      // grip, uses its own transform `L.T`, and has an optional independent grayscale Underlay picker.
       function regVisibleLabels() {
         return layers.filter((L) => L.kind === "labels" && L.data && L.visible);
       }
       function regLabelOwnColOn(L) {
         return !!L && L.kind === "labels" && L.regOwnColumn !== false;
       }
+      // Resolve the optional grayscale underlay scan for label column `L`:
+      //   - `L.regUnderlayLayerId === 0` -> explicitly None
+      //   - `L.regUnderlayLayerId > 0`   -> that open volume layer (independent of host)
+      //   - unset                        -> `labelHost(L)` if assigned (preserves v1.3 compatibility)
+      function regLabelUnderlayLayer(L) {
+        if (!L || L.kind !== "labels") return null;
+        if (L.regUnderlay === false) return null;
+        if (L.regUnderlayLayerId === 0) return null;
+        if (L.regUnderlayLayerId > 0) {
+          const picked = layers.find((x) => x && x.id === L.regUnderlayLayerId && x.kind === "volume" && x.data);
+          return picked || null;
+        }
+        return labelHost(L);
+      }
       function regLabelUnderlayOn(L) {
-        return !!L && L.kind === "labels" && L.regUnderlay !== false;
+        return !!L && L.kind === "labels" && L.regUnderlay !== false && !!regLabelUnderlayLayer(L);
       }
       function regLabelOverlayHostOn(L) {
         return !!L && L.kind === "labels" && (L.regOverlayHost === true || L.regOwnColumn === false);
@@ -168,9 +189,22 @@
       function regSetLabelUnderlay(lab, on) {
         if (!lab || lab.kind !== "labels") return;
         lab.regUnderlay = !!on;
+        if (lab.regUnderlay && lab.regUnderlayLayerId === 0) {
+          const fallback = labelHost(lab) || regVolumes()[0] || null;
+          lab.regUnderlayLayerId = fallback ? fallback.id : 0;
+        }
         const sp = regUI.spaces.get(lab.id);
         if (sp) regMarkSpace(sp, true);
         if (regActive()) regBuild();
+        if (typeof renderLayersPanelSoon === "function") renderLayersPanelSoon();
+      }
+      function regSetLabelUnderlayLayer(lab, volOrNull) {
+        if (!lab || lab.kind !== "labels") return;
+        lab.regUnderlayLayerId = volOrNull && volOrNull.kind === "volume" ? volOrNull.id : 0;
+        lab.regUnderlay = !!volOrNull;
+        const sp = regUI.spaces.get(lab.id);
+        if (sp) regMarkSpace(sp, true);
+        if (regActive()) regBuild(true);
         if (typeof renderLayersPanelSoon === "function") renderLayersPanelSoon();
       }
       function regSetLabelOverlayHost(lab, on) {
@@ -195,22 +229,13 @@
         if (typeof renderLayersPanelSoon === "function") renderLayersPanelSoon();
       }
       function regColumnLayers() {
-        const vols = regVolumes();
-        const out = [];
-        const placed = new Set();
-        for (const V of vols) {
-          out.push(V);
-          for (const lab of labelFilesOn(V)) {
-            if (lab.data && lab.visible && regLabelOwnColOn(lab)) {
-              out.push(lab);
-              placed.add(lab);
-            }
-          }
-        }
-        for (const lab of regVisibleLabels()) {
-          if (!placed.has(lab) && regLabelOwnColOn(lab)) out.push(lab);
-        }
-        return out;
+        return layers.filter(
+          (L) =>
+            L &&
+            L.data &&
+            ((L.kind === "volume" && (L.visible || (alignUI.flicker && L === alignUI.layer))) ||
+              (L.kind === "labels" && L.visible && regLabelOwnColOn(L))),
+        );
       }
       function regActiveRows() {
         const order = (REG_ROW_ORDERS[regUI.rowOrder] || REG_ROW_ORDERS.asc).rows;
@@ -358,33 +383,31 @@
           reg: true,
         };
       }
-      // MARVIN 1.3: slice renderer for a dedicated label column.
-      // Draws an optional dimmed grayscale copy (~36% luminance) of the host volume resampled onto
-      // the label's own voxel grid, then composites the label LUT on top at L.opacity.
+      // MARVIN 1.3 + 1.4: slice renderer for an independent label column.
+      // Draws an optional dimmed grayscale copy (~36% luminance) of any chosen underlay volume
+      // resampled in world space onto the label's own voxel grid, then composites the label LUT.
       function regLabelRenderSlice(v, out, W, H, off, su, sv, axis, s) {
         const L = v.space.layer;
         out.fill(BG_PIXEL, 0, W * H);
-        if (regLabelUnderlayOn(L)) {
-          const host = labelHost(L);
-          if (host && host.data) {
-            let g = null;
-            try {
-              const M = m4Mul(m4Inv(host.A), L.A);
-              const fast = host.dims.every((n, a) => n === L.dims[a]) && m4IsIdentity(M, 1e-6);
-              g = fast ? REG_FAST : { M, fast: false };
-            } catch (err) {
-              g = null;
-            }
-            if (g) {
-              const gray = { ...layerDisp(host), lutName: "gray", lutInvert: false, opacity: 1, checker: false, under: false, over: false };
-              drawVolumeLayer(host, out, W, H, off, su, sv, axis, s, true, g, gray);
-              for (let p = 0; p < W * H; p++) {
-                const c = out[p];
-                const r = ((c & 255) * 92) >> 8;
-                const gr = (((c >>> 8) & 255) * 92) >> 8;
-                const b = (((c >>> 16) & 255) * 92) >> 8;
-                out[p] = 0xff000000 | (b << 16) | (gr << 8) | r;
-              }
+        const ul = regLabelUnderlayLayer(L);
+        if (ul && ul.data) {
+          let g = null;
+          try {
+            const M = m4Mul(m4Inv(m4Mul(ul.T || m4Identity(), ul.A)), m4Mul(L.T || m4Identity(), L.A));
+            const fast = ul.dims.every((n, a) => n === L.dims[a]) && m4IsIdentity(M, 1e-6);
+            g = fast ? REG_FAST : { M, fast: false };
+          } catch (err) {
+            g = null;
+          }
+          if (g) {
+            const gray = { ...layerDisp(ul), lutName: "gray", lutInvert: false, opacity: 1, checker: false, under: false, over: false };
+            drawVolumeLayer(ul, out, W, H, off, su, sv, axis, s, true, g, gray);
+            for (let p = 0; p < W * H; p++) {
+              const c = out[p];
+              const r = ((c & 255) * 92) >> 8;
+              const gr = (((c >>> 8) & 255) * 92) >> 8;
+              const b = (((c >>> 16) & 255) * 92) >> 8;
+              out[p] = 0xff000000 | (b << 16) | (gr << 8) | r;
             }
           }
         }
@@ -401,9 +424,9 @@
             get dims() {
               return L.dims;
             },
+            // MARVIN 1.4 (4A): label column uses its OWN independent transform L.T
             get P() {
-              const h = labelHost(L);
-              return m4Mul((h && h.T) || L.T || m4Identity(), L.A);
+              return m4Mul(L.T || m4Identity(), L.A);
             },
             cursor: L.dims.map((n) => Math.floor(n / 2)),
             geom: (X) => (X === L ? REG_FAST : null),
@@ -483,13 +506,12 @@
             const t = regTarget();
             if (!t) return null;
             if (X === t) return REG_FAST;
-            // v5.0d (WP1b, plan rule 3): a label file is drawn with its host's transform, so that it moves
-            // with its host: M = inv(A_label) · inv(T_host) · P
+            // v5.0d (WP1b) + MARVIN 1.4: a label file uses its host's transform when hosted,
+            // or its OWN independent transform L.T when unhosted / explicitly included in Merged Mix.
             let T = X.T || m4Identity();
             if (X.kind === "labels") {
               const host = labelHost(X);
-              if (!host) return null;
-              T = host.T || m4Identity();
+              if (host) T = host.T || m4Identity();
             }
             let M;
             try {
@@ -539,28 +561,350 @@
         regUI.merged_sp = sp;
         return sp;
       }
-      // Two colours: the target in magenta, the moving volume in green (gray where they agree)
+      // =========================================================================
+      // MARVIN 1.4: MULTI-VOLUME REGISTER MERGED MIX (Blend / Flicker / Checkerboard)
+      // =========================================================================
+      // Synchronize `regUI.mix` with open layers. When `!regUI.mixCustomized`, defaults cleanly to
+      // Target (`1 - blend`) + Moving (`blend`) so 2-volume workflows and legacy tests stay unchanged.
+      // When the user explicitly toggles volumes or sets percentage weights, `regUI.mixCustomized`
+      // preserves exact N-volume weights across Blend, Toggle/Flicker, and Checkerboard.
+      function regEnsureMix() {
+        const vols = regVolumes();
+        const labs = regVisibleLabels();
+        const openIds = new Set([...vols, ...labs].map((L) => L.id));
+        for (const k of Object.keys(regUI.mix)) {
+          if (!openIds.has(Number(k))) delete regUI.mix[k];
+        }
+        const t = regTarget();
+        const m = regMoving();
+        if (!regUI.mixCustomized) {
+          const mvPct = Math.round(Math.max(0, Math.min(1, regUI.blend)) * 100);
+          const tgPct = 100 - mvPct;
+          for (const V of vols) {
+            if (V === t) regUI.mix[V.id] = { enabled: true, weight: tgPct };
+            else if (V === m) regUI.mix[V.id] = { enabled: true, weight: mvPct };
+            else regUI.mix[V.id] = { enabled: false, weight: 0 };
+          }
+          for (const LB of labs) {
+            const h = labelHost(LB);
+            regUI.mix[LB.id] = { enabled: h === t || h === m, weight: 100 };
+          }
+        } else {
+          for (const V of vols) {
+            if (!regUI.mix[V.id]) regUI.mix[V.id] = { enabled: false, weight: 0 };
+          }
+          for (const LB of labs) {
+            if (!regUI.mix[LB.id]) regUI.mix[LB.id] = { enabled: false, weight: 100 };
+          }
+        }
+        return regUI.mix;
+      }
+
+      // Return all currently enabled intensity volumes in Merged as `[{ L, weight }]`.
+      function regMixEnabledVolumes() {
+        regEnsureMix();
+        const vols = regVolumes();
+        const list = [];
+        for (const V of vols) {
+          const ent = regUI.mix[V.id];
+          if (ent && ent.enabled) list.push({ L: V, weight: Math.max(0, Number(ent.weight) || 0) });
+        }
+        if (!list.length) {
+          const t = regTarget();
+          const m = regMoving();
+          if (t) list.push({ L: t, weight: 50 });
+          if (m && m !== t) list.push({ L: m, weight: 50 });
+        }
+        return list;
+      }
+
+      // Return all currently enabled label layers in Merged.
+      function regMixEnabledLabels() {
+        regEnsureMix();
+        const labs = regVisibleLabels();
+        return labs.filter((LB) => LB.opacity > 0 && regUI.mix[LB.id] && regUI.mix[LB.id].enabled);
+      }
+
+      // Explicitly enable or disable layer `L` in the Merged view.
+      function regMixSetEnabled(L, enabled) {
+        if (!L) return;
+        regEnsureMix();
+        regUI.mixCustomized = true;
+        const cur = regUI.mix[L.id] || { enabled: false, weight: 0 };
+        cur.enabled = !!enabled;
+        if (L.kind === "volume" && cur.enabled && cur.weight <= 0) {
+          const activeCount = regVolumes().filter((V) => V !== L && regUI.mix[V.id] && regUI.mix[V.id].enabled).length;
+          cur.weight = activeCount > 0 ? Math.round(100 / (activeCount + 1)) : 100;
+        }
+        regUI.mix[L.id] = cur;
+        regUI.flickerIdx = 0;
+        regMarkSpace(regMergedSpace(), true);
+        regRefreshMergedHead();
+        regRenderMixPop();
+      }
+
+      // Explicitly set percentage weight (0..100) for volume `L` in the Merged view.
+      function regMixSetWeight(L, pct) {
+        if (!L) return;
+        regEnsureMix();
+        regUI.mixCustomized = true;
+        const w = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+        regUI.mix[L.id] = { enabled: w > 0, weight: w };
+        regMarkSpace(regMergedSpace(), true);
+        regRefreshMergedHead();
+        regRenderMixPop();
+      }
+
+      // Distribute 100% equally across all enabled intensity volumes in Merged.
+      function regMixEqualize() {
+        regEnsureMix();
+        regUI.mixCustomized = true;
+        const en = regMixEnabledVolumes();
+        if (!en.length) return;
+        const base = Math.floor(100 / en.length);
+        let rem = 100 - base * en.length;
+        for (const item of en) {
+          const w = base + (rem > 0 ? 1 : 0);
+          if (rem > 0) rem -= 1;
+          regUI.mix[item.L.id] = { enabled: true, weight: w };
+        }
+        regMarkSpace(regMergedSpace(), true);
+        regRefreshMergedHead();
+        regRenderMixPop();
+      }
+
+      // Normalize current enabled volume weights proportionally to sum to 100%.
+      function regMixNormalize() {
+        regEnsureMix();
+        regUI.mixCustomized = true;
+        const en = regMixEnabledVolumes();
+        if (!en.length) return;
+        const sum = en.reduce((a, x) => a + x.weight, 0);
+        if (sum <= 0) return regMixEqualize();
+        let assigned = 0;
+        for (let i = 0; i < en.length; i++) {
+          const w = i === en.length - 1 ? Math.max(0, 100 - assigned) : Math.round((en[i].weight / sum) * 100);
+          assigned += w;
+          regUI.mix[en[i].L.id] = { enabled: true, weight: w };
+        }
+        regMarkSpace(regMergedSpace(), true);
+        regRefreshMergedHead();
+        regRenderMixPop();
+      }
+
+      // Reset Merged Mix back to automatic Target + Moving pairing.
+      function regMixResetDefault() {
+        regUI.mixCustomized = false;
+        regEnsureMix();
+        regUI.flickerIdx = 0;
+        regMarkSpace(regMergedSpace(), true);
+        regRefreshMergedHead();
+        regRenderMixPop();
+      }
+
+      // Manually step to the next (or previous) enabled volume in Toggle/Flicker mode.
+      function regFlickerStep(delta = 1) {
+        const en = regMixEnabledVolumes();
+        if (!en.length) return;
+        regUI.flickerIdx = ((regUI.flickerIdx + delta) % en.length + en.length) % en.length;
+        regUI.flickerPhase = regUI.flickerIdx & 1;
+        regMarkSpace(regMergedSpace(), true);
+        regRefreshMergedHead();
+      }
+
+      // Concise Merged mix summary (used inside Register header and PNG column caption).
+      function regMergedMixShort() {
+        const en = regMixEnabledVolumes();
+        if (regUI.merged === "flicker") {
+          const cur = en[regUI.flickerIdx % Math.max(1, en.length)];
+          return cur ? `Toggle ${((regUI.flickerIdx % en.length) + 1)}/${en.length}: #${layerSlot(cur.L)}` : "Toggle";
+        }
+        if (regUI.merged === "checker") {
+          return `Checker (${en.length} vols, ${regUI.checkerTile}px)`;
+        }
+        if (regUI.merged === "two") {
+          return en.length >= 2 ? `Two: #${layerSlot(en[0].L)} + #${layerSlot(en[1].L)}` : "Two colours";
+        }
+        const sum = en.reduce((a, x) => a + x.weight, 0) || 1;
+        return en.map((x) => `${Math.round((x.weight / sum) * 100)}% #${layerSlot(x.L)}`).join(" + ");
+      }
+
+      // Exact full human-readable description of the Merged mix (exported into PNG bottom footer).
+      function regMergedMixDescription() {
+        const en = regMixEnabledVolumes();
+        const labs = regMixEnabledLabels();
+        const labNote = labs.length ? ` + labels [${labs.map((x) => x.fileName || x.name).join(", ")}]` : "";
+        if (regUI.merged === "flicker") {
+          const idx = regUI.flickerIdx % Math.max(1, en.length);
+          const cur = en[idx];
+          return `Toggle/Flicker (showing ${idx + 1}/${en.length}: ${cur ? cur.L.fileName || cur.L.name : "—"}; cycle: ${en.map((x) => x.L.fileName || x.L.name).join(", ")})${labNote}`;
+        }
+        if (regUI.merged === "checker") {
+          return `Checkerboard (${regUI.checkerTile} px tiles, ${en.length} volumes: ${en.map((x) => x.L.fileName || x.L.name).join(", ")})${labNote}`;
+        }
+        if (regUI.merged === "two") {
+          const a = en[0] ? en[0].L.fileName || en[0].L.name : "—";
+          const b = en[1] ? en[1].L.fileName || en[1].L.name : "—";
+          return `Two colours (magenta: ${a}, green: ${b})${labNote}`;
+        }
+        const sum = en.reduce((a, x) => a + x.weight, 0) || 1;
+        const parts = en.map((x) => `${Math.round((x.weight / sum) * 100)}% ${x.L.fileName || x.L.name}`);
+        return `Blend (${parts.join(" + ")})${labNote}`;
+      }
+
+      // Refresh the Merged column head's dynamic mix summary and flicker indicator in place.
+      function regRefreshMergedHead() {
+        const box = document.getElementById("regCols");
+        if (!box) return;
+        const sub = box.querySelector("[data-reg-merged-sub]");
+        if (sub) sub.textContent = regMergedMixShort();
+        const fNext = box.querySelector("[data-reg-flicker-next]");
+        if (fNext) fNext.classList.toggle("hidden", regUI.merged !== "flicker");
+      }
+
+      // Multi-volume slice buffers reused across frames for zero GC overhead.
       let regTwoBuf = null;
+      let regMixBufs = [];
+      function regMixGetBuf(idx, nPix) {
+        if (!regMixBufs[idx] || regMixBufs[idx].length < nPix) regMixBufs[idx] = new Uint32Array(nPix);
+        return regMixBufs[idx];
+      }
+
+      // Multi-volume Merged slice renderer supporting:
+      //   - Blend: true N-volume weighted RGB composite across all enabled volumes + labels
+      //   - Checkerboard: generalized 2, 3, 4+ volume tile pattern with adjustable tile size
+      //   - Flicker/Toggle: cycles cleanly through ALL enabled volumes (1/N .. N/N)
+      //   - Two colours: magenta + green comparison of the first two enabled volumes + labels
       function regMergedRenderSlice(v, out, W, H, off, su, sv, axis, s) {
         const sp = v.space;
-        if (regUI.merged !== "two" || !regMoving()) return renderSliceInto(out, W, H, off, su, sv, axis, s, sp);
-        const t = regTarget(),
-          m = regMoving();
-        const gray = (X) => ({ ...layerDisp(X), lutName: "gray", lutInvert: false, opacity: 1, checker: false, under: false, over: false });
-        out.fill(0xff000000, 0, W * H);
-        drawVolumeLayer(t, out, W, H, off, su, sv, axis, s, true, REG_FAST, gray(t));
-        if (!regTwoBuf || regTwoBuf.length < W * H) regTwoBuf = new Uint32Array(W * H);
-        const b = regTwoBuf;
-        b.fill(0xff000000, 0, W * H);
-        const g = sp.geom(m);
-        if (g) drawVolumeLayer(m, b, W, H, off, su, sv, axis, s, true, g, gray(m));
-        for (let p = 0; p < W * H; p++) {
-          const a = out[p] & 255,
-            c = b[p] & 255;
-          out[p] = 0xff000000 | (a << 16) | (c << 8) | a;
+        const nPix = W * H;
+        const en = regMixEnabledVolumes();
+        const labs = regMixEnabledLabels();
+        const mode = regUI.merged;
+
+        // Fast legacy-identical path for standard uncustomized 2-volume Blend / Flicker / Checkerboard
+        // when N <= 2 and tile size wasn't customized.
+        if (!regUI.mixCustomized && en.length <= 2 && mode !== "two" && (mode !== "checker" || regUI.checkerTile === 20)) {
+          if (mode === "flicker" && en.length >= 2) {
+            const pick = en[regUI.flickerIdx % en.length].L;
+            out.fill(BG_PIXEL, 0, nPix);
+            const g = sp.geom(pick);
+            if (g) drawVolumeLayer(pick, out, W, H, off, su, sv, axis, s, true, g, { ...layerDisp(pick), opacity: 1, checker: false });
+            for (const lab of regMergedLabelsOn(pick)) {
+              const lg = sp.geom(lab);
+              if (lg) drawLabelLayer(lab, out, W, H, off, su, sv, axis, s, lg);
+            }
+            return;
+          }
+          return renderSliceInto(out, W, H, off, su, sv, axis, s, sp);
         }
-        // v5.0d (WP1b): the label files of the two volumes over the two colours, in their own colours
-        for (const lab of [...regMergedLabelsOn(t), ...regMergedLabelsOn(m)]) {
+
+        if (mode === "two") {
+          const aL = en[0] ? en[0].L : regTarget();
+          const bL = en[1] ? en[1].L : regMoving();
+          if (!aL || !bL) return renderSliceInto(out, W, H, off, su, sv, axis, s, sp);
+          const gray = (X) => ({ ...layerDisp(X), lutName: "gray", lutInvert: false, opacity: 1, checker: false, under: false, over: false });
+          out.fill(0xff000000, 0, nPix);
+          const ga = sp.geom(aL);
+          if (ga) drawVolumeLayer(aL, out, W, H, off, su, sv, axis, s, true, ga, gray(aL));
+          if (!regTwoBuf || regTwoBuf.length < nPix) regTwoBuf = new Uint32Array(nPix);
+          const b = regTwoBuf;
+          b.fill(0xff000000, 0, nPix);
+          const gb = sp.geom(bL);
+          if (gb) drawVolumeLayer(bL, b, W, H, off, su, sv, axis, s, true, gb, gray(bL));
+          for (let p = 0; p < nPix; p++) {
+            const a = out[p] & 255;
+            const c = b[p] & 255;
+            out[p] = 0xff000000 | (a << 16) | (c << 8) | a;
+          }
+          for (const lab of labs) {
+            const lg = sp.geom(lab);
+            if (lg) drawLabelLayer(lab, out, W, H, off, su, sv, axis, s, lg);
+          }
+          return;
+        }
+
+        if (mode === "flicker") {
+          const pick = en[regUI.flickerIdx % Math.max(1, en.length)];
+          out.fill(BG_PIXEL, 0, nPix);
+          if (pick) {
+            const g = sp.geom(pick.L);
+            if (g) drawVolumeLayer(pick.L, out, W, H, off, su, sv, axis, s, true, g, { ...layerDisp(pick.L), opacity: 1, checker: false });
+          }
+          for (const lab of labs) {
+            const lg = sp.geom(lab);
+            if (lg) drawLabelLayer(lab, out, W, H, off, su, sv, axis, s, lg);
+          }
+          return;
+        }
+
+        if (mode === "checker") {
+          const N = en.length;
+          if (N === 0) {
+            out.fill(BG_PIXEL, 0, nPix);
+            return;
+          }
+          const tile = Math.max(4, Math.min(128, Math.round(regUI.checkerTile || 20)));
+          const bufs = [];
+          for (let k = 0; k < N; k++) {
+            const buf = regMixGetBuf(k, nPix);
+            buf.fill(BG_PIXEL, 0, nPix);
+            const g = sp.geom(en[k].L);
+            if (g) drawVolumeLayer(en[k].L, buf, W, H, off, su, sv, axis, s, true, g, { ...layerDisp(en[k].L), opacity: 1, checker: false });
+            bufs.push(buf);
+          }
+          // N-volume generalized checkerboard:
+          //   N = 4 -> crisp 2×2 repeating quad; N = 2, 3, 5+ -> diagonal (tu + tr) % N tiling.
+          for (let r = 0, p = 0; r < H; r++) {
+            const tr = (r / tile) | 0;
+            for (let u = 0; u < W; u++, p++) {
+              const tu = (u / tile) | 0;
+              const idx = N === 4 ? ((tr & 1) << 1) | (tu & 1) : (tu + tr) % N;
+              out[p] = bufs[idx][p];
+            }
+          }
+          for (const lab of labs) {
+            const lg = sp.geom(lab);
+            if (lg) drawLabelLayer(lab, out, W, H, off, su, sv, axis, s, lg);
+          }
+          return;
+        }
+
+        // Default: true N-volume weighted RGB Blend across all enabled intensity volumes.
+        const active = en.filter((x) => x.weight > 0);
+        if (!active.length) {
+          out.fill(BG_PIXEL, 0, nPix);
+        } else if (active.length === 1) {
+          out.fill(BG_PIXEL, 0, nPix);
+          const g = sp.geom(active[0].L);
+          if (g) drawVolumeLayer(active[0].L, out, W, H, off, su, sv, axis, s, true, g, { ...layerDisp(active[0].L), opacity: 1, checker: false });
+        } else {
+          const sumW = active.reduce((a, x) => a + x.weight, 0);
+          const bufs = [];
+          const wts = [];
+          for (let k = 0; k < active.length; k++) {
+            const buf = regMixGetBuf(k, nPix);
+            buf.fill(BG_PIXEL, 0, nPix);
+            const g = sp.geom(active[k].L);
+            if (g) drawVolumeLayer(active[k].L, buf, W, H, off, su, sv, axis, s, true, g, { ...layerDisp(active[k].L), opacity: 1, checker: false });
+            bufs.push(buf);
+            wts.push(active[k].weight / sumW);
+          }
+          for (let p = 0; p < nPix; p++) {
+            let rr = 0,
+              gg = 0,
+              bb = 0;
+            for (let k = 0; k < bufs.length; k++) {
+              const c = bufs[k][p];
+              const w = wts[k];
+              rr += (c & 255) * w;
+              gg += ((c >>> 8) & 255) * w;
+              bb += ((c >>> 16) & 255) * w;
+            }
+            out[p] = 0xff000000 | ((bb + 0.5) << 16) | ((gg + 0.5) << 8) | ((rr + 0.5) | 0);
+          }
+        }
+        for (const lab of labs) {
           const lg = sp.geom(lab);
           if (lg) drawLabelLayer(lab, out, W, H, off, su, sv, axis, s, lg);
         }
@@ -830,7 +1174,7 @@
             isLab = sp.kind === "label";
           let head;
           if (merged) {
-            head = `<div class="dp-reg-title"><span class="dp-reg-name">Merged</span><span class="dp-reg-sub">#${layerSlot(t)} + ${regMoving() ? `#${layerSlot(regMoving())}` : "—"}</span>${modeSelHtml}</div>
+            head = `<div class="dp-reg-title"><span class="dp-reg-name">Merged</span><span class="dp-reg-sub" data-reg-merged-sub>${escapeHtml(regMergedMixShort())}</span><button type="button" class="dp-reg-lchip" data-reg-mixpop title="Choose which volumes/labels are included in Merged, their % weights, and checkerboard tile size">Mix…</button><button type="button" class="dp-reg-lchip${regUI.merged === "flicker" ? "" : " hidden"}" data-reg-flicker-next title="Step to the next enabled volume in Toggle/Flicker">Next ▸</button>${modeSelHtml}</div>
                <div class="dp-reg-mode dp-dup" role="radiogroup" aria-label="How Merged shows the two volumes">${REG_MERGED_MODES.map(([k, n]) => `<button type="button" role="radio" data-reg-mode="${k}" aria-checked="${regUI.merged === k}" class="${regUI.merged === k ? "dp-on" : ""}">${n}</button>`).join("")}</div>
                <div class="dp-reg-mrow">${vols.length > 2 ? `<label>moving <select data-reg-moving class="dp-reg-select">${vols
                  .filter((x) => x !== t)
@@ -838,12 +1182,15 @@
                  .join("")}</select></label>` : ""}<label class="dp-reg-blend${regUI.merged === "blend" ? "" : " dp-reg-off"}">mix <input type="range" min="0" max="1" step="0.05" value="${regUI.blend}" data-reg-blend aria-label="Mix of the moving volume" /></label></div>`;
           } else if (isLab) {
             const host = labelHost(L);
+            const ul = regLabelUnderlayLayer(L);
             const underOn = regLabelUnderlayOn(L);
             const overHost = regLabelOverlayHostOn(L);
             const lutTitle = (L.lut && L.lut.name) || "Labels";
-            head = `<div class="dp-reg-title"><span class="dp-reg-labpill" title="Dedicated label column (follows host volume's transform)">LABELS</span><span class="dp-reg-name" title="${escapeHtml(fileTag(L))} (${escapeHtml(lutTitle)})">${fileTagHtml(L)}</span>${host ? `<span class="dp-reg-labhost" title="Attached to #${layerSlot(host)}">on #${layerSlot(host)}</span>` : ""}<button type="button" class="dp-reg-give" data-reg-give="${L.id}" style="visibility:hidden" title="">⚠</button></div>
+            const ulOpts = `<option value="0"${!ul ? " selected" : ""}>Underlay: Off</option>` + vols.map((V) => `<option value="${V.id}"${ul === V ? " selected" : ""}>#${layerSlot(V)} ${escapeHtml(V.name)}</option>`).join("");
+            head = `<div class="dp-reg-title"><span class="dp-grip dp-reg-grip" data-reg-grip="${L.id}" aria-hidden="true" title="Drag sideways: move this label column freely (the Files list follows). Right-click the head: Move left / Move right">⠿</span><span class="dp-reg-labpill" title="Independent label column (own transform, freely movable)">LABELS</span><span class="dp-reg-name" title="${escapeHtml(fileTag(L))} (${escapeHtml(lutTitle)})">${fileTagHtml(L)}</span><button type="button" class="dp-reg-give" data-reg-give="${L.id}" style="visibility:hidden" title="">⚠</button></div>
                <div class="dp-reg-labctrls">
-                 <button type="button" class="dp-reg-lchip${underOn ? " dp-on" : ""}" data-reg-underlay="${L.id}" aria-pressed="${underOn}" title="Toggle dimmed grayscale host MRI underlay behind this label map">${underOn ? "Underlay: Dimmed" : "Underlay: Off"}</button>
+                 <button type="button" class="dp-reg-lchip${underOn ? " dp-on" : ""}" data-reg-underlay="${L.id}" aria-pressed="${underOn}" title="Toggle dimmed grayscale underlay behind this label map">${underOn ? "Underlay: Dimmed" : "Underlay: Off"}</button>
+                 <select class="dp-reg-select dp-reg-ulsel" data-reg-underlay-src="${L.id}" aria-label="Underlay volume for ${escapeHtml(fileTag(L))}" title="Pick any open volume as optional grayscale underlay">${ulOpts}</select>
                  ${host ? `<button type="button" class="dp-reg-lchip${overHost ? " dp-on" : ""}" data-reg-overhost="${L.id}" aria-pressed="${overHost}" title="Also overlay this label map on top of #${layerSlot(host)}'s column">Overlay #${layerSlot(host)}: ${overHost ? "On" : "Off"}</button>` : ""}
                  <label class="dp-reg-lopa" title="Label opacity (${Math.round(L.opacity * 100)}%)"><input type="range" min="0" max="100" value="${Math.round(L.opacity * 100)}" data-reg-labopa="${L.id}" aria-label="Opacity of ${escapeHtml(fileTag(L))}" /></label>
                </div>
@@ -1305,19 +1652,18 @@
       // stand right above it, in their order; L goes above the label files that stand right above the
       // volume at its left and sit on that volume, so that those stay with their host.
       // Returns true when the order changed.
+      // MARVIN 1.4 (4A): Move ANY Register column (volume OR independent label column) to slot `to`
+      // among `regColumnLayers()` with one `setLayerOrder()` call so the Files list follows cleanly.
       function regPlaceColumn(L, to) {
-        const cols = regVolumes();
+        const cols = regColumnLayers();
         const from = cols.indexOf(L);
         if (from < 0 || to < 0 || to >= cols.length || to === from) return false;
-        const rest = cols.filter((x) => x !== L); // the other volume columns, left to right
-        const group = [L, ...labelFilesOn(L)]; // L and its label files, bottom to top
-        const next = layers.filter((x) => !group.includes(x)); // the Files list without them, bottom to top
-        if (to === 0) next.splice(next.indexOf(rest[0]), 0, ...group);
+        const rest = cols.filter((x) => x !== L);
+        const next = layers.filter((x) => x !== L);
+        if (to === 0) next.splice(next.indexOf(rest[0]), 0, L);
         else {
           const left = rest[to - 1];
-          let at = next.indexOf(left) + 1;
-          while (at < next.length && next[at].kind === "labels" && next[at].hostId === left.id) at++;
-          next.splice(at, 0, ...group);
+          next.splice(next.indexOf(left) + 1, 0, L);
         }
         if (!setLayerOrder(next)) return false;
         showToast(`${fileTag(L)}: now column ${to + 1} of ${cols.length} (the Files list follows)`);
@@ -1325,10 +1671,10 @@
       }
       // the head's menu: one place to the left or to the right
       function regMoveColumn(L, delta) {
-        return regPlaceColumn(L, regVolumes().indexOf(L) + delta);
+        return regPlaceColumn(L, regColumnLayers().indexOf(L) + delta);
       }
       function regHeadMenuItems(L) {
-        const cols = regVolumes();
+        const cols = regColumnLayers();
         const n = cols.indexOf(L);
         return [
           { label: "Move left", disabled: n <= 0, tip: "This column one place to the left; the Files list follows", run: () => regMoveColumn(L, -1) },
@@ -1338,21 +1684,17 @@
       function regOpenHeadMenu(L, x, y) {
         openCtxMenu(regHeadMenuItems(L), x, y, `#${layerSlot(L)} ${L.name}`);
       }
-      // the volume whose column head holds the element el (null: Merged, label column, or not in a head)
+      // the volume or label layer whose column head holds the element el (null: Merged, or not in a head)
       function regHeadLayer(el) {
         const head = el && el.closest ? el.closest(".dp-reg-head") : null;
         const col = head ? head.closest(".dp-reg-col") : null;
-        if (!col || col.classList.contains("dp-reg-merged") || col.classList.contains("dp-reg-labcol")) return null;
+        if (!col || col.classList.contains("dp-reg-merged")) return null;
         return layers.find((x) => `vol${x.id}` === col.dataset.regCol) || null;
       }
 
       // Drag of a column by its grip (mouse, finger, Apple Pencil), built like the drag of a row of
       // the Files list (12_layers.js). A vertical line shows where the column will land.
-      //   regColDrag = { L, id (pointer), grip, col, line, slot, x0, moved, rebuild }
-      // slot = the place among the volume columns BEFORE which the column would be put (0 … number
-      // of volume columns). The places are worked out from the width of a column and the gap, not
-      // from the columns' rectangles on screen, because the target's column is sticky and may stand
-      // on top of others while the row is scrolled. (regColDrag itself is declared at the top.)
+      // MARVIN 1.4 (4A): works identically for BOTH intensity volume columns and independent label columns.
       function regColDragCancel() {
         if (!regColDrag) return false;
         regColDragEnd(false);
@@ -1361,18 +1703,12 @@
       function regColDragGeom() {
         const box = document.getElementById("regCols");
         const allCols = box ? [...box.querySelectorAll(".dp-reg-col:not(.dp-reg-merged)")] : [];
-        const volCols = allCols.filter((c) => !c.classList.contains("dp-reg-labcol"));
-        if (!volCols.length) return null;
+        if (!allCols.length) return null;
         const br = box.getBoundingClientRect();
         const w = allCols[0].offsetWidth;
         const gap = parseFloat(getComputedStyle(box).columnGap) || 0;
-        // screen x of the left edge of volume column n (accounting for interleaved label columns)
-        const volIdx = volCols.map((vc) => allCols.indexOf(vc));
-        const leftOf = (n) => {
-          const ci = n < volIdx.length ? volIdx[n] : allCols.length;
-          return br.left + ci * (w + gap) - box.scrollLeft;
-        };
-        return { box, br, n: volCols.length, w, gap, leftOf };
+        const leftOf = (n) => br.left + n * (w + gap) - box.scrollLeft;
+        return { box, br, n: allCols.length, w, gap, leftOf };
       }
       function regColDragShow(x) {
         const g = regColDragGeom();
@@ -1434,7 +1770,7 @@
         document.body.classList.remove("dp-files-dragging");
         let done = false;
         if (apply && d.moved && d.slot !== null) {
-          const from = regVolumes().indexOf(d.L);
+          const from = regColumnLayers().indexOf(d.L);
           // taking the column out first moves the places after it one to the left
           const to = d.slot > from ? d.slot - 1 : d.slot;
           if (from >= 0) done = regPlaceColumn(d.L, to); // (setLayerOrder -> regFilesChanged -> regBuild)
@@ -1472,8 +1808,11 @@
         if (regUI.merged === "flicker")
           regUI.flickerTimer = setInterval(() => {
             if (!regActive()) return regStopFlicker();
-            regUI.flickerPhase ^= 1;
+            const n = Math.max(1, regMixEnabledVolumes().length);
+            regUI.flickerIdx = (regUI.flickerIdx + 1) % n;
+            regUI.flickerPhase = regUI.flickerIdx & 1;
             regMarkSpace(regMergedSpace(), true);
+            regRefreshMergedHead();
           }, 500);
         const box = document.getElementById("regCols");
         if (box) {
@@ -1488,12 +1827,112 @@
           const ms = box.querySelector("[data-reg-modesel]");
           if (ms) ms.value = regUI.merged;
         }
+        regRefreshMergedHead();
         regMarkSpace(regMergedSpace(), true);
       }
       function regStopFlicker() {
         if (regUI.flickerTimer) clearInterval(regUI.flickerTimer);
         regUI.flickerTimer = 0;
         regUI.flickerPhase = 0;
+        regUI.flickerIdx = 0;
+      }
+
+      // MARVIN 1.4: Floating Mix… popover for multi-volume Merged controls (checkboxes + % weights + tile size).
+      function regCloseMixPop() {
+        if (regUI.mixPop && regUI.mixPop.el) regUI.mixPop.el.remove();
+        regUI.mixPop = null;
+      }
+      function regRenderMixPop() {
+        if (!regUI.mixPop || !regUI.mixPop.el) return;
+        regEnsureMix();
+        const vols = regVolumes();
+        const labs = regVisibleLabels();
+        const rowsHtml = vols
+          .map((V) => {
+            const ent = regUI.mix[V.id] || { enabled: false, weight: 0 };
+            return `<div class="dp-reg-mixrow" data-mix-row="${V.id}">
+              <label class="dp-reg-mixchk"><input type="checkbox" data-mix-en="${V.id}" ${ent.enabled ? "checked" : ""}/><span class="truncate">#${layerSlot(V)} ${escapeHtml(V.name)}</span></label>
+              <input type="range" min="0" max="100" step="1" value="${ent.weight}" data-mix-rng="${V.id}" aria-label="Weight % for ${escapeHtml(fileTag(V))}" />
+              <input type="number" min="0" max="100" step="1" value="${ent.weight}" data-mix-num="${V.id}" class="dp-input dp-reg-mixnum" aria-label="Percentage for ${escapeHtml(fileTag(V))}" /><span>%</span>
+            </div>`;
+          })
+          .join("");
+        const labHtml = labs.length
+          ? `<div class="dp-reg-mixsec">Label overlays in Merged</div>` +
+            labs
+              .map((LB) => {
+                const ent = regUI.mix[LB.id] || { enabled: false };
+                return `<div class="dp-reg-mixrow" data-mix-row="${LB.id}">
+                  <label class="dp-reg-mixchk"><input type="checkbox" data-mix-en="${LB.id}" ${ent.enabled ? "checked" : ""}/><span class="truncate">#${layerSlot(LB)} ${escapeHtml(LB.name)}</span></label>
+                </div>`;
+              })
+              .join("")
+          : "";
+        regUI.mixPop.el.innerHTML = `
+          <div class="dp-reg-pop-head"><b>Merged Mix (${vols.length} volumes)</b><button type="button" class="dp-view-btn" data-mix-act="close" aria-label="Close">✕</button></div>
+          <div class="text-fs10 text-slate-400">${escapeHtml(regMergedMixDescription())}</div>
+          <div class="space-y-1">${rowsHtml}${labHtml}</div>
+          <div class="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-800">
+            <button type="button" class="dp-btn" data-mix-act="equal">Equal %</button>
+            <button type="button" class="dp-btn" data-mix-act="norm">Normalize 100%</button>
+            <button type="button" class="dp-btn" data-mix-act="reset">Target + Moving</button>
+          </div>
+          <div class="flex items-center gap-2 text-fs10 text-slate-300 pt-1">
+            <span>Checker tile</span>
+            <input type="range" min="4" max="64" step="2" value="${regUI.checkerTile}" data-mix-tile class="flex-1" />
+            <span class="font-mono-tech">${regUI.checkerTile} px</span>
+          </div>`;
+      }
+      function regOpenMixPop(anchorEl) {
+        if (regUI.mixPop) return regCloseMixPop();
+        regClosePop();
+        const el = document.createElement("div");
+        el.id = "regMixPop";
+        el.className = "dp-reg-pop dp-reg-mixpop";
+        el.setAttribute("role", "dialog");
+        el.setAttribute("aria-label", "Merged view mix configuration");
+        document.body.appendChild(el);
+        const r = anchorEl.getBoundingClientRect();
+        const w = 310;
+        const left = Math.max(12, Math.min(r.right - w, window.innerWidth - w - 12));
+        const top = Math.max(12, Math.min(r.bottom + 6, window.innerHeight - 280));
+        el.style.width = `${w}px`;
+        el.style.left = `${Math.round(left)}px`;
+        el.style.top = `${Math.round(top)}px`;
+        regUI.mixPop = { el };
+        el.addEventListener("click", (e) => {
+          const b = e.target.closest("[data-mix-act]");
+          if (!b) return;
+          const act = b.dataset.mixAct;
+          if (act === "close") regCloseMixPop();
+          else if (act === "equal") regMixEqualize();
+          else if (act === "norm") regMixNormalize();
+          else if (act === "reset") regMixResetDefault();
+        });
+        el.addEventListener("change", (e) => {
+          const t = e.target;
+          if (t.dataset.mixEn) {
+            const L = layers.find((x) => String(x.id) === t.dataset.mixEn);
+            if (L) regMixSetEnabled(L, t.checked);
+          } else if (t.dataset.mixNum) {
+            const L = layers.find((x) => String(x.id) === t.dataset.mixNum);
+            if (L) regMixSetWeight(L, Number(t.value));
+          }
+        });
+        el.addEventListener("input", (e) => {
+          const t = e.target;
+          if (t.dataset.mixRng) {
+            const L = layers.find((x) => String(x.id) === t.dataset.mixRng);
+            if (L) regMixSetWeight(L, Number(t.value));
+          } else if (t.matches("[data-mix-tile]")) {
+            regUI.checkerTile = Math.max(4, Math.min(128, Math.round(Number(t.value) || 20)));
+            regUI.mixCustomized = true;
+            regMarkSpace(regMergedSpace(), true);
+            regRefreshMergedHead();
+            regRenderMixPop();
+          }
+        });
+        regRenderMixPop();
       }
 
       // ---------- colour bar popover: histogram, Mmin / Mmax (file units), colour map, invert ----------
@@ -2387,7 +2826,18 @@
             e.preventDefault();
             return;
           }
-          // MARVIN 1.3: dedicated label column underlay & host-overlay toggles
+          // MARVIN 1.4: Merged Mix… popover and manual Flicker Next step button
+          const mixBtn = t.closest("[data-reg-mixpop]");
+          if (mixBtn) {
+            regOpenMixPop(mixBtn);
+            return;
+          }
+          const fNext = t.closest("[data-reg-flicker-next]");
+          if (fNext) {
+            regFlickerStep(1);
+            return;
+          }
+          // MARVIN 1.3 + 1.4: independent label column underlay & host-overlay toggles
           const ulBtn = t.closest("[data-reg-underlay]");
           if (ulBtn) {
             const lab = layers.find((x) => String(x.id) === ulBtn.dataset.regUnderlay);
@@ -2469,6 +2919,10 @@
           } else if (t.matches("[data-reg-linkzoom]")) {
             regUI.linkZoom = t.checked;
             if (t.checked) regAlignRows(regUI.activeView, "zoom");
+          } else if (t.matches("[data-reg-underlay-src]")) {
+            const lab = layers.find((x) => String(x.id) === t.dataset.regUnderlaySrc);
+            const vol = Number(t.value) > 0 ? layers.find((x) => String(x.id) === t.value) : null;
+            if (lab) regSetLabelUnderlayLayer(lab, vol);
           } else if (t.matches("[data-reg-moving]")) {
             const L = layers.find((x) => String(x.id) === t.value);
             regSetMoving(L);
@@ -2480,6 +2934,8 @@
         g.addEventListener("input", (e) => {
           if (e.target.matches("[data-reg-blend]")) {
             regUI.blend = Number(e.target.value);
+            if (!regUI.mixCustomized) regEnsureMix();
+            regRefreshMergedHead();
             regMarkSpace(regMergedSpace(), true);
           } else if (e.target.matches("[data-reg-labopa]")) {
             const lab = layers.find((x) => String(x.id) === e.target.dataset.regLabopa);
@@ -2497,6 +2953,7 @@
         });
         document.addEventListener("pointerdown", (e) => {
           if (regUI.pop && !e.target.closest("#regPop") && !e.target.closest("[data-reg-cbar]") && !e.target.closest("#ctxMenu")) regClosePop();
+          if (regUI.mixPop && !e.target.closest("#regMixPop") && !e.target.closest("[data-reg-mixpop]")) regCloseMixPop();
         });
         // v5.0d (stage D, WP6, step 7): Escape closes the floating colour card (regCardOutside)
         document.addEventListener("keydown", regCardOutside);

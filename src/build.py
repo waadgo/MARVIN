@@ -28,13 +28,15 @@ import jsfive_patch
 import tailwind_css
 import themes
 
-VERSION = "1.3"
-# MARVIN 1.3: fixed clipped View menu + unified verified safe file saving (pre-flight
-# /api/save_check, Save Destination modal, atomic fsync+chmod 600+byte verify), synchronized
-# Crosshair|Pointer|Both readout + Register drag-bug fix, upgraded Paste Paths & workstation folder browser,
-# Variant B1 Right-Bar Inspector redesign + 9 right-bar bug fixes, dedicated Register label columns with
-# dimmed host underlay & optional overlay-on-host, and carryover histogram/tooltip/theme fixes.
-VERSION_DATE = "22 November 2026"
+VERSION = "1.4"
+# MARVIN 1.4: disk-backed automated Register & Segmentation history with explicit collapsible
+# multi-pair registration cards and unambiguous extension-preserving naming, non-overlapping yellow
+# failed-checkpoint warning bar with per-message dismiss, selectable & copyable paths in UI/toasts,
+# theme-independent high-DPI PNG saving mode (flush tiles, colourbars, optional histograms, paths &
+# mix footer), global view-only foreground/background render mask, independent draggable Register
+# label columns, multi-volume Register Merged blend/flicker/checkerboard, worked registration example,
+# and critical-urgency update handling in marvin_open.py.
+VERSION_DATE = "26 November 2026"
 
 problems = []
 mods = {f: open(f, encoding="utf-8").read() for f in sorted(glob.glob("js/*.js"))}

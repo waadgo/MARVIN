@@ -552,9 +552,9 @@
           labelVolume && { label: state.showLabels ? "Hide the segmentation" : "Show the segmentation", key: keyHint("seg.toggleShow"), run: () => toggleShowLabels() },
           { label: state.showRulers ? "Hide the rulers" : "Show the rulers", key: keyHint("view.rulers"), run: () => toggleRulers() },
           { label: ui50.navTool === "pan" && state.interactionMode === "nav" ? "Tool: Crosshair" : "Tool: Pan & zoom", run: () => pickTool(ui50.navTool === "pan" && state.interactionMode === "nav" ? "cross" : "pan") },
-          // MARVIN 1.1: the items of the top bar's View menu (js/36_viewstate.js)
+          // MARVIN 1.1 / 1.4: the items of the top bar's View menu (js/36_viewstate.js + js/41_pngexport.js)
           { sep: true },
-          { label: "Save picture (PNG)…", run: () => savePictureFile() },
+          { label: "Save picture (PNG)…", run: () => (typeof openPngExportModal === "function" ? openPngExportModal() : savePictureFile()) },
           { label: "Save view…", run: () => saveViewFile() },
           { label: "Open view…", run: () => openViewFileDialog() },
           { label: "Volume calculator…", run: () => openVolCalcModal() },

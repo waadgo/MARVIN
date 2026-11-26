@@ -94,7 +94,9 @@
         L.xfm.folderTimer = setTimeout(() => {
           L.xfm.folderTimer = 0;
           const M = R ? m4Mul(m4Inv(R.T), L.T) : L.T;
-          const name = `transforms/${fileBase(L.fileName || L.name)}_to_${fileBase(R ? R.fileName || R.name : "world")}.xfm`;
+          // MARVIN 1.4 (N1 A): unambiguous extension-preserving pair filename inside project transforms/.
+          const pairBase = typeof regPairBaseName === "function" ? regPairBaseName(L, R) : `${fileBase(L.fileName || L.name)}_to_${fileBase(R ? R.fileName || R.name : "world")}`;
+          const name = `transforms/${pairBase}.xfm`;
           History.writeProjectFile(name, new Blob([writeXfmText(M, `${L.fileName} -> ${R ? R.fileName : "world"}`)], { type: "text/plain" })).catch(() => {});
         }, 1500);
       }
@@ -303,7 +305,11 @@
         throw new Error(`unknown format ${kind}`);
       }
       function alignFileName(L, R, kind) {
-        return `${fileBase(L.fileName || L.name)}_to_${fileBase(R ? R.fileName || R.name : "world")}${XFM_FORMATS[kind].ext}`;
+        // MARVIN 1.4 (N1 A): unambiguous extension-preserving pair name (<moving>_to_<target>.<ext>)
+        const base = typeof regPairBaseName === "function"
+          ? regPairBaseName(L, R)
+          : `${fileBase(L.fileName || L.name)}_to_${fileBase(R ? R.fileName || R.name : "world")}`;
+        return `${base}${XFM_FORMATS[kind].ext}`;
       }
       async function saveLayerTransform(kind, L = alignUI.layer, R = alignUI.ref) {
         if (!L) return;
@@ -770,6 +776,7 @@
             ${L.kind === "volume" || L.kind === "labels" ? `<button type="button" class="dp-btn" data-a="resample" title="Write this layer resampled onto another layer's grid (with provenance)">Resample & save…</button>` : ""}
           </div>`;
         alignPanelRefresh();
+        if (typeof renderRegObjectsPanel === "function") renderRegObjectsPanel();
       }
       function bindAlignPanel() {
         const body = document.getElementById("alignPanelBody");
@@ -902,6 +909,11 @@
       function movedOutName(u = saveMovedUI) {
         const L = u.L,
           R = u.ref;
+        if (typeof regPairBaseName === "function" && typeof regSanitizeFilePart === "function") {
+          if (u.mode === "ref" && R) return `${regPairBaseName(L, R)}_resampled.${u.format}`;
+          const base = regSanitizeFilePart(L.fileName || L.name);
+          return `${base}${u.mode === "own" ? "_moved" : "_moved_header"}.${u.format}`;
+        }
         const base = fileBase(L.fileName || L.name);
         const tag = u.mode === "ref" && R ? `_aligned_to_${fileBase(R.fileName || R.name)}` : u.mode === "own" ? "_moved" : "_moved_header";
         return `${base}${tag}.${u.format}`;
@@ -1214,7 +1226,11 @@
           G = resampleUI.target;
         const srcs = resampleSources();
         const isLabel = S && S.kind === "labels";
-        const out = S && G ? `${fileBase(S.fileName || S.name)}_in_${fileBase(G.fileName || G.name)}.${resampleUI.format}` : "";
+        const out = S && G
+          ? (typeof regPairBaseName === "function"
+            ? `${regPairBaseName(S, G)}_resampled.${resampleUI.format}`
+            : `${fileBase(S.fileName || S.name)}_in_${fileBase(G.fileName || G.name)}.${resampleUI.format}`)
+          : "";
         const M = S && G ? m4Mul(m4Inv(S.A), m4Inv(S.T), G.T, G.A) : null;
         // v5.0d (stage D, WP5): the source is drawn through a thin-plate spline (resampleSpec follows it)
         const warp = S && typeof warpOfPlaced === "function" ? warpOfPlaced(S) : null;
@@ -1245,7 +1261,9 @@
         if (!S || !G || !S.data) return;
         const nearest = S.kind === "labels" || resampleUI.interp === "nearest";
         const fmt = resampleUI.format;
-        const out = `${fileBase(S.fileName || S.name)}_in_${fileBase(G.fileName || G.name)}.${fmt}`;
+        const out = typeof regPairBaseName === "function"
+          ? `${regPairBaseName(S, G)}_resampled.${fmt}`
+          : `${fileBase(S.fileName || S.name)}_in_${fileBase(G.fileName || G.name)}.${fmt}`;
         closeModal("resampleModal");
         showToast(`Resampling ${fileTag(S)} onto ${fileTag(G)}…`);
         await yieldToUI();

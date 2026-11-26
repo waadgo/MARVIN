@@ -198,6 +198,57 @@ def launcher13_state(port):
     return module, _launcher13["state"]
 
 
+# MARVIN 1.4: fifth test launcher for #v14save (T.v14save in tests_v14.js):
+# tests GET /api/history_probe, POST /api/history_write (replace + append, mode 600, byte verify),
+# GET /api/history_discover, GET /api/history_read, clean reload discovery & restore, launcher-backed
+# segmentation history, and read-only folder failure triggering the yellow warning bar inside
+# testout/v14_history/.
+TEST_LAUNCHER14_KEY = "dp-test-launcher-key-v14"
+_launcher14 = {"state": None}
+
+
+def launcher14_state(port):
+    """Build a LauncherState rooted at testout/v14_history/ (plus testdata/) for #v14save."""
+    module, _ = launcher_state(port)
+    if _launcher14["state"] is None:
+        out_folder = os.path.join(TESTOUT, "v14_history")
+        os.makedirs(out_folder, exist_ok=True)
+        out_root = os.path.realpath(out_folder)
+        ro_folder = os.path.join(out_root, "readonly_probe")
+        if os.path.isdir(ro_folder):
+            try:
+                os.chmod(ro_folder, 0o700)
+            except OSError:
+                pass
+        for entry in list(os.listdir(out_root)):
+            full = os.path.join(out_root, entry)
+            if entry.endswith("_marvin_reg") or entry.endswith("_marvin_seg") or entry.endswith("_seg"):
+                if os.path.isdir(full):
+                    shutil.rmtree(full, ignore_errors=True)
+        os.makedirs(ro_folder, exist_ok=True)
+        if os.name == "posix" and os.geteuid() != 0:
+            try:
+                os.chmod(ro_folder, 0o500)
+            except OSError:
+                pass
+        td_root = os.path.realpath(TESTDATA)
+        copy_files = []
+        for idx, name in enumerate(["rA.nii.gz", "rB.nii.gz", "rC.nii.gz"]):
+            dst = os.path.join(out_root, name)
+            shutil.copyfile(os.path.join(td_root, name), dst)
+            copy_files.append(module.ServedFile(idx, dst, dst, name, os.path.getsize(dst)))
+        state = module.LauncherState(
+            files=copy_files,
+            roots=[module.ServedRoot(out_root, out_root), module.ServedRoot(td_root, td_root)],
+            key=TEST_LAUNCHER14_KEY,
+            page_path=os.path.join(BUILD, "test.html"),
+            port=port,
+            wsl=False,
+        )
+        _launcher14["state"] = state
+    return module, _launcher14["state"]
+
+
 def launcher_state(port):
     """The launcher module and its LauncherState for this server, made at the first /api request.
 
@@ -252,6 +303,8 @@ class H(SimpleHTTPRequestHandler):
             module, state = launcher12_state(port)
         elif query_key == TEST_LAUNCHER13_KEY:
             module, state = launcher13_state(port)
+        elif query_key == TEST_LAUNCHER14_KEY:
+            module, state = launcher14_state(port)
         else:
             module, state = launcher_state(port)
         # MARVIN 1.1: POST /api/png reads its body through respond()'s read_body, after its checks. The bytes
@@ -294,6 +347,10 @@ class H(SimpleHTTPRequestHandler):
         # MARVIN 1.3: the v13save suite's page is loaded: fresh fourth launcher
         if u.path == "/test.html" and (parse_qs(u.query).get("launcher") or [""])[0] == TEST_LAUNCHER13_KEY:
             _launcher13["state"] = None
+        # MARVIN 1.4: the v14save suite's page is loaded: fresh fifth launcher (keep existing history folders unless fresh=1)
+        if u.path == "/test.html" and (parse_qs(u.query).get("launcher") or [""])[0] == TEST_LAUNCHER14_KEY:
+            if (parse_qs(u.query).get("fresh") or ["1"])[0] == "1":
+                _launcher14["state"] = None
         if u.path == "/wait":
             try:
                 ms = int((parse_qs(u.query).get("ms") or ["0"])[0])

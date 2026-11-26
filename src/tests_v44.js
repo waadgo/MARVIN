@@ -464,11 +464,11 @@
     const det = [...ex.querySelectorAll("details")];
     const titles = det.map((d) => d.querySelector("summary").childNodes[0].textContent.trim());
     out(`examples: ${titles.join(" | ")}`);
-    expect(det.length === 5 && det[0].open && det.slice(1).every((d) => !d.open), `5 examples, the first open (${det.length})`);
+    expect(det.length === 6 && det[0].open && det.slice(1).every((d) => !d.open), `6 examples, the first open (${det.length})`);
     expect(det.every((d) => d.querySelectorAll("ol > li").length >= 3), "each has numbered steps");
     const imgs = [...ex.querySelectorAll("img")];
     for (const im of imgs) if (!im.complete) await Promise.race([new Promise((res) => (im.onload = im.onerror = res)), sleep(3000)]);
-    expect(imgs.length >= 5 && imgs.every((im) => /^data:image\/jpeg;base64,/.test(im.src) && im.naturalWidth > 300), `screenshots embedded (${imgs.length}, ${imgs.map((im) => im.naturalWidth).join(" ")})`);
+    expect(imgs.length >= 6 && imgs.every((im) => /^data:image\/jpeg;base64,/.test(im.src) && im.naturalWidth > 300), `screenshots embedded (${imgs.length}, ${imgs.map((im) => im.naturalWidth).join(" ")})`);
     det.forEach((d) => (d.open = true));
     expect(det.every((d) => d.querySelectorAll("figure").length >= 1), "every example has a screenshot");
     det[2].querySelector("summary").click();

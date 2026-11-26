@@ -482,7 +482,8 @@
               extraSaved,
             };
             finishSafeSaveJob(outcome);
-            showToast(`Verified save: ${outcome.path} (${fmtBytes(outcome.bytes)} · mode ${outcome.mode})`);
+            if (typeof recordSavedPath === "function" && outcome.path) recordSavedPath(outcome.path, job.opts.title || outcome.name);
+            showToast(`Verified save: ${outcome.path} (${fmtBytes(outcome.bytes)} · mode ${outcome.mode})`, { copyPath: outcome.path });
             return;
           }
 

@@ -105,7 +105,7 @@
             <i data-lucide="camera" class="w-3.5 h-3.5"></i><span class="dp-tb-label">View</span>
           </button>
           <div id="viewStateMenu" class="dp-menu hidden" role="menu" aria-label="View">
-            <button type="button" role="menuitem" onclick="savePictureFile()"><i data-lucide="image" class="w-3.5 h-3.5"></i><span>Save picture (PNG)…</span></button>
+            <button type="button" role="menuitem" onclick="openPngExportModal()"><i data-lucide="image" class="w-3.5 h-3.5"></i><span>Save picture (PNG)…</span></button>
             <button type="button" role="menuitem" onclick="saveViewFile()"><i data-lucide="bookmark" class="w-3.5 h-3.5"></i><span>Save view…</span></button>
             <button type="button" role="menuitem" onclick="openViewFileDialog()"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i><span>Open view…</span></button>
           </div>
@@ -297,6 +297,9 @@
     <!-- v5.0d (stage D, WP6, step 9, plan 5.6.0 rule 9): Help ▸ "What is what" dims the page and names each
          group with one line (dpcHelpLayer, 34_canvasplus.js); a click or Esc closes it -->
     <div id="dpHelpLayer" class="dpc-helplayer dpc-only hidden" role="dialog" aria-label="What is what"></div>
+
+    <!-- MARVIN 1.4: non-overlapping yellow failed-checkpoint warning stack (normal flex flow above #workspacePanel, 0 px slice overlap) -->
+    <div id="historyWarnBar" class="dp-hwarn-bar hidden" aria-live="assertive"></div>
 
     <!-- ===================================================================== -->
     <!-- 2. MAIN WORKSPACE: LEFT DOCK + 2x2 VIEWPORT GRID + OBJECTS DRAWER     -->
@@ -525,6 +528,48 @@
             the centre square to move.
           </div>
         </div>
+        <!-- MARVIN 1.4: Global view-only foreground/background render mask (js/40_viewmask.js) -->
+        <div
+          id="viewMaskBlock"
+          class="bg-slate-900/70 border border-slate-800/90 rounded-xl p-2.5 space-y-1.5 text-fs11"
+        >
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-slate-400 font-medium">Foreground mask</span>
+            <button
+              id="btnViewMaskToggle"
+              type="button"
+              onclick="viewMaskToggle()"
+              aria-pressed="false"
+              class="px-2 py-0.5 rounded text-fs10 bg-slate-800 text-slate-300 border border-slate-700"
+              title="Apply a view-only foreground mask across all opened volumes, labels, and PNG exports (never alters voxel files)"
+            >Mask: OFF</button>
+          </div>
+          <div class="space-y-1.5 text-fs10">
+            <select id="selViewMaskLayer" class="dpc-field w-full" aria-label="Mask layer">
+              <option value="">Choose mask / label layer…</option>
+            </select>
+            <div class="flex flex-wrap items-center gap-1.5">
+              <select id="selViewMaskMode" class="dpc-field flex-1" aria-label="Foreground rule">
+                <option value="nonzero">Foreground (&gt; 0)</option>
+                <option value="ids">Specific label IDs</option>
+              </select>
+              <label class="inline-flex items-center gap-1 text-slate-300"><input id="chkViewMaskInvert" type="checkbox" /> Invert</label>
+            </div>
+            <div id="viewMaskIdsWrap" class="hidden">
+              <input id="inpViewMaskIds" type="text" class="dpc-field w-full font-mono-tech" placeholder="Label IDs, e.g. 1, 2, 5" aria-label="Foreground label IDs" />
+            </div>
+            <div class="flex items-center gap-1.5">
+              <span class="text-slate-400">Bg</span>
+              <button type="button" class="dp-btn dp-on" data-vm-preset="#ffffff" title="White background">White</button>
+              <button type="button" class="dp-btn" data-vm-preset="#000000" title="Black background">Black</button>
+              <button type="button" class="dp-btn" data-vm-preset="#808080" title="Mid gray background">Gray</button>
+              <input id="colViewMaskColor" type="color" value="#ffffff" class="dpc-rc-col ml-auto" aria-label="Background fill colour" />
+            </div>
+            <div class="text-fs10 text-slate-500">
+              Views &amp; PNG only: sets background to a fixed colour without altering any scan or label file.
+            </div>
+          </div>
+        </div>
             <!-- v5.0d (stage D, WP6, plan 5.6.6, decision D9): "Use these colours for all volumes"
                  (34_canvasplus.js dpcUseColoursForAll; one step of the step record, so Undo takes it back) -->
             <div id="dpUseAll" class="dpc-useall">
@@ -551,6 +596,8 @@
             <span class="dp-sec-chev">▾</span><span class="dp-dup">Transform</span><span class="dpc-only">Numbers</span><span class="dp-sec-key">[T]</span><span id="secInfo_xfm" class="dp-sec-info"></span>
           </button>
           <div id="secBody_xfm" class="dp-sec-body">
+            <!-- MARVIN 1.4: Explicit collapsible Registration objects (Moving -> Target pairs, disk history) -->
+            <div id="regObjectsBody" class="dp-sec-stack text-fs11"></div>
             <div id="alignPanelBody" class="dp-sec-stack text-fs11"><div class="text-fs10 text-slate-400">Open a volume, then choose Register in the top bar (T)</div></div>
           </div>
         </section>
@@ -2663,6 +2710,56 @@
           <button type="button" id="btnSafeSaveX" class="text-slate-400 hover:text-slate-100 px-1.5 py-0.5 rounded" aria-label="Close">✕</button>
         </div>
         <div id="safeSaveBody" class="space-y-3"></div>
+      </div>
+    </div>
+
+    <!-- MARVIN 1.4: Theme-independent high-DPI PNG Saving configuration modal (js/41_pngexport.js) -->
+    <div id="pngExportModal" class="fixed inset-0 bg-slate-950/75 z-[58] hidden flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="pngExportTitle">
+      <div class="bg-slate-900 border border-slate-700 rounded-lg max-w-2xl w-full p-4 space-y-3 shadow-lg max-h-[92vh] overflow-y-auto dp-scroll-y">
+        <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-2">
+          <h3 id="pngExportTitle" class="text-sm font-semibold text-slate-100">Save picture (PNG)</h3>
+          <button type="button" onclick="closeModal('pngExportModal')" class="text-slate-400 hover:text-slate-100 px-1.5 py-0.5 rounded" aria-label="Close">✕</button>
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs text-slate-200">
+          <label class="inline-flex items-center gap-2"><input id="pngOptColorbar" type="checkbox" checked /> Show colourbar &amp; ranges</label>
+          <label class="inline-flex items-center gap-2"><input id="pngOptHistogram" type="checkbox" /> Include histogram per volume</label>
+          <label class="inline-flex items-center gap-2"><input id="pngOptLocation" type="checkbox" checked /> Show slice location (mm / voxel)</label>
+          <label class="inline-flex items-center gap-2"><input id="pngOptCrosshair" type="checkbox" /> Include crosshair lines</label>
+          <label class="inline-flex items-center gap-2"><input id="pngOptTitles" type="checkbox" checked /> Show row / column filenames</label>
+          <label class="inline-flex items-center gap-2"><input id="pngOptPaths" type="checkbox" checked /> Include full paths footer</label>
+          <label class="inline-flex items-center gap-2"><input id="pngOptMix" type="checkbox" checked /> Include Merged mix formula</label>
+          <label class="inline-flex items-center gap-2"><input id="pngOptFlush" type="checkbox" checked /> Flush tiles (no gap between slices)</label>
+          <label class="inline-flex items-center gap-2 sm:col-span-2"><input id="pngOptOrient" type="checkbox" checked /> Show orientation letters (L/R/A/P/S/I)</label>
+          <div class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            <label class="flex items-center gap-2">
+              <span class="shrink-0 text-slate-300">Resolution</span>
+              <select id="pngOptScale" class="dpc-field flex-1 min-w-0">
+                <option value="1">1× (standard)</option>
+                <option value="2" selected>2× (high DPI)</option>
+                <option value="3">3× (print)</option>
+                <option value="4">4× (ultra)</option>
+              </select>
+            </label>
+            <label class="flex items-center gap-2">
+              <span class="shrink-0 text-slate-300">PNG Theme</span>
+              <select id="pngOptTheme" class="dpc-field flex-1 min-w-0">
+                <option value="dark" selected>Dark</option>
+                <option value="light">Light</option>
+              </select>
+            </label>
+          </div>
+        </div>
+        <div class="text-fs10 text-slate-400 flex items-center justify-between gap-2">
+          <span>Output is independent of the app UI theme; text and colourbar proportions stay identical at every resolution.</span>
+          <span id="pngExportDims" class="font-mono-tech text-slate-300 shrink-0"></span>
+        </div>
+        <div class="bg-slate-950 border border-slate-800 rounded-lg p-2 flex items-center justify-center overflow-hidden">
+          <canvas id="pngExportPreview" class="max-w-full max-h-64 rounded"></canvas>
+        </div>
+        <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
+          <button type="button" onclick="closeModal('pngExportModal')" class="dp-tb">Cancel</button>
+          <button type="button" id="btnPngExportSave" onclick="runPngExportFromModal()" class="dp-tb dp-vc-primary">Save PNG…</button>
+        </div>
       </div>
     </div>
 

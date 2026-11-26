@@ -783,6 +783,8 @@
         // v5.0d: files were opened (or replaced) while Register is shown: its columns and its moving
         // volume follow the new Files list (24_register.js)
         if (typeof regFilesChanged === "function") regFilesChanged();
+        if (typeof renderViewMaskControls === "function") renderViewMaskControls();
+        if (typeof regObjDiscoverSavedSessions === "function") regObjDiscoverSavedSessions().catch(() => {});
         History.refreshLayerPaths().catch(() => {});
         // v5.0d (WP1c): an opened file is named with its number by place ("#3 mov.nii.gz: 64×64×48"); the
         // other lines of the report (colour tables, tags, surfaces) are plain texts

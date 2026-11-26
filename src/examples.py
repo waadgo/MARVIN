@@ -122,6 +122,39 @@ EXAMPLES = [
         [("ex5_versions.jpg", "Versions of a segmentation of ref.nii.gz (synthetic): each version with the full path of its file.")],
         "",
     ),
+    (
+        "ex-register",
+        "6. Register two scans with landmarks and automatic history",
+        "You want to align a moving scan onto a target scan, keep every step saved on disk, and export an unambiguous .xfm or resampled scan.",
+        """
+          <li><b>Open the scans with <code>marvin</code></b> (recommended: <code>marvin target.mnc moving.nii.gz</code>)
+            so automatic disk checkpoints start immediately with zero pop-ups. In standalone Chrome or Edge, click
+            <b>Folder…</b> inside the Registration card to pick a writable folder once.</li>
+          <li><b>Switch to Register</b> in the top bar. Each scan opens in its own column (drag any column's <code>⠿</code>
+            grip — including independent <b>LABELS</b> columns — to reorder), with the <b>Merged</b> view on the right.
+            Use <b>Mix…</b> in the Merged header to choose which volumes participate, adjust percentages, toggle through
+            all enabled views, or switch to multi-volume <b>Checkerboard</b>.</li>
+          <li><b>Check the Registration card</b> in the right Inspector (<b>Align</b> tab): each <b>Moving → Target</b> pair
+            gets its own collapsible card showing its unambiguous history folder
+            (for example <code>rB_nii_gz_to_rA_nii_gz_marvin_reg/</code>), landmark count, applied transform, and
+            one-click <b>Copy</b> path button. When working with 3 or more scans, click <b>+ New pair…</b> to create
+            a second card with its own isolated landmarks (and optional <b>Copy points from…</b> for shared volumes).</li>
+          <li><b>Place landmarks and fit</b>: select tool <b>K</b> (Landmarks), click matching anatomical points in Target
+            and Moving, choose the transform type (rigid 6, similarity 7, 9, 10, affine 12, or thin-plate spline), and
+            press <b>Apply</b>. Every landmark edit, manual nudge, and fit automatically writes a verified checkpoint
+            (<code>registration.json</code>, append-only <code>steps.jsonl</code>, <code>latest.xfm</code>, and
+            <code>landmarks.tag</code>) to disk — or pops a visible, non-overlapping yellow warning banner above the
+            views if disk writing is unavailable.</li>
+          <li><b>Export</b>: click <b>Save .xfm/.tag…</b> or <b>Save moved volume…</b> for extension-preserving names
+            (<code>rB_nii_gz_to_rA_nii_gz_rigid.xfm</code>, <code>rB_nii_gz_to_rA_nii_gz_resampled.nii.gz</code>), or open
+            <b>View ▸ Save picture (PNG)…</b> for a theme-independent high-DPI figure with colourbars, bottom paths, and
+            Merged mix details.</li>
+        """,
+        [("ex6_register.jpg", "Register mode on rA.nii.gz and rB.nii.gz (synthetic): 6 landmarks, fitted rigid transform, collapsible Registration card with automatic history, and Merged blend.")],
+        """<p><b>Resuming later:</b> reopening the same scans through <code>marvin</code> automatically discovers the
+          matching <code>*_marvin_reg</code> folder and offers a one-click <b>Continue</b> button in the Registration
+          card to restore both the transform and landmarks.</p>""",
+    ),
 ]
 
 

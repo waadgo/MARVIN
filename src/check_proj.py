@@ -59,11 +59,11 @@ for fmt in sys.argv[1:] or ["nii.gz", "mnc"]:
     else:
         r = subprocess.run([os.environ.get("DP_FREESURFER_HOME", "/usr/local/freesurfer/8.1.0") + "/bin/mri_info", "--type", "--dim", f"{P}/Test_seg/Test_seg.{fmt}"], capture_output=True, text=True, env={**os.environ, "FREESURFER_HOME": os.environ.get("DP_FREESURFER_HOME", "/usr/local/freesurfer/8.1.0")})
         check(r.returncode == 0, f"mri_info reads Test_seg.nii.gz: {' '.join(r.stdout.split())}")
-    rs = canon(f"{P}/Test_seg/resampled/mov_in_ref.{fmt}")
+    rs = canon(f"{P}/Test_seg/resampled/mov_nii_gz_to_ref_nii_gz_resampled.{fmt}")
     dp = canon("testout/xfm/mov_in_ref_dp.nii.gz")
-    check(np.abs(rs.affine - dp.affine).max() < 1e-4 and np.abs(rs.get_fdata() - dp.get_fdata()).max() < 1e-3, "resampled/mov_in_ref = the #v4xfm resample (same matrix)")
-    side = json.load(open(f"{P}/Test_seg/resampled/mov_in_ref.json"))
-    check(side["operation"] == "resample" and len(side["source_transform_to_target_world"]) == 4, f"resampled/mov_in_ref.json records the operation ({side['sampling']}, {side['tool']})")
+    check(np.abs(rs.affine - dp.affine).max() < 1e-4 and np.abs(rs.get_fdata() - dp.get_fdata()).max() < 1e-3, "resampled/mov_nii_gz_to_ref_nii_gz_resampled = the #v4xfm resample (same matrix)")
+    side = json.load(open(f"{P}/Test_seg/resampled/mov_nii_gz_to_ref_nii_gz_resampled.json"))
+    check(side["operation"] == "resample" and len(side["source_transform_to_target_world"]) == 4, f"resampled/mov_nii_gz_to_ref_nii_gz_resampled.json records the operation ({side['sampling']}, {side['tool']})")
     z = glob.glob(f"{P}/Test_seg_project_*.zip")
     names = zipfile.ZipFile(z[0]).namelist() if z else []
     check(any(n.endswith(f"Test_seg.{fmt}") for n in names) and any(n.endswith("history.jsonl") for n in names) and any(n.endswith(".lut.txt") for n in names), f"ZIP holds labels, LUT and history ({len(names)} files)")

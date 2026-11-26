@@ -107,6 +107,7 @@
           recUI.pos--;
         }
         recLog(step, "done");
+        if (typeof regObjRecordStep === "function") regObjRecordStep(step, "done");
         recChanged();
         return step;
       }
@@ -186,6 +187,7 @@
         recRestore(s.area, s.L, s.before, "undo");
         recUI.pos--;
         recLog(s, "undone");
+        if (typeof regObjRecordStep === "function") regObjRecordStep(s, "undone");
         recChanged();
         if (!opts.quiet) showToast(`Undo: ${recStepText(s)}`);
         return true;
@@ -201,6 +203,7 @@
         recRestore(s.area, s.L, s.after, "redo");
         recUI.pos++;
         recLog(s, "redone");
+        if (typeof regObjRecordStep === "function") regObjRecordStep(s, "redone");
         recChanged();
         if (!opts.quiet) showToast(`Redo: ${recStepText(s)}`);
         return true;

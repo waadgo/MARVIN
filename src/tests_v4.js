@@ -292,8 +292,9 @@
     await runResample();
     await sleep(1500);
     files = await listTree(dir);
-    expect(files.some((f) => f.path === `${sub}/transforms/mov_to_ref.lta`) && files.some((f) => f.path === `${sub}/transforms/mov_to_ref.xfm`), "transforms/ holds the saved .lta and .xfm");
-    expect(files.some((f) => f.path === `${sub}/resampled/mov_in_ref.${fmt}`) && files.some((f) => f.path === `${sub}/resampled/mov_in_ref.json`), "resampled/ holds the file and its .json record");
+    // MARVIN 1.4 (N1 A): extension-preserving unambiguous pair filenames
+    expect(files.some((f) => f.path === `${sub}/transforms/mov_nii_gz_to_ref_nii_gz.lta`) && files.some((f) => f.path === `${sub}/transforms/mov_nii_gz_to_ref_nii_gz.xfm`), "transforms/ holds the saved .lta and .xfm");
+    expect(files.some((f) => f.path === `${sub}/resampled/mov_nii_gz_to_ref_nii_gz_resampled.${fmt}`) && files.some((f) => f.path === `${sub}/resampled/mov_nii_gz_to_ref_nii_gz_resampled.json`), "resampled/ holds the file and its .json record");
     // close, reopen, continue
     const final = labelVolume.slice();
     out(`events before closing: ${p.events.map((e) => e.type).join(",")}`);

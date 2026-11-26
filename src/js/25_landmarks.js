@@ -73,6 +73,7 @@
         // v5.0d (stage D, WP5): warps made from landmarks are fitted again first (live; 23_warp.js)
         if (typeof warpFollowLandmarks === "function") warpFollowLandmarks();
         renderLandmarkPanel();
+        if (typeof renderRegObjectsPanel === "function") renderRegObjectsPanel();
         if (typeof regActive === "function" && regActive()) for (const v of regViews()) v.overlayDirty = true;
         scheduleRender();
       }
@@ -249,7 +250,11 @@
 
       // ---------- .tag files (MNI): volume 1 = target, volume 2 = moving (tagtoxfm's order) ----------
       function lmTagName(t, m) {
-        return `${fileBase(m.fileName || m.name)}_to_${fileBase(t.fileName || t.name)}.tag`;
+        // MARVIN 1.4 (N1 A): unambiguous extension-preserving pair name (<moving>_to_<target>.tag)
+        const base = typeof regPairBaseName === "function"
+          ? regPairBaseName(m, t)
+          : `${fileBase(m.fileName || m.name)}_to_${fileBase(t.fileName || t.name)}`;
+        return `${base}.tag`;
       }
       function lmTagText() {
         const { t, m } = lmPairNow();
@@ -328,7 +333,10 @@
       async function lmSaveXfm() {
         const f = lmComputeFit();
         if (!f.ok) return showToast(f.reason);
-        const name = `${fileBase(f.m.fileName || f.m.name)}_to_${fileBase(f.t.fileName || f.t.name)}_${f.kind}.xfm`;
+        const base = typeof regPairBaseName === "function"
+          ? regPairBaseName(f.m, f.t)
+          : `${fileBase(f.m.fileName || f.m.name)}_to_${fileBase(f.t.fileName || f.t.name)}`;
+        const name = `${base}_${f.kind}.xfm`;
         const res = await safeSaveFile(new Blob([lmXfmText(f)], { type: "text/plain" }), name, {
           title: "Save landmark transform (.xfm)",
         });

@@ -151,7 +151,58 @@
         launcherUI.save = d.save === true;
         launcherUI.saveCheck = d.save_check === true;
         launcherUI.browse = d.browse === true;
+        launcherUI.history = d.history === true;
         return true;
+      }
+
+      // MARVIN 1.4: real write-permission probe via POST /api/history_probe (creates+fsyncs+removes a probe file).
+      async function launcherHistoryProbe(dirPath) {
+        if (!launcherUI.key || launcherUI.state !== "on" || !launcherUI.history) {
+          return { ok: false, writable: false, dir: dirPath, reason: "Launcher history endpoint is not connected." };
+        }
+        const url = launcherAddress("/api/history_probe", { dir: dirPath });
+        try {
+          const answer = await window.fetch(url, { method: "POST", headers: { "Content-Length": "0" }, cache: "no-store" });
+          const text = (await answer.text()).trim();
+          if (!answer.ok) return { ok: false, writable: false, dir: dirPath, reason: text || `HTTP ${answer.status}` };
+          return JSON.parse(text);
+        } catch (err) {
+          return { ok: false, writable: false, dir: dirPath, reason: (err && err.message) || "launcher did not answer" };
+        }
+      }
+
+      // MARVIN 1.4: atomic verified write/append inside <baseDir>/<folderName>/<relPath> via POST /api/history_write.
+      async function launcherHistoryWrite(baseDir, folderName, relPath, blobOrText, mode = "replace") {
+        if (!launcherUI.key || launcherUI.state !== "on" || !launcherUI.history) {
+          return { ok: false, status: 0, text: "Launcher history endpoint is not connected." };
+        }
+        const blob = blobOrText instanceof Blob ? blobOrText : new Blob([String(blobOrText)], { type: "application/octet-stream" });
+        const url = launcherAddress("/api/history_write", { dir: baseDir, folder: folderName, rel: relPath, mode: mode === "append" ? "append" : "replace" });
+        try {
+          const answer = await window.fetch(url, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob, cache: "no-store" });
+          const text = (await answer.text()).trim();
+          if (!answer.ok) return { ok: false, status: answer.status, text: text || `HTTP ${answer.status}` };
+          const parsed = JSON.parse(text);
+          return Object.assign({ ok: true, status: answer.status }, parsed);
+        } catch (err) {
+          return { ok: false, status: 0, text: (err && err.message) || "launcher did not answer" };
+        }
+      }
+
+      // MARVIN 1.4: discover existing *_marvin_reg sessions in allowed roots / opened folders / history_index.json.
+      async function launcherHistoryDiscover() {
+        if (!launcherUI.key || launcherUI.state !== "on" || !launcherUI.history) return { ok: false, sessions: [] };
+        const got = await launcherRequest("/api/history_discover", {}, "json");
+        if (!got.ok) return { ok: false, sessions: [] };
+        return Object.assign({ ok: true, sessions: [] }, got.data || {});
+      }
+
+      // MARVIN 1.4: read one file from a discovered *_marvin_reg folder via GET /api/history_read.
+      async function launcherHistoryRead(sessionDir, relPath) {
+        if (!launcherUI.key || launcherUI.state !== "on" || !launcherUI.history) return { ok: false, text: "Launcher not connected" };
+        const got = await launcherRequest("/api/history_read", { dir: sessionDir, rel: relPath }, "file");
+        if (!got.ok) return { ok: false, text: got.text || "Could not read history file" };
+        return { ok: true, blob: got.data };
       }
 
       // MARVIN 1.3: pre-flight destination & permission check via GET /api/save_check.

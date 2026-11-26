@@ -323,7 +323,7 @@ APP_NAME = "marvin_open"
 # The MARVIN release this program belongs to (the same number as CITATION.cff; src/make_release.py
 # refuses to build a release when they differ, and src/check_launcher.py checks it). `marvin --version`
 # prints it, and the update check (section 13b) compares it with the newest release.
-MARVIN_VERSION = "1.3"
+MARVIN_VERSION = "1.4"
 
 # Section 13b (updates). The newest release's information file. GitHub answers an address of the form
 # .../releases/latest/download/<file name> with a redirection to that file of the newest release, so this
@@ -455,6 +455,22 @@ BROWSE_NEURO_EXTENSIONS = (
 # MARVIN 1.3: relative path under $HOME for persistent allowed root folders (JSON list).
 # Overridden by MARVIN_ROOTS_CONFIG for isolated tests.
 DEFAULT_ROOTS_CONFIG_REL = os.path.join(".config", "marvin", "roots.json")
+
+# MARVIN 1.4: stable preferred loopback port when --port is omitted so browser storage
+# (settings, keys, IndexedDB) stays on one stable origin across launches; steps upward if busy.
+PREFERRED_DEFAULT_PORT = 18765
+PREFERRED_PORT_ATTEMPTS = 50
+
+# MARVIN 1.4: persistent index mapping participating files to their on-disk registration history folders
+# (overridden by MARVIN_HISTORY_INDEX for isolated tests), plus strict naming/size boundaries for the
+# launcher history API (/api/history_probe, /api/history_write, /api/history_discover, /api/history_read).
+DEFAULT_HISTORY_INDEX_REL = os.path.join(".config", "marvin", "history_index.json")
+MAX_HISTORY_WRITE_BYTES = 128 << 20
+HISTORY_FOLDER_SUFFIXES = ("_marvin_reg", "_seg")
+ALLOWED_HISTORY_EXTENSIONS = (
+    ".json", ".jsonl", ".xfm", ".tag", ".txt",
+    ".nii", ".nii.gz", ".mnc", ".mnc.gz",
+)
 
 # The kind and version that a saved-view file must carry (written by the page's Save view, 36_viewstate.js).
 VIEW_FILE_KIND = "marvin-view"
@@ -2802,6 +2818,470 @@ def save_volume_response(
     })
 
 
+# =====================================================================================================
+# SECTION 10c. MARVIN 1.4 — Verified On-Disk History API (/api/history_probe, _write, _discover, _read)
+# =====================================================================================================
+
+
+def history_index_path() -> str:
+    """Return the path to the persistent registration history index (~/.config/marvin/history_index.json).
+
+    Overridden by environment variable MARVIN_HISTORY_INDEX in automated tests so tests never touch
+    the user's real home config directory.
+    """
+    override = os.environ.get("MARVIN_HISTORY_INDEX", "").strip()
+    if override:
+        return override
+    return os.path.join(os.path.expanduser("~"), DEFAULT_HISTORY_INDEX_REL)
+
+
+def load_history_index() -> List[dict]:
+    """Load saved history session index records (returns [] if missing or unreadable)."""
+    idx_path = history_index_path()
+    if not os.path.isfile(idx_path):
+        return []
+    try:
+        with open(idx_path, mode="r", encoding="utf-8") as idx_file:
+            data = json.load(idx_file)
+    except (OSError, ValueError):
+        return []
+    if isinstance(data, dict):
+        entries = data.get("sessions", [])
+    elif isinstance(data, list):
+        entries = data
+    else:
+        return []
+    return [item for item in entries if isinstance(item, dict) and isinstance(item.get("session_dir"), str)]
+
+
+def history_sort_timestamp(value: object) -> float:
+    """Convert an epoch-ms number or ISO-8601 UTC string into a sortable float timestamp."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str) and value.strip():
+        text = value.strip()
+        try:
+            return float(text)
+        except ValueError:
+            pass
+        try:
+            from datetime import datetime
+            iso = text[:-1] + "+00:00" if text.endswith("Z") else text
+            return datetime.fromisoformat(iso).timestamp() * 1000.0
+        except ValueError:
+            return 0.0
+    return 0.0
+
+
+def save_history_index(entries: List[dict]) -> None:
+    """Atomically save the history session index (mode 700 dir, mode 600 file)."""
+    idx_path = history_index_path()
+    idx_dir = os.path.dirname(os.path.abspath(idx_path))
+    try:
+        os.makedirs(idx_dir, exist_ok=True)
+        if os.name == "posix":
+            try:
+                os.chmod(idx_dir, 0o700)
+            except OSError:
+                pass
+        # Keep the 200 most recently updated sessions so the index stays small and fast.
+        trimmed = sorted(entries, key=lambda item: history_sort_timestamp(item.get("updated")), reverse=True)[:200]
+        tmp_fd, tmp_path = tempfile.mkstemp(prefix=".history_index_", suffix=".tmp", dir=idx_dir)
+        try:
+            payload = (json.dumps({"sessions": trimmed}, indent=2) + "\n").encode("utf-8")
+            os.write(tmp_fd, payload)
+            os.fsync(tmp_fd)
+            if os.name == "posix":
+                os.fchmod(tmp_fd, 0o600)
+        finally:
+            os.close(tmp_fd)
+        os.replace(tmp_path, idx_path)
+    except OSError:
+        # Index maintenance is best-effort and must never fail an already-verified disk checkpoint.
+        pass
+
+
+def record_history_index_entry(session_dir: str, base_dir: str, folder_name: str, registration_doc: dict) -> None:
+    """Upsert one registration history session entry in ~/.config/marvin/history_index.json."""
+    real_session = os.path.realpath(session_dir)
+    entries = load_history_index()
+    moving = registration_doc.get("moving") if isinstance(registration_doc.get("moving"), dict) else {}
+    target = registration_doc.get("target") if isinstance(registration_doc.get("target"), dict) else {}
+    files_meta = registration_doc.get("files") if isinstance(registration_doc.get("files"), list) else []
+    fingerprints = []
+    file_paths = []
+    for item in [moving, target] + [x for x in files_meta if isinstance(x, dict)]:
+        fp = item.get("fingerprint")
+        if isinstance(fp, str) and fp and fp not in fingerprints:
+            fingerprints.append(fp)
+        p = item.get("path")
+        if isinstance(p, str) and p and p not in file_paths:
+            file_paths.append(p)
+    updated_val = registration_doc.get("updated")
+    if not isinstance(updated_val, (int, float)):
+        updated_val = time.time() * 1000.0
+    record = {
+        "session_dir": real_session,
+        "base_dir": os.path.realpath(base_dir),
+        "folder": folder_name,
+        "id": str(registration_doc.get("id") or folder_name),
+        "pair_key": str(registration_doc.get("pairKey") or folder_name),
+        "moving_name": str(moving.get("fileName") or moving.get("name") or ""),
+        "target_name": str(target.get("fileName") or target.get("name") or ""),
+        "fingerprints": fingerprints,
+        "file_paths": file_paths,
+        "updated": updated_val,
+    }
+    kept = [item for item in entries if os.path.realpath(item.get("session_dir", "")) != real_session]
+    kept.insert(0, record)
+    save_history_index(kept)
+
+
+def validate_history_folder_name(folder_name: str) -> Optional[str]:
+    """Validate that `folder_name` is a single safe MARVIN history folder (*_marvin_reg or *_seg)."""
+    if not folder_name or folder_name.strip() != folder_name:
+        return "History folder name must not be empty or have leading/trailing spaces."
+    if len(folder_name) > 180:
+        return "History folder name is too long."
+    if "\x00" in folder_name or "/" in folder_name or "\\" in folder_name or folder_name.startswith("."):
+        return "History folder name must be a single plain directory name."
+    if not folder_name.endswith(HISTORY_FOLDER_SUFFIXES):
+        return "History folder name must end with _marvin_reg or _seg."
+    for ch in folder_name:
+        if not (ch.isalnum() or ch in ("_", "-", ".")):
+            return "History folder name contains disallowed characters."
+    return None
+
+
+def validate_history_rel_path(rel_path: str) -> Optional[str]:
+    """Validate a relative file path inside a MARVIN history folder (at most 2 levels deep)."""
+    if not rel_path or rel_path.strip() != rel_path:
+        return "Relative history file path must not be empty."
+    if "\x00" in rel_path or "\\" in rel_path or rel_path.startswith("/"):
+        return "Relative history file path must use forward slashes and be relative."
+    parts = rel_path.split("/")
+    if len(parts) > 2:
+        return "Relative history file path may be at most one subfolder deep."
+    for part in parts:
+        if not part or part in (".", "..") or part.startswith("."):
+            return "Relative history file path contains invalid segment."
+        for ch in part:
+            if not (ch.isalnum() or ch in ("_", "-", ".")):
+                return "Relative history file path contains disallowed characters."
+    if not parts[-1].lower().endswith(ALLOWED_HISTORY_EXTENSIONS):
+        return "Relative history file path does not have an allowed history extension."
+    return None
+
+
+def real_folder_write_probe(real_dir: str) -> Tuple[bool, str]:
+    """Perform a REAL atomic write + fsync + stat + unlink test in `real_dir`.
+
+    Why: os.access(dir, W_OK) can misreport on NFSv4 ACLs, read-only mounts, or full disks.
+    Creating and fsyncing a tiny hidden probe file proves actual write capability right now.
+    """
+    probe_path = None
+    try:
+        fd, probe_path = tempfile.mkstemp(prefix=".marvin_write_probe_", suffix=".tmp", dir=real_dir)
+        try:
+            os.write(fd, b"marvin_write_probe\n")
+            os.fsync(fd)
+            if os.name == "posix":
+                os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
+        st = os.stat(probe_path)
+        if st.st_size <= 0:
+            return False, f"Write probe produced empty file in {real_dir}"
+        os.unlink(probe_path)
+        probe_path = None
+        return True, ""
+    except OSError as exc:
+        if probe_path and os.path.exists(probe_path):
+            try:
+                os.unlink(probe_path)
+            except OSError:
+                pass
+        return False, f"Folder is not writable ({exc.strerror or exc}): {real_dir}"
+
+
+def history_probe_response(
+    state: LauncherState,
+    query: Dict[str, List[str]],
+) -> Tuple[int, List[Tuple[str, str]], Iterable[bytes]]:
+    """MARVIN 1.4: answer POST /api/history_probe?dir=...&key=... with a real write-permission probe."""
+    raw_dir = first_query_value(query, "dir") or ""
+    real_dir = resolve_folder_param(raw_dir, state.wsl)
+    if real_dir is None:
+        return json_response({"ok": False, "writable": False, "dir": raw_dir, "free_bytes": None,
+                              "reason": "History folder path must be an absolute path."})
+    if not os.path.isdir(real_dir):
+        return json_response({"ok": False, "writable": False, "dir": real_dir, "free_bytes": None,
+                              "reason": f"Folder does not exist: {real_dir}"})
+    if not save_folder_is_allowed(state, real_dir):
+        return json_response({"ok": False, "writable": False, "dir": real_dir, "free_bytes": None,
+                              "reason": "Folder is outside opened file folders and --root folders."})
+    free_bytes: Optional[int] = None
+    try:
+        free_bytes = shutil.disk_usage(real_dir).free
+    except OSError:
+        free_bytes = None
+    writable, reason = real_folder_write_probe(real_dir)
+    return json_response({
+        "ok": writable,
+        "writable": writable,
+        "dir": real_dir,
+        "free_bytes": free_bytes,
+        "reason": reason,
+    })
+
+
+def history_write_response(
+    state: LauncherState,
+    query: Dict[str, List[str]],
+    lowered_headers: Dict[str, str],
+    read_body: Optional[Callable[[int], bytes]],
+) -> Tuple[int, List[Tuple[str, str]], Iterable[bytes]]:
+    """MARVIN 1.4: answer POST /api/history_write?dir=...&folder=...&rel=...&mode=replace|append&key=...
+
+    Writes or appends a file inside `<dir>/<folder>/<rel>` where `<dir>` is an allowed folder and
+    `<folder>` ends with `_marvin_reg` or `_seg`. Uses mode 700 directories, mode 600 files, atomic
+    write+fsync+rename for replace mode, and post-write byte verification.
+    """
+    raw_dir = first_query_value(query, "dir") or ""
+    folder_name = first_query_value(query, "folder") or ""
+    rel_path = first_query_value(query, "rel") or ""
+    write_mode = (first_query_value(query, "mode") or "replace").strip().lower()
+    if write_mode not in ("replace", "append"):
+        return text_response(400, "Bad request: mode must be replace or append.")
+    folder_err = validate_history_folder_name(folder_name)
+    if folder_err is not None:
+        return text_response(400, f"Bad request: {folder_err}")
+    rel_err = validate_history_rel_path(rel_path)
+    if rel_err is not None:
+        return text_response(400, f"Bad request: {rel_err}")
+    real_base = resolve_folder_param(raw_dir, state.wsl)
+    if real_base is None or not os.path.isdir(real_base):
+        return text_response(404, "Not found: base history folder does not exist.")
+    if not save_folder_is_allowed(state, real_base):
+        return text_response(403, "Forbidden: base history folder is outside allowed roots.")
+    length_text = lowered_headers.get("content-length")
+    if length_text is None or not is_ascii_decimal(length_text):
+        return text_response(411, "Length required: Content-Length must be a decimal byte count.")
+    byte_count = int(length_text)
+    if byte_count <= 0 or byte_count > MAX_HISTORY_WRITE_BYTES:
+        return text_response(413 if byte_count > MAX_HISTORY_WRITE_BYTES else 400,
+                             f"Invalid history payload size: {byte_count} bytes.")
+    if read_body is None:
+        return text_response(400, "Bad request: body reader missing.")
+    body_bytes = read_body(byte_count)
+    if len(body_bytes) != byte_count:
+        return text_response(400, "Bad request: body shorter than Content-Length.")
+
+    session_dir = os.path.join(real_base, folder_name)
+    target_path = os.path.join(session_dir, *rel_path.split("/"))
+    parent_dir = os.path.dirname(target_path)
+    tmp_path = None
+    try:
+        os.makedirs(parent_dir, exist_ok=True)
+        if os.name == "posix":
+            for dpath in (session_dir, parent_dir):
+                try:
+                    os.chmod(dpath, 0o700)
+                except OSError:
+                    pass
+        real_session = os.path.realpath(session_dir)
+        real_parent = os.path.realpath(parent_dir)
+        if not is_inside_folder(real_session, real_base, state.wsl):
+            return text_response(403, "Forbidden: history folder escapes base folder.")
+        if real_parent != real_session and not is_inside_folder(real_parent, real_session, state.wsl):
+            return text_response(403, "Forbidden: history subfolder escapes session folder.")
+
+        if write_mode == "append":
+            flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND
+            if hasattr(os, "O_NOFOLLOW"):
+                flags |= os.O_NOFOLLOW
+            fd = os.open(target_path, flags, 0o600)
+            try:
+                view = memoryview(body_bytes)
+                written = 0
+                while written < len(body_bytes):
+                    n = os.write(fd, view[written:])
+                    if n <= 0:
+                        raise OSError("short append write")
+                    written += n
+                os.fsync(fd)
+                if os.name == "posix":
+                    os.fchmod(fd, 0o600)
+            finally:
+                os.close(fd)
+            final_stat = os.stat(target_path)
+        else:
+            fd, tmp_path = tempfile.mkstemp(prefix=".marvin_hist_", suffix=".part", dir=real_parent)
+            try:
+                view = memoryview(body_bytes)
+                written = 0
+                while written < len(body_bytes):
+                    n = os.write(fd, view[written:])
+                    if n <= 0:
+                        raise OSError("short write")
+                    written += n
+                os.fsync(fd)
+                if os.name == "posix":
+                    os.fchmod(fd, 0o600)
+            finally:
+                os.close(fd)
+            os.replace(tmp_path, target_path)
+            tmp_path = None
+            final_stat = os.stat(target_path)
+            if final_stat.st_size != byte_count:
+                return text_response(500, f"History write verification failed ({final_stat.st_size} != {byte_count}).")
+    except OSError as exc:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        return text_response(500, f"Could not write history file ({exc.strerror or exc}).")
+
+    # Keep ~/.config/marvin/history_index.json synced when registration.json is written.
+    if rel_path == "registration.json" and folder_name.endswith("_marvin_reg"):
+        try:
+            reg_doc = json.loads(body_bytes.decode("utf-8"))
+            if isinstance(reg_doc, dict):
+                record_history_index_entry(session_dir, real_base, folder_name, reg_doc)
+        except (ValueError, UnicodeDecodeError):
+            pass
+
+    return json_response({
+        "ok": True,
+        "path": target_path,
+        "session_dir": session_dir,
+        "folder": folder_name,
+        "rel": rel_path,
+        "bytes": final_stat.st_size,
+        "verified": True,
+    })
+
+
+def history_discover_response(
+    state: LauncherState,
+    query: Dict[str, List[str]],
+) -> Tuple[int, List[Tuple[str, str]], Iterable[bytes]]:
+    """MARVIN 1.4: answer GET /api/history_discover?key=...
+
+    Discovers existing *_marvin_reg/registration.json folders in all allowed roots / opened-file
+    parent folders plus ~/.config/marvin/history_index.json so reopening any subset of images can
+    automatically offer to resume saved Registration cards.
+    """
+    del query
+    seen_dirs = set()
+    sessions = []
+
+    def try_add_session(session_dir: str, base_dir: str) -> None:
+        real_session = os.path.realpath(session_dir)
+        key = path_comparison_key(real_session, state.wsl)
+        if key in seen_dirs:
+            return
+        folder_name = os.path.basename(real_session)
+        if validate_history_folder_name(folder_name) is not None or not folder_name.endswith("_marvin_reg"):
+            return
+        reg_path = os.path.join(real_session, "registration.json")
+        if not os.path.isfile(reg_path):
+            return
+        try:
+            with open(reg_path, mode="r", encoding="utf-8") as reg_file:
+                reg_doc = json.load(reg_file)
+            if not isinstance(reg_doc, dict):
+                return
+            mtime_ms = os.path.getmtime(reg_path) * 1000.0
+        except (OSError, ValueError):
+            return
+        seen_dirs.add(key)
+        sessions.append({
+            "session_dir": real_session,
+            "base_dir": os.path.realpath(base_dir),
+            "folder": folder_name,
+            "updated": reg_doc.get("updated") or mtime_ms,
+            "registration": reg_doc,
+        })
+
+    # 1. Scan all allowed roots and opened-file parent directories.
+    scan_dirs = []
+    seen_scan = set()
+    for root in state.roots:
+        k = path_comparison_key(root.real_path, state.wsl)
+        if k not in seen_scan and os.path.isdir(root.real_path):
+            seen_scan.add(k)
+            scan_dirs.append(root.real_path)
+    for served in state.files:
+        pdir = os.path.dirname(served.real_path)
+        k = path_comparison_key(pdir, state.wsl)
+        if k not in seen_scan and os.path.isdir(pdir):
+            seen_scan.add(k)
+            scan_dirs.append(pdir)
+    for base_dir in scan_dirs:
+        try:
+            for entry in sorted(os.listdir(base_dir)):
+                if entry.endswith("_marvin_reg"):
+                    cand = os.path.join(base_dir, entry)
+                    if os.path.isdir(cand):
+                        try_add_session(cand, base_dir)
+        except OSError:
+            continue
+
+    # 2. Check ~/.config/marvin/history_index.json for sessions saved in custom writable folders (R1 A).
+    opened_paths = {path_comparison_key(f.real_path, state.wsl) for f in state.files}
+    opened_names = {f.name for f in state.files}
+    for idx_entry in load_history_index():
+        sdir = idx_entry.get("session_dir", "")
+        bdir = idx_entry.get("base_dir", os.path.dirname(sdir))
+        if not sdir or not os.path.isdir(sdir):
+            continue
+        allowed = save_folder_is_allowed(state, bdir)
+        if not allowed:
+            # Allow discovery if it directly references one of this session's opened files.
+            idx_paths = {path_comparison_key(os.path.realpath(p), state.wsl)
+                         for p in (idx_entry.get("file_paths") or []) if isinstance(p, str) and p}
+            idx_names = {n for n in (idx_entry.get("moving_name"), idx_entry.get("target_name")) if n}
+            if not (idx_paths & opened_paths) and not (idx_names & opened_names):
+                continue
+        try_add_session(sdir, bdir)
+
+    sessions.sort(key=lambda item: history_sort_timestamp(item.get("updated")), reverse=True)
+    return json_response({"ok": True, "sessions": sessions})
+
+
+def history_read_response(
+    state: LauncherState,
+    query: Dict[str, List[str]],
+    lowered_headers: Dict[str, str],
+) -> Tuple[int, List[Tuple[str, str]], Iterable[bytes]]:
+    """MARVIN 1.4: answer GET /api/history_read?dir=<session_dir>&rel=<rel>&key=..."""
+    raw_dir = first_query_value(query, "dir") or ""
+    rel_path = first_query_value(query, "rel") or ""
+    rel_err = validate_history_rel_path(rel_path)
+    if rel_err is not None:
+        return text_response(400, f"Bad request: {rel_err}")
+    real_session = resolve_folder_param(raw_dir, state.wsl)
+    if real_session is None or not os.path.isdir(real_session):
+        return text_response(404, "Not found: history session folder does not exist.")
+    folder_name = os.path.basename(real_session)
+    if validate_history_folder_name(folder_name) is not None:
+        return text_response(403, "Forbidden: not a MARVIN history folder.")
+    base_dir = os.path.dirname(real_session)
+    allowed = save_folder_is_allowed(state, base_dir)
+    if not allowed:
+        idx_dirs = {path_comparison_key(os.path.realpath(e.get("session_dir", "")), state.wsl)
+                    for e in load_history_index() if e.get("session_dir")}
+        if path_comparison_key(real_session, state.wsl) not in idx_dirs:
+            return text_response(403, "Forbidden: history folder is outside allowed roots.")
+    target_path = os.path.realpath(os.path.join(real_session, *rel_path.split("/")))
+    if not is_inside_folder(target_path, real_session, state.wsl):
+        return text_response(403, "Forbidden: requested history file escapes session folder.")
+    ctype = "application/json; charset=utf-8" if target_path.lower().endswith(".json") else "text/plain; charset=utf-8"
+    return file_response(target_path, ctype, os.path.basename(target_path), lowered_headers.get("range"))
+
+
 def respond(state: LauncherState, method: str, raw_path: str, headers,
             read_body: Optional[Callable[[int], bytes]] = None) -> Tuple[int, List[Tuple[str, str]], Iterable[bytes]]:
     """Answer one request.
@@ -2871,9 +3351,20 @@ def respond(state: LauncherState, method: str, raw_path: str, headers,
             return text_response(405, "Method not allowed: /api/save takes POST.",
                                  [("Allow", "POST")] if save_post_possible else [("Allow", "GET")])
         return save_volume_response(state, query, lowered_headers, read_body)
+    # MARVIN 1.4: POST /api/history_probe and POST /api/history_write for verified disk-backed history.
+    if route_path == "/api/history_probe":
+        if method != "POST" or not save_post_possible:
+            return text_response(405, "Method not allowed: /api/history_probe takes POST.",
+                                 [("Allow", "POST")] if save_post_possible else [("Allow", "GET")])
+        return history_probe_response(state, query)
+    if route_path == "/api/history_write":
+        if method != "POST" or not save_post_possible:
+            return text_response(405, "Method not allowed: /api/history_write takes POST.",
+                                 [("Allow", "POST")] if save_post_possible else [("Allow", "GET")])
+        return history_write_response(state, query, lowered_headers, read_body)
     # A POST to any other route (such as /api/list) returns 405 with Allow: GET.
     if method != "GET":
-        return text_response(405, "Method not allowed: only /api/png and /api/save take POST.", [("Allow", "GET")])
+        return text_response(405, "Method not allowed: only /api/png, /api/save and /api/history_* take POST.", [("Allow", "GET")])
     # 5. The routes. "/": the page.
     if route_path == "/":
         return file_response(state.page_path, "text/html; charset=utf-8", None, None)
@@ -2888,13 +3379,23 @@ def respond(state: LauncherState, method: str, raw_path: str, headers,
             png_name = os.path.basename(state.png_target.real_path)
         else:
             png_name = None
-        # The JSON answer (MARVIN 1.2 adds "save": bool; MARVIN 1.3 adds "save_check" and "browse").
+        # The JSON answer (MARVIN 1.2 adds "save"; 1.3 adds "save_check", "browse"; 1.4 adds "history").
         return json_response({"app": APP_NAME, "version": API_VERSION, "files": len(state.files),
                               "roots": root_display_paths, "png": png_name,
                               "view": state.view_bytes is not None, "tables": len(state.tables),
                               "save": save_post_possible,
                               "save_check": save_post_possible,
-                              "browse": True})
+                              "browse": True,
+                              "history": save_post_possible})
+    # MARVIN 1.4: GET /api/history_discover and GET /api/history_read for resuming saved registration sessions.
+    if route_path == "/api/history_discover":
+        if not save_post_possible:
+            return text_response(403, "Forbidden: history API is disabled on this launcher.")
+        return history_discover_response(state, query)
+    if route_path == "/api/history_read":
+        if not save_post_possible:
+            return text_response(403, "Forbidden: history API is disabled on this launcher.")
+        return history_read_response(state, query, lowered_headers)
     # MARVIN 1.3: "/api/save_check?dir=...&name=...&bytes=...": pre-flight permission & overwrite check.
     if route_path == "/api/save_check":
         if not save_post_possible:
@@ -3653,16 +4154,20 @@ class UpdateInfo:
         archive_bytes:   the archive's size in bytes (1 to MAX_UPDATE_ARCHIVE_BYTES).
         release_page:    the release's web page (shown to the user), or "".
         archive_address: where the archive is downloaded from (beside marvin_update.json).
+        urgency:         MARVIN 1.4: "normal" (default) or "critical" (re-prompts until updated).
+        message:         MARVIN 1.4: optional plain-text upgrade notice displayed prominently.
     """
 
     def __init__(self, version: str, archive_name: str, archive_sha256: str, archive_bytes: int,
-                 release_page: str, archive_address: str) -> None:
+                 release_page: str, archive_address: str, urgency: str = "normal", message: str = "") -> None:
         self.version = version
         self.archive_name = archive_name
         self.archive_sha256 = archive_sha256
         self.archive_bytes = archive_bytes
         self.release_page = release_page
         self.archive_address = archive_address
+        self.urgency = urgency if urgency in ("normal", "critical") else "normal"
+        self.message = message if isinstance(message, str) else ""
 
 
 def is_lowercase_hex(text: str, length: int) -> bool:
@@ -3711,6 +4216,11 @@ def read_update_info(info_address: str) -> UpdateInfo:
     # Only a web address is shown as the release page; anything else is dropped.
     if not isinstance(release_page, str) or not release_page.startswith("https://"):
         release_page = ""
+    # MARVIN 1.4: optional urgency ("normal" | "critical") and plain-text notice ("message").
+    raw_urgency = info.get("urgency", "normal")
+    urgency = raw_urgency if raw_urgency in ("normal", "critical") else "normal"
+    raw_message = info.get("message", "")
+    message = raw_message.strip()[:600] if isinstance(raw_message, str) else ""
     # The archive sits beside marvin_update.json: replace the address's last part by the archive's name.
     # `text.rsplit("/", 1)` cuts once at the last "/": ".../download/marvin_update.json" ->
     # [".../download", "marvin_update.json"]. On GitHub the result is
@@ -3720,7 +4230,7 @@ def read_update_info(info_address: str) -> UpdateInfo:
     archive_address = f"{address_folder}/{expected_archive_name}"
     # DEBUG CHECK: archive_address ends with "/marvin-<version>.tar.gz".
     return UpdateInfo(version, expected_archive_name, archive_sha256, archive_bytes, release_page,
-                      archive_address)
+                      archive_address, urgency=urgency, message=message)
 
 
 def ask_yes_no(question_lines: List[str], input_stream, output_stream) -> bool:
@@ -3892,8 +4402,8 @@ def install_update(program_folder: str, info: UpdateInfo) -> None:
 
 
 def run_update_check(program_folder: str, environment: Dict[str, str], explicit: bool, input_stream,
-                     output_stream) -> str:
-    """Check for a newer release and, after a yes, install it.
+                     output_stream, auto_apply: bool = False) -> str:
+    """Check for a newer release and, after a yes (or with auto_apply), install it.
 
     Parameters:
         program_folder: the copy to update (PROGRAM_FOLDER).
@@ -3901,6 +4411,8 @@ def run_update_check(program_folder: str, environment: Dict[str, str], explicit:
         explicit:       True for `marvin --update` (messages for every outcome, errors raised);
                         False for the automatic check (silent unless a newer version is offered).
         input_stream, output_stream: sys.stdin and sys.stdout (parameters for the tests).
+        auto_apply:     MARVIN 1.4: True when `--auto-update` or `"auto_update": true` in
+                        update_check.json installs verified updates without prompting yes/no.
     Returns:
         "updated", "declined", "current" (no newer version, or the newer one was refused before), or
         "failed" (automatic check only; the explicit check raises UpdateError instead).
@@ -3922,24 +4434,52 @@ def run_update_check(program_folder: str, environment: Dict[str, str], explicit:
         if explicit:
             print(f"marvin: MARVIN {MARVIN_VERSION} is the newest version.", file=output_stream)
         return "current"
-    # A version answered with "no" is not offered again by the automatic check (it is by --update).
-    if not explicit and state.get("declined_version") == info.version:
+    is_critical = info.urgency == "critical"
+    # MARVIN 1.4: normal updates respect a prior "no"; critical data-safety updates keep reminding on
+    # every launch until the copy is upgraded.
+    if not explicit and not is_critical and state.get("declined_version") == info.version:
         return "current"
     # `urllib.parse.urlsplit(address).hostname` = the computer named in the address ("github.com").
     host_name = urllib.parse.urlsplit(info.archive_address).hostname or info.archive_address
     # Megabytes with one decimal: 1234567 bytes -> "1.2 MB".
     size_text = f"{info.archive_bytes / 1e6:.1f} MB"
-    question_lines = [f"MARVIN {info.version} is available (you have {MARVIN_VERSION})."]
-    if info.release_page:
-        question_lines.append(f"What changed: {info.release_page}")
-    question_lines.append(f"Do you want to update? I will download {info.archive_name} ({size_text}) from "
-                          f"{host_name}, check its SHA-256 checksum, and replace the MARVIN files in {program_folder}.")
-    if not ask_yes_no(question_lines, input_stream, output_stream):
-        state["declined_version"] = info.version
-        write_update_state(program_folder, state)
-        print(f"Not updated. Type  marvin --update  to update later. To stop these questions, set "
-              f'"check_for_updates" to false in {update_state_path(program_folder)}', file=output_stream)
-        return "declined"
+    should_auto = bool(auto_apply or state.get("auto_update") is True)
+    if should_auto:
+        print(f"marvin: auto-updating MARVIN {MARVIN_VERSION} -> {info.version} ({size_text} from {host_name}, SHA-256 verified)...",
+              file=output_stream, flush=True)
+        if info.message:
+            print(f"  Notice: {info.message}", file=output_stream, flush=True)
+    else:
+        question_lines = []
+        if is_critical:
+            question_lines.append("========================================================================")
+            question_lines.append(f"IMPORTANT SAFETY UPDATE: MARVIN {info.version} is available (you have {MARVIN_VERSION}).")
+            if info.message:
+                question_lines.append(f"Reason: {info.message}")
+            question_lines.append("========================================================================")
+        else:
+            question_lines.append(f"MARVIN {info.version} is available (you have {MARVIN_VERSION}).")
+            if info.message:
+                question_lines.append(f"Notice: {info.message}")
+        if info.release_page:
+            question_lines.append(f"What changed: {info.release_page}")
+        question_lines.append(f"Do you want to update? I will download {info.archive_name} ({size_text}) from "
+                              f"{host_name}, check its SHA-256 checksum, and replace the MARVIN files in {program_folder}.")
+        if not ask_yes_no(question_lines, input_stream, output_stream):
+            if is_critical:
+                # Critical safety updates are NOT permanently silenced by "no": ask again next launch.
+                state["declined_version"] = None
+                state["last_check_seconds"] = None
+                write_update_state(program_folder, state)
+                print(f"Not updated. Because MARVIN {info.version} is marked as a critical safety update, "
+                      f"MARVIN will remind you again at the next launch. Run  marvin --update  any time.",
+                      file=output_stream)
+            else:
+                state["declined_version"] = info.version
+                write_update_state(program_folder, state)
+                print(f"Not updated. Type  marvin --update  to update later. To stop these questions, set "
+                      f'"check_for_updates" to false in {update_state_path(program_folder)}', file=output_stream)
+            return "declined"
     try:
         install_update(program_folder, info)
     except UpdateError as update_error:
@@ -3965,7 +4505,7 @@ def restart_with_new_program(program_folder: str, argv: List[str]) -> None:
     os.execv(sys.executable, [sys.executable, new_program_path, "--no-update-check"] + list(argv))
 
 
-def update_command(program_folder: str, environment: Dict[str, str]) -> int:
+def update_command(program_folder: str, environment: Dict[str, str], auto_apply: bool = False) -> int:
     """`marvin --update`: check now (also when checks are turned off or were done today), ask, stop.
 
     Returns:
@@ -3977,7 +4517,7 @@ def update_command(program_folder: str, environment: Dict[str, str]) -> int:
         print(f"marvin: {problem}", file=sys.stderr)
         return EXIT_INPUT_PROBLEM
     try:
-        run_update_check(program_folder, environment, True, sys.stdin, sys.stdout)
+        run_update_check(program_folder, environment, True, sys.stdin, sys.stdout, auto_apply=auto_apply)
     except UpdateError as update_error:
         print(f"marvin: {update_error}", file=sys.stderr)
         return EXIT_INPUT_PROBLEM
@@ -3996,7 +4536,8 @@ def automatic_update_check(program_folder: str, environment: Dict[str, str], arg
     if not automatic_check_wanted(arguments, environment, on_terminal, state, time.time()):
         return
     try:
-        outcome = run_update_check(program_folder, environment, False, sys.stdin, sys.stdout)
+        auto_flag = bool(getattr(arguments, "auto_update", False))
+        outcome = run_update_check(program_folder, environment, False, sys.stdin, sys.stdout, auto_apply=auto_flag)
     # `Exception` catches every ordinary error: a mistake in the update code must never stop the viewer.
     except Exception as unexpected_error:
         print(f"marvin: the update check stopped ({type(unexpected_error).__name__}: {unexpected_error}); "
@@ -4344,8 +4885,10 @@ def build_argument_parser() -> argparse.ArgumentParser:
                              f"copy of the source tree, two folders up; else the newest marvin*.html "
                              f"beside this program)")
     # type=int: argparse turns the text into a number and refuses text that is not one.
-    parser.add_argument("--port", type=int, default=0, metavar="N",
-                        help="port to listen on (default 0 = any free port)")
+    # MARVIN 1.4: None (omitted) tries PREFERRED_DEFAULT_PORT (18765) upward so browser storage stays on
+    # a stable origin across launches; `--port 0` explicitly requests any OS ephemeral port.
+    parser.add_argument("--port", type=int, default=None, metavar="N",
+                        help=f"port to listen on (default: try stable port {PREFERRED_DEFAULT_PORT}+; 0 = any free port)")
     # action="store_true": the option takes no value; it sets True when given, else False.
     parser.add_argument("--skip-missing", action="store_true",
                         help="open the files that exist instead of stopping with status 2")
@@ -4386,6 +4929,9 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--update", action="store_true",
                         help="check GitHub for a newer MARVIN now, ask before installing it, then stop "
                              "(copies made by install_marvin.sh only)")
+    parser.add_argument("--auto-update", action="store_true",
+                        help="install verified GitHub updates automatically without prompting yes/no "
+                             "(or set \"auto_update\": true in update_check.json)")
     parser.add_argument("--no-update-check", action="store_true",
                         help="no update check (and no move to your own copy) at this start (for good: "
                              "\"check_for_updates\": false in update_check.json, or MARVIN_NO_UPDATE_CHECK=1)")
@@ -4458,24 +5004,38 @@ def watch_for_picture(http_server, state: LauncherState, no_browser: bool, start
     http_server.shutdown()
 
 
-def run_server(state: LauncherState, requested_port: int, no_browser: bool,
+def run_server(state: LauncherState, requested_port: Optional[int], no_browser: bool,
                browser_command: Optional[str]) -> int:
     """Bind, print the address, open the browser, serve until Ctrl+C. Returns the exit status.
 
     MARVIN 1.1: with --png (state.png_target set) the server also stops by itself: exit status 0 once the
     picture is written, 3 when the page stayed silent for the idle timeout (see watch_for_picture).
+    MARVIN 1.4: when requested_port is None (--port omitted), tries PREFERRED_DEFAULT_PORT upward so
+    browser localStorage/IndexedDB stays on one stable origin across launches, falling back to port 0.
     """
-    # `try` because binding fails when the port is in use or not allowed.
-    try:
-        # ThreadingHTTPServer((address, port), handler class): binds the socket now and answers each
-        # connection in its own thread (so a large file does not block the page's other requests).
-        # Port 0 asks the operating system for any free port.
-        http_server = http.server.ThreadingHTTPServer((LOOPBACK_ADDRESS, requested_port), LauncherRequestHandler)
-    except OSError as bind_error:
-        # Say why, and what to do; status 2 (an input problem).
-        print(f"marvin_open: cannot listen on {LOOPBACK_ADDRESS}:{requested_port}: {bind_error.strerror}. "
-              f"Choose another --port (0 = any free port).", file=sys.stderr)
-        return EXIT_INPUT_PROBLEM
+    http_server = None
+    if requested_port is None:
+        for candidate in list(range(PREFERRED_DEFAULT_PORT, PREFERRED_DEFAULT_PORT + PREFERRED_PORT_ATTEMPTS)) + [0]:
+            try:
+                http_server = http.server.ThreadingHTTPServer((LOOPBACK_ADDRESS, candidate), LauncherRequestHandler)
+                break
+            except OSError:
+                continue
+        if http_server is None:
+            print(f"marvin_open: cannot bind any loopback port on {LOOPBACK_ADDRESS}.", file=sys.stderr)
+            return EXIT_INPUT_PROBLEM
+    else:
+        # `try` because binding fails when the port is in use or not allowed.
+        try:
+            # ThreadingHTTPServer((address, port), handler class): binds the socket now and answers each
+            # connection in its own thread (so a large file does not block the page's other requests).
+            # Port 0 asks the operating system for any free port.
+            http_server = http.server.ThreadingHTTPServer((LOOPBACK_ADDRESS, requested_port), LauncherRequestHandler)
+        except OSError as bind_error:
+            # Say why, and what to do; status 2 (an input problem).
+            print(f"marvin_open: cannot listen on {LOOPBACK_ADDRESS}:{requested_port}: {bind_error.strerror}. "
+                  f"Choose another --port (0 = any free port).", file=sys.stderr)
+            return EXIT_INPUT_PROBLEM
     # The real port (the chosen one, or the free one the system gave for 0); server_address = (ip, port).
     state.port = http_server.server_address[1]
     # The handler finds the state here (self.server.launcher_state).
@@ -4621,8 +5181,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     # parse_intermixed_args accepts PATHs on both sides of options ("a.mnc --list l.txt b.mnc"); for bad
     # options it prints the usage and exits with status 2 by itself.
     arguments = parser.parse_intermixed_args(argv)
-    # The port must be 0 (any) or a real port number.
-    if arguments.port < 0 or arguments.port > 65535:
+    # The port must be None (auto-stable), 0 (any), or a real port number.
+    if arguments.port is not None and (arguments.port < 0 or arguments.port > 65535):
         # `parser.error` prints the usage and the message and exits with status 2.
         parser.error("--port must be between 0 and 65535")
     # MARVIN 1.1: --overwrite only means something for --png.
@@ -4648,7 +5208,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if files_named:
             parser.error("--update opens no files; run it alone:  marvin --update")
         # `os.environ` holds the environment variables (MARVIN_UPDATE_URL for the tests).
-        return update_command(PROGRAM_FOLDER, os.environ)
+        return update_command(PROGRAM_FOLDER, os.environ, auto_apply=bool(arguments.auto_update))
     # The automatic check (at most once a day, only on a terminal, only in a copy made by
     # install_marvin.sh). It returns at once in all other cases; after an update the new program takes
     # over this process with the same arguments.

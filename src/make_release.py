@@ -223,9 +223,13 @@ def build_archive(version: str, file_paths: List[Tuple[str, str]], time_stamp: i
     return gzip_buffer.getvalue()
 
 
-def update_info_document(version: str, archive_bytes: bytes) -> Dict[str, object]:
-    """The contents of marvin_update.json for this archive (the fields marvin_open.py checks)."""
-    return {
+def update_info_document(version: str, archive_bytes: bytes, urgency: str = "normal", message: str = "") -> Dict[str, object]:
+    """The contents of marvin_update.json for this archive (the fields marvin_open.py checks).
+
+    MARVIN 1.4 adds optional `urgency` ("normal" | "critical") and `message` fields; MARVIN 1.3 ignores
+    unknown JSON keys so the file stays backward-compatible.
+    """
+    doc: Dict[str, object] = {
         "app": "MARVIN",
         "version": version,
         "archive": f"marvin-{version}.tar.gz",
@@ -234,6 +238,11 @@ def update_info_document(version: str, archive_bytes: bytes) -> Dict[str, object
         "archive_bytes": len(archive_bytes),
         "release_page": f"{REPOSITORY_ADDRESS}/releases/tag/v{version}",
     }
+    if urgency == "critical":
+        doc["urgency"] = "critical"
+    if message.strip():
+        doc["message"] = message.strip()
+    return doc
 
 
 def write_new_file(path: str, content: bytes) -> None:
@@ -256,6 +265,10 @@ def main() -> None:
                         help="a new or empty folder for marvin-<version>.tar.gz, marvin_update.json, marvin.html")
     parser.add_argument("--repository", default=default_repository, metavar="DIR",
                         help="the MARVIN repository (default: the one this script is in)")
+    parser.add_argument("--urgency", choices=["normal", "critical"], default="normal",
+                        help='update urgency written into marvin_update.json ("critical" warns loudly and re-prompts)')
+    parser.add_argument("--message", default="", metavar="TEXT",
+                        help="optional release notice shown by the updater (for critical safety fixes)")
     arguments = parser.parse_args()
     repository = os.path.abspath(arguments.repository)
 
@@ -289,7 +302,7 @@ def main() -> None:
     os.makedirs(output_folder, exist_ok=True)
 
     archive_bytes = build_archive(version, file_paths, time_stamp)
-    info_document = update_info_document(version, archive_bytes)
+    info_document = update_info_document(version, archive_bytes, urgency=arguments.urgency, message=arguments.message)
     # `json.dumps(..., indent=2, sort_keys=True)` = readable text with the keys in a fixed order.
     info_bytes = (json.dumps(info_document, indent=2, sort_keys=True) + "\n").encode("utf-8")
     write_new_file(os.path.join(output_folder, info_document["archive"]), archive_bytes)

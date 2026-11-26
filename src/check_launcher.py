@@ -855,9 +855,10 @@ def check_respond_and_redirect_page(launcher, tree: Dict[str, object]) -> None:
     # MARVIN 1.1: ping also names the picture (None without --png), the saved view and the table count.
     # MARVIN 1.2: ping also advertises "save": True for POST /api/save.
     # MARVIN 1.3: ping also advertises "save_check": True and "browse": True.
+    # MARVIN 1.4: ping also advertises "history": True for /api/history_*.
     check(status == 200 and ping == {"app": "marvin_open", "version": 1, "files": 0, "roots": [tree["root"]],
                                      "png": None, "view": False, "tables": 0, "save": True,
-                                     "save_check": True, "browse": True},
+                                     "save_check": True, "browse": True, "history": True},
           "respond() called directly with a dict of headers: /api/ping answers")
     # A wrong Host given with a lower-case header name.
     status, headers, body = launcher.respond(state, "GET", "/api/ping?key=unit-test-key", {"host": "evil.example:8766"})
@@ -1108,9 +1109,10 @@ def check_ping_list_and_files(tree: Dict[str, object], port: int, key: str) -> N
     # MARVIN 1.1: plus "png", "view" and "tables" (no --png, --view or --lut in this run).
     # MARVIN 1.2: plus "save": True for POST /api/save.
     # MARVIN 1.3: plus "save_check": True and "browse": True.
+    # MARVIN 1.4: plus "history": True.
     check(ping == {"app": "marvin_open", "version": 1, "files": 4, "roots": [tree["root"]],
                    "png": None, "view": False, "tables": 0, "save": True,
-                   "save_check": True, "browse": True},
+                   "save_check": True, "browse": True, "history": True},
           f"/api/ping content (got {ping})")
     # --- /api/list ---
     status, headers, body = http_request(port, "GET", api_target("list", key, {}))
@@ -1761,6 +1763,110 @@ def check_marvin13_safesave_and_browse(launcher, tree: Dict[str, object], python
     rc_use_r, out_use_r = run_command([python, LAUNCHER_PROGRAM, "--dry-run", "--page", tree["page"]], cfg_env)
     check(rc_save_r == 0 and rc_use_r == 0 and os.path.isfile(cfg_file) and f"root: {os.path.realpath(sub_dir)}" in out_use_r,
           "1.3 --save-root persists root in roots.json and subsequent runs load it automatically")
+
+
+def check_marvin14_history_and_updates(launcher, tree: Dict[str, object], python: str, environment: Dict[str, str]) -> None:
+    """MARVIN 1.4 (DOC_LEVEL=ULTRA): stable default port 18765, POST /api/history_probe,
+    POST /api/history_write (replace + append + mode 600 + byte verify + traversal/suffix guards),
+    GET /api/history_discover + history_index.json, GET /api/history_read, and make_release.py
+    critical urgency/message fields."""
+    # 1. Verify the stable default port constant is 18765 so browser origin storage persists across runs.
+    check(getattr(launcher, "PREFERRED_DEFAULT_PORT", None) == 18765,
+          f"1.4 PREFERRED_DEFAULT_PORT is 18765 (got {getattr(launcher, 'PREFERRED_DEFAULT_PORT', None)})")
+
+    # 2. Prepare synthetic writable, read-only, and outside-root folders inside the test temp tree.
+    root_dir = os.path.join(tree["base"], "marvin14_root")
+    ro_dir = os.path.join(root_dir, "readonly_dir")
+    outside_dir = os.path.join(tree["base"], "marvin14_outside")
+    os.makedirs(root_dir, exist_ok=True)
+    os.makedirs(ro_dir, exist_ok=True)
+    os.makedirs(outside_dir, exist_ok=True)
+    # Build a synthetic LauncherState with `root_dir` as its sole allowed root.
+    state = launcher.LauncherState(
+        files=[],
+        roots=[launcher.ServedRoot(os.path.realpath(root_dir), os.path.realpath(root_dir))],
+        key="k14",
+        page_path=tree["page"],
+        port=8798,
+        wsl=False,
+    )
+    host = {"Host": "127.0.0.1:8798"}
+    folder_name = "volume_ukbb_mnc_to_volume_target_nii_gz_marvin_reg"
+
+    # 3. POST /api/history_probe on a writable root folder must return `writable: True`.
+    q_probe = f"/api/history_probe?dir={urllib.parse.quote(root_dir)}&key=k14"
+    s, res = respond_json(launcher, state, "POST", q_probe, host, lambda n: b"")
+    check(s == 200 and res.get("writable") is True and res.get("ok") is True,
+          f"1.4 POST /api/history_probe allows writable folder (got {res})")
+
+    # 4. POST /api/history_probe outside `--root` must report `writable: False` with reason.
+    q_probe_out = f"/api/history_probe?dir={urllib.parse.quote(outside_dir)}&key=k14"
+    s_out, res_out = respond_json(launcher, state, "POST", q_probe_out, host, lambda n: b"")
+    check(s_out == 200 and res_out.get("writable") is False and "outside" in str(res_out.get("reason", "")).lower(),
+          f"1.4 POST /api/history_probe refuses outside-root folder (got {res_out})")
+
+    # 5. POST /api/history_probe on a read-only folder (POSIX non-root) must report `writable: False`.
+    if os.name == "posix" and os.geteuid() != 0:
+        os.chmod(ro_dir, 0o500)
+        try:
+            q_probe_ro = f"/api/history_probe?dir={urllib.parse.quote(ro_dir)}&key=k14"
+            s_ro, res_ro = respond_json(launcher, state, "POST", q_probe_ro, host, lambda n: b"")
+            check(s_ro == 200 and res_ro.get("writable") is False and bool(res_ro.get("reason")),
+                  f"1.4 POST /api/history_probe detects read-only folder (got {res_ro})")
+        finally:
+            os.chmod(ro_dir, 0o700)
+
+    # 6. POST /api/history_write: replace write (`registration.json`) + append (`steps.jsonl`).
+    reg_json_bytes = json.dumps({"kind": "marvin-registration-history", "pair_base": "volume_ukbb_mnc_to_volume_target_nii_gz", "moving": "volume_ukbb.mnc", "target": "volume_target.nii.gz"}).encode("utf-8")
+    q_w1 = f"/api/history_write?dir={urllib.parse.quote(root_dir)}&folder={urllib.parse.quote(folder_name)}&rel=registration.json&mode=replace&key=k14"
+    hdrs1 = {"Host": "127.0.0.1:8798", "Content-Type": "application/json", "Content-Length": str(len(reg_json_bytes))}
+    s_w1, r_w1 = respond_json(launcher, state, "POST", q_w1, hdrs1, lambda n, b=reg_json_bytes: b)
+    session_dir = os.path.join(root_dir, folder_name)
+    written_reg = os.path.join(session_dir, "registration.json")
+    mode_dir_ok = os.name != "posix" or (os.stat(session_dir).st_mode & 0o777) == 0o700
+    mode_file_ok = os.name != "posix" or (os.stat(written_reg).st_mode & 0o777) == 0o600
+    check(s_w1 == 200 and r_w1.get("ok") is True and r_w1.get("verified") is True and mode_dir_ok and mode_file_ok,
+          f"1.4 POST /api/history_write writes registration.json (mode 700/600, verified={r_w1.get('verified')})")
+
+    # Append two lines to `steps.jsonl` and verify both lines persist in order.
+    step1 = b'{"step":1,"what":"init"}\n'
+    step2 = b'{"step":2,"what":"nudge"}\n'
+    for line_bytes in (step1, step2):
+        q_ap = f"/api/history_write?dir={urllib.parse.quote(root_dir)}&folder={urllib.parse.quote(folder_name)}&rel=steps.jsonl&mode=append&key=k14"
+        h_ap = {"Host": "127.0.0.1:8798", "Content-Type": "application/octet-stream", "Content-Length": str(len(line_bytes))}
+        s_ap, r_ap = respond_json(launcher, state, "POST", q_ap, h_ap, lambda n, b=line_bytes: b)
+        check(s_ap == 200 and r_ap.get("ok") is True, "1.4 POST /api/history_write appends line to steps.jsonl")
+    steps_disk = open(os.path.join(session_dir, "steps.jsonl"), "rb").read()
+    check(steps_disk == step1 + step2, "1.4 steps.jsonl holds both appended NDJSON lines in order")
+
+    # 7. Path-traversal and invalid-suffix guards on /api/history_write.
+    q_bad_folder = f"/api/history_write?dir={urllib.parse.quote(root_dir)}&folder=not_a_history_dir&rel=steps.jsonl&mode=replace&key=k14"
+    s_bf, _ = respond_json(launcher, state, "POST", q_bad_folder, {"Host": "127.0.0.1:8798", "Content-Length": "2"}, lambda n: b"{}")
+    q_bad_trav = f"/api/history_write?dir={urllib.parse.quote(root_dir)}&folder={urllib.parse.quote(folder_name)}&rel=../escape.txt&mode=replace&key=k14"
+    s_bt, _ = respond_json(launcher, state, "POST", q_bad_trav, {"Host": "127.0.0.1:8798", "Content-Length": "2"}, lambda n: b"{}")
+    check(s_bf == 400 and s_bt == 400, f"1.4 POST /api/history_write rejects invalid folder suffix ({s_bf}) and traversal ({s_bt})")
+
+    # 8. GET /api/history_discover finds the session & GET /api/history_read reads registration.json back verbatim.
+    q_disc = "/api/history_discover?key=k14"
+    s_d, r_d = respond_json(launcher, state, "GET", q_disc, host)
+    sessions = r_d.get("sessions") or []
+    check(s_d == 200 and any(x.get("folder") == folder_name for x in sessions),
+          f"1.4 GET /api/history_discover finds {folder_name} ({len(sessions)} session(s))")
+    q_rd = f"/api/history_read?dir={urllib.parse.quote(session_dir)}&rel=registration.json&key=k14"
+    s_r, _, b_r = launcher.respond(state, "GET", q_rd, host)
+    check(s_r == 200 and b"".join(b_r) == reg_json_bytes,
+          "1.4 GET /api/history_read returns exact registration.json bytes")
+
+    # 9. make_release.py --urgency critical --message "..." writes urgency + message into marvin_update.json.
+    crit_dir = os.path.join(tree["base"], "release_critical_v14")
+    crit_msg = "Critical safety update: automatic registration history on disk."
+    rc_crit, out_crit = run_command([python, RELEASE_BUILDER, "--output", crit_dir, "--urgency", "critical", "--message", crit_msg], environment)
+    if rc_crit == 0:
+        crit_doc = read_json_file(os.path.join(crit_dir, "marvin_update.json"))
+        check(crit_doc.get("urgency") == "critical" and crit_doc.get("message") == crit_msg,
+              "1.4 make_release --urgency critical embeds urgency & message in marvin_update.json")
+    else:
+        check(False, f"1.4 make_release --urgency critical failed (rc={rc_crit}): {out_crit}")
 
 
 # =====================================================================================================
@@ -2831,6 +2937,7 @@ def main() -> None:
             ("MARVIN 1.1 server", check_marvin11_server, (tree, arguments.python, environment)),
             ("MARVIN 1.2 save", check_marvin12_save, (launcher, tree)),
             ("MARVIN 1.3 safe save & browse", check_marvin13_safesave_and_browse, (launcher, tree, arguments.python, environment)),
+            ("MARVIN 1.4 history & critical updates", check_marvin14_history_and_updates, (launcher, tree, arguments.python, environment)),
             ("install and updates", check_install_and_updates, (launcher, tree, arguments.python, environment)),
         ]
         # Run each section.

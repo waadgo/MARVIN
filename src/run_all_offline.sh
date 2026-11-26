@@ -192,12 +192,46 @@ for p in (view_p, png_p):
     mode = stat.S_IMODE(st.st_mode)
     assert mode == 0o600, f"{p} mode is {oct(mode)}, expected 0o600"
 doc = json.load(open(view_p, encoding="utf-8"))
-assert str(doc.get("app", "")).startswith("MARVIN 1.3") and doc.get("kind") == "marvin-view", doc.keys()
+assert str(doc.get("app", "")).startswith("MARVIN ") and doc.get("kind") == "marvin-view", doc.keys()
 with open(png_p, "rb") as f:
     assert f.read(8) == b"\x89PNG\r\n\x1a\n", "invalid PNG signature"
 print(f"v13 safeSave OK: view={os.path.getsize(view_p)}B png={os.path.getsize(png_p)}B mode=0600")
 PY
 echo "cli_v13save: $(tail -1 cli_v13save_off.txt)" >> all_results_offline.txt
+# MARVIN 1.4: disk-backed Register & Segmentation history, non-overlapping yellow failed-checkpoint
+# warning stack, selectable/copyable paths, collapsible Registration object cards + N1 A filenames,
+# Global View-Only Foreground/Background Mask, theme-independent high-DPI PNG export, independent
+# draggable Register label columns, and multi-volume Register Merged (Blend / Checkerboard / Toggle).
+run v14 v14 300
+V14_HIST_START=$(date +%s)
+run v14_launcher v14save 180 "PAGE=test.html?launcher=dp-test-launcher-key-v14&fresh=1"
+"$DP_PYTHON" - "$B/testout/v14_history" "$V14_HIST_START" > cli_v14history_off.txt 2>&1 <<'PY'
+import json, os, stat, sys
+folder, start = sys.argv[1], float(sys.argv[2])
+reg_dir = os.path.join(folder, "rB_nii_gz_to_rA_nii_gz_marvin_reg")
+req = [
+    os.path.join(reg_dir, "registration.json"),
+    os.path.join(reg_dir, "steps.jsonl"),
+    os.path.join(reg_dir, "latest.xfm"),
+    os.path.join(reg_dir, "landmarks.tag"),
+    os.path.join(reg_dir, "checkpoints", "step_0001.json"),
+]
+for p in req:
+    assert os.path.isfile(p), f"missing {p}"
+    st = os.stat(p)
+    assert st.st_mtime >= start - 1, f"{p} was not written during this run"
+    assert st.st_size > 10, f"{p} unexpectedly tiny ({st.st_size} B)"
+    mode = stat.S_IMODE(st.st_mode)
+    assert mode == 0o600, f"{p} mode is {oct(mode)}, expected 0o600"
+meta = json.load(open(req[0], encoding="utf-8"))
+assert meta.get("schema") == "marvin-registration-v1" and meta.get("folderName") == "rB_nii_gz_to_rA_nii_gz_marvin_reg", meta
+lines = [json.loads(x) for x in open(req[1], encoding="utf-8") if x.strip()]
+assert len(lines) >= 1, "steps.jsonl is empty"
+xfm_txt = open(req[2], encoding="utf-8").read()
+assert "MNI Transform File" in xfm_txt and "Linear_Transform" in xfm_txt, "latest.xfm invalid"
+print(f"v14 history OK: {len(req)} files, {len(lines)} step(s), mode=0600")
+PY
+echo "cli_v14history: $(tail -1 cli_v14history_off.txt)" >> all_results_offline.txt
 # v5.0d (stage D, WP5): thin-plate splines in the page (the type, Apply as a warp drawn in Display and Merged,
 # live with the landmarks, Undo, the WARPED mark, Save / load .xfm, Resample & save, a TIME line); it uploads
 # testout/tps/ for check_tps.py below

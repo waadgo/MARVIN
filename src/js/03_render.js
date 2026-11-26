@@ -240,6 +240,8 @@
         }
         if (sp.renderSlice) sp.renderSlice(v, v.img32, W, H, off, su, sv, a, s);
         else renderSliceInto(v.img32, W, H, off, su, sv, a, s, sp);
+        // MARVIN 1.4: apply optional global view-only foreground/background render mask (40_viewmask.js)
+        if (typeof viewMaskApplyToSlice === "function") viewMaskApplyToSlice(v, v.img32, W, H, a, s, sp);
         v.baseCtx.putImageData(v.img, 0, 0);
       }
 
@@ -306,7 +308,7 @@
         v.dpr = dpr;
         const ctx = v.ctx;
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.fillStyle = SLICE_FILL;
+        ctx.fillStyle = typeof viewMaskFillStyle === "function" ? viewMaskFillStyle() : SLICE_FILL;
         ctx.fillRect(0, 0, cssW, cssH);
         const m = computeViewMetrics(v);
         if (v.base) {
@@ -557,8 +559,9 @@
         };
         const obs = typeof dpcLetterObstacles === "function" ? dpcLetterObstacles(v) : null;
         if (obs) for (const side of Object.keys(boxes)) moveLetterPastParts(boxes[side], side, obs.parts, w, h);
-        ctx.fillStyle = "rgba(253, 224, 71, 0.92)";
-        ctx.shadowColor = "rgba(0, 0, 0, 0.95)";
+        const lightBg = typeof viewMaskIsLightBg === "function" && viewMaskIsLightBg();
+        ctx.fillStyle = lightBg ? "rgba(15, 23, 42, 0.94)" : "rgba(253, 224, 71, 0.92)";
+        ctx.shadowColor = lightBg ? "rgba(255, 255, 255, 0.90)" : "rgba(0, 0, 0, 0.95)";
         ctx.shadowBlur = 3;
         const b = boxes;
         ctx.textBaseline = "middle";

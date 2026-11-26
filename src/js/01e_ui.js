@@ -492,15 +492,43 @@
         if (t && t.classList.contains("dp-toast-active")) placeToastBox(t);
       });
 
-      // MARVIN 1.2: announcements appear in a small fixed-height box in the bottom strip
-      // (placeToastBox above), never over the views. Keeps id="toastBanner", the opacity 1 -> 0 timing
-      // (longer for long messages and action buttons) and the optional <button data-toast-act>, so callers and
-      // tests work in both the Mouse and the Touch layout. The message is a <span class="dp-toast-msg"> (cut
-      // after 2 lines in the Mouse layout, 1 in the Touch layout); the box's tip (title) has the whole text.
-      // t.textContent stays "message" or "message label" as before (tests_v11.js and tests_v50ui.js read it).
+      // MARVIN 1.2 + MARVIN 1.4: announcements appear in a small fixed-height box in the bottom strip
+      // (placeToastBox above), never over the views. Keeps id="toastBanner", the opacity 1 -> 0 timing,
+      // and the optional <button data-toast-act>.
+      // MARVIN 1.4 upgrades:
+      //   - Message text is selectable (`user-select: text` in css/ui50.css) so users can highlight & copy paths.
+      //   - Auto-hide timer pauses while hovering `#toastBanner` or while text inside it is selected.
+      //   - Automatically detects saved file/folder paths (or `opts.copyPath`), records them in
+      //     `recentSavedPaths`, and attaches a compact SVG icon Copy button (`data-toast-copy`) with
+      //     zero inner text nodes so `#toastBanner.textContent` stays byte-identical for legacy checks.
+      const TOAST_COPY_SVG = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`;
+      function toastSelectionInside(t) {
+        try {
+          const sel = window.getSelection && window.getSelection();
+          if (!sel || sel.isCollapsed || !sel.anchorNode) return false;
+          return t.contains(sel.anchorNode) || (sel.focusNode && t.contains(sel.focusNode));
+        } catch (err) {
+          return false;
+        }
+      }
+      function bindToastHoverPause(t) {
+        if (!t || t._hoverBound) return;
+        t._hoverBound = true;
+        t.addEventListener("mouseenter", () => {
+          t._hovered = true;
+          clearTimeout(t._timer);
+        });
+        t.addEventListener("mouseleave", () => {
+          t._hovered = false;
+          if (!t.classList.contains("dp-toast-active")) return;
+          if (toastSelectionInside(t)) return;
+          if (typeof t._scheduleHide === "function") t._scheduleHide(2200);
+        });
+      }
       function showToast(msg, opts = {}) {
         const t = document.getElementById("toastBanner");
         if (!t) return;
+        bindToastHoverPause(t);
         const text = String(msg ?? "");
         t.textContent = "";
         const msgEl = document.createElement("span");
@@ -508,6 +536,31 @@
         msgEl.textContent = text;
         t.append(msgEl);
         t.title = text;
+        const copyPath =
+          (opts && typeof opts.copyPath === "string" && opts.copyPath.trim()) ||
+          (typeof extractPathFromText === "function" ? extractPathFromText(text) : "");
+        if (copyPath && typeof recordSavedPath === "function") {
+          recordSavedPath(copyPath, text.slice(0, 80));
+        }
+        if (copyPath) {
+          const cb = document.createElement("button");
+          cb.type = "button";
+          cb.className = "dp-toast-copy";
+          cb.dataset.toastCopy = copyPath;
+          cb.title = `Copy path: ${copyPath}`;
+          cb.setAttribute("aria-label", `Copy path ${copyPath}`);
+          cb.innerHTML = TOAST_COPY_SVG;
+          cb.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            if (typeof copyPathToClipboard === "function") {
+              copyPathToClipboard(copyPath).then((ok) => {
+                cb.classList.toggle("dp-toast-copied", !!ok);
+                setTimeout(() => cb.classList.remove("dp-toast-copied"), 1400);
+              });
+            }
+          });
+          t.append(cb);
+        }
         const act = opts && opts.action && typeof opts.action.run === "function" ? opts.action : null;
         t.classList.toggle("dp-toast-has-act", !!act);
         if (act) {
@@ -532,16 +585,24 @@
         t.style.opacity = "1";
         t.style.pointerEvents = "auto";
         clearTimeout(t._timer);
-        const ms = Math.min(10000, Math.max(act ? 8000 : 2200, 1000 + text.length * 45));
-        t._timer = setTimeout(() => {
-          t.classList.remove("dp-toast-active");
-          document.body.classList.remove("dp-toast-shown");
-          t.style.opacity = "0";
-          t.style.pointerEvents = "none";
-          if (act) {
-            const btn = t.querySelector("[data-toast-act]");
-            if (btn) btn.remove();
-            t.classList.remove("dp-toast-has-act");
-          }
-        }, ms);
+        const ms = Math.min(10000, Math.max(act ? 8000 : copyPath ? 4500 : 2200, 1000 + text.length * 45));
+        t._scheduleHide = (delay) => {
+          clearTimeout(t._timer);
+          t._timer = setTimeout(() => {
+            if (t._hovered || toastSelectionInside(t)) {
+              t._scheduleHide(1800);
+              return;
+            }
+            t.classList.remove("dp-toast-active");
+            document.body.classList.remove("dp-toast-shown");
+            t.style.opacity = "0";
+            t.style.pointerEvents = "none";
+            if (act) {
+              const btn = t.querySelector("[data-toast-act]");
+              if (btn) btn.remove();
+              t.classList.remove("dp-toast-has-act");
+            }
+          }, delay);
+        };
+        t._scheduleHide(ms);
       }
