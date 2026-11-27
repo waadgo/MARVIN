@@ -323,7 +323,7 @@ APP_NAME = "marvin_open"
 # The MARVIN release this program belongs to (the same number as CITATION.cff; src/make_release.py
 # refuses to build a release when they differ, and src/check_launcher.py checks it). `marvin --version`
 # prints it, and the update check (section 13b) compares it with the newest release.
-MARVIN_VERSION = "1.4"
+MARVIN_VERSION = "1.5"
 
 # Section 13b (updates). The newest release's information file. GitHub answers an address of the form
 # .../releases/latest/download/<file name> with a redirection to that file of the newest release, so this
@@ -466,7 +466,9 @@ PREFERRED_PORT_ATTEMPTS = 50
 # launcher history API (/api/history_probe, /api/history_write, /api/history_discover, /api/history_read).
 DEFAULT_HISTORY_INDEX_REL = os.path.join(".config", "marvin", "history_index.json")
 MAX_HISTORY_WRITE_BYTES = 128 << 20
-HISTORY_FOLDER_SUFFIXES = ("_marvin_reg", "_seg")
+# MARVIN 1.5: add `_marvin_tags` alongside `_marvin_reg` and `_seg` so Display tag points
+# (`Tags_for_MarvinDisplay.tag` + `tags.json` + `steps.jsonl`) auto-save with the same verified pipeline.
+HISTORY_FOLDER_SUFFIXES = ("_marvin_reg", "_marvin_tags", "_seg")
 ALLOWED_HISTORY_EXTENSIONS = (
     ".json", ".jsonl", ".xfm", ".tag", ".txt",
     ".nii", ".nii.gz", ".mnc", ".mnc.gz",
@@ -2902,15 +2904,17 @@ def save_history_index(entries: List[dict]) -> None:
 
 
 def record_history_index_entry(session_dir: str, base_dir: str, folder_name: str, registration_doc: dict) -> None:
-    """Upsert one registration history session entry in ~/.config/marvin/history_index.json."""
+    """Upsert one registration or Display-tag history session entry in ~/.config/marvin/history_index.json."""
     real_session = os.path.realpath(session_dir)
     entries = load_history_index()
+    is_tags = folder_name.endswith("_marvin_tags")
     moving = registration_doc.get("moving") if isinstance(registration_doc.get("moving"), dict) else {}
     target = registration_doc.get("target") if isinstance(registration_doc.get("target"), dict) else {}
+    scan = registration_doc.get("scan") if isinstance(registration_doc.get("scan"), dict) else {}
     files_meta = registration_doc.get("files") if isinstance(registration_doc.get("files"), list) else []
     fingerprints = []
     file_paths = []
-    for item in [moving, target] + [x for x in files_meta if isinstance(x, dict)]:
+    for item in [moving, target, scan] + [x for x in files_meta if isinstance(x, dict)]:
         fp = item.get("fingerprint")
         if isinstance(fp, str) and fp and fp not in fingerprints:
             fingerprints.append(fp)
@@ -2921,13 +2925,15 @@ def record_history_index_entry(session_dir: str, base_dir: str, folder_name: str
     if not isinstance(updated_val, (int, float)):
         updated_val = time.time() * 1000.0
     record = {
+        "kind": "tags" if is_tags else "reg",
         "session_dir": real_session,
         "base_dir": os.path.realpath(base_dir),
         "folder": folder_name,
         "id": str(registration_doc.get("id") or folder_name),
-        "pair_key": str(registration_doc.get("pairKey") or folder_name),
+        "pair_key": str(registration_doc.get("pairKey") or registration_doc.get("pair_key") or folder_name),
         "moving_name": str(moving.get("fileName") or moving.get("name") or ""),
         "target_name": str(target.get("fileName") or target.get("name") or ""),
+        "scan_name": str(scan.get("fileName") or scan.get("name") or ""),
         "fingerprints": fingerprints,
         "file_paths": file_paths,
         "updated": updated_val,
@@ -2937,8 +2943,34 @@ def record_history_index_entry(session_dir: str, base_dir: str, folder_name: str
     save_history_index(kept)
 
 
+def history_session_is_allowed(state: LauncherState, real_base: str, folder_name: Optional[str] = None) -> bool:
+    """Return True when `real_base` (and optional `folder_name`) is writable by MARVIN history.
+
+    Allows:
+      1. Any folder allowed by `save_folder_is_allowed(state, real_base)` (opened file folders or `--root`).
+      2. MARVIN 1.5 fix: an existing session already registered in `~/.config/marvin/history_index.json`
+         (so clicking Continue on a session saved earlier in a custom folder never hits HTTP 403 on write).
+    """
+    if save_folder_is_allowed(state, real_base):
+        return True
+    entries = load_history_index()
+    if folder_name:
+        want_session = path_comparison_key(os.path.realpath(os.path.join(real_base, folder_name)), state.wsl)
+        for item in entries:
+            sdir = item.get("session_dir", "")
+            if sdir and path_comparison_key(os.path.realpath(sdir), state.wsl) == want_session:
+                return True
+        return False
+    want_base = path_comparison_key(os.path.realpath(real_base), state.wsl)
+    for item in entries:
+        bdir = item.get("base_dir", "")
+        if bdir and path_comparison_key(os.path.realpath(bdir), state.wsl) == want_base:
+            return True
+    return False
+
+
 def validate_history_folder_name(folder_name: str) -> Optional[str]:
-    """Validate that `folder_name` is a single safe MARVIN history folder (*_marvin_reg or *_seg)."""
+    """Validate that `folder_name` is a single safe MARVIN history folder (*_marvin_reg, *_marvin_tags, or *_seg)."""
     if not folder_name or folder_name.strip() != folder_name:
         return "History folder name must not be empty or have leading/trailing spaces."
     if len(folder_name) > 180:
@@ -2946,7 +2978,7 @@ def validate_history_folder_name(folder_name: str) -> Optional[str]:
     if "\x00" in folder_name or "/" in folder_name or "\\" in folder_name or folder_name.startswith("."):
         return "History folder name must be a single plain directory name."
     if not folder_name.endswith(HISTORY_FOLDER_SUFFIXES):
-        return "History folder name must end with _marvin_reg or _seg."
+        return "History folder name must end with _marvin_reg, _marvin_tags, or _seg."
     for ch in folder_name:
         if not (ch.isalnum() or ch in ("_", "-", ".")):
             return "History folder name contains disallowed characters."
@@ -3017,7 +3049,7 @@ def history_probe_response(
     if not os.path.isdir(real_dir):
         return json_response({"ok": False, "writable": False, "dir": real_dir, "free_bytes": None,
                               "reason": f"Folder does not exist: {real_dir}"})
-    if not save_folder_is_allowed(state, real_dir):
+    if not history_session_is_allowed(state, real_dir):
         return json_response({"ok": False, "writable": False, "dir": real_dir, "free_bytes": None,
                               "reason": "Folder is outside opened file folders and --root folders."})
     free_bytes: Optional[int] = None
@@ -3041,18 +3073,19 @@ def history_write_response(
     lowered_headers: Dict[str, str],
     read_body: Optional[Callable[[int], bytes]],
 ) -> Tuple[int, List[Tuple[str, str]], Iterable[bytes]]:
-    """MARVIN 1.4: answer POST /api/history_write?dir=...&folder=...&rel=...&mode=replace|append&key=...
+    """MARVIN 1.4 / 1.5: answer POST /api/history_write?dir=...&folder=...&rel=...&mode=replace|append|delete&key=...
 
-    Writes or appends a file inside `<dir>/<folder>/<rel>` where `<dir>` is an allowed folder and
-    `<folder>` ends with `_marvin_reg` or `_seg`. Uses mode 700 directories, mode 600 files, atomic
-    write+fsync+rename for replace mode, and post-write byte verification.
+    Writes, appends, or safely unlinks a file inside `<dir>/<folder>/<rel>` where `<dir>` is an
+    allowed folder (or indexed history session folder) and `<folder>` ends with `_marvin_reg`,
+    `_marvin_tags`, or `_seg`. Uses mode 700 directories, mode 600 files, atomic write+fsync+rename
+    for replace mode, and post-write byte verification.
     """
     raw_dir = first_query_value(query, "dir") or ""
     folder_name = first_query_value(query, "folder") or ""
     rel_path = first_query_value(query, "rel") or ""
     write_mode = (first_query_value(query, "mode") or "replace").strip().lower()
-    if write_mode not in ("replace", "append"):
-        return text_response(400, "Bad request: mode must be replace or append.")
+    if write_mode not in ("replace", "append", "delete"):
+        return text_response(400, "Bad request: mode must be replace, append, or delete.")
     folder_err = validate_history_folder_name(folder_name)
     if folder_err is not None:
         return text_response(400, f"Bad request: {folder_err}")
@@ -3062,8 +3095,56 @@ def history_write_response(
     real_base = resolve_folder_param(raw_dir, state.wsl)
     if real_base is None or not os.path.isdir(real_base):
         return text_response(404, "Not found: base history folder does not exist.")
-    if not save_folder_is_allowed(state, real_base):
+    if not history_session_is_allowed(state, real_base, folder_name):
         return text_response(403, "Forbidden: base history folder is outside allowed roots.")
+
+    session_dir = os.path.join(real_base, folder_name)
+    target_path = os.path.join(session_dir, *rel_path.split("/"))
+
+    # MARVIN 1.5: safe idempotent delete inside validated history session folder (clears stale .tag files).
+    if write_mode == "delete":
+        length_text = lowered_headers.get("content-length")
+        if length_text is not None and is_ascii_decimal(length_text):
+            byte_count = int(length_text)
+            if byte_count > 0 and read_body is not None:
+                read_body(min(byte_count, 4096))
+        if not os.path.isdir(session_dir):
+            return json_response({
+                "ok": True,
+                "deleted": False,
+                "path": target_path,
+                "session_dir": session_dir,
+                "folder": folder_name,
+                "rel": rel_path,
+                "bytes": 0,
+                "verified": True,
+            })
+        real_session = os.path.realpath(session_dir)
+        if not is_inside_folder(real_session, real_base, state.wsl):
+            return text_response(403, "Forbidden: history folder escapes base folder.")
+        if os.path.islink(target_path):
+            return text_response(403, "Forbidden: refusing to delete symlink inside history folder.")
+        real_parent = os.path.realpath(os.path.dirname(target_path))
+        if real_parent != real_session and not is_inside_folder(real_parent, real_session, state.wsl):
+            return text_response(403, "Forbidden: history subfolder escapes session folder.")
+        deleted = False
+        try:
+            if os.path.isfile(target_path):
+                os.unlink(target_path)
+                deleted = True
+        except OSError as exc:
+            return text_response(500, f"Could not remove stale history file ({exc.strerror or exc}).")
+        return json_response({
+            "ok": True,
+            "deleted": deleted,
+            "path": target_path,
+            "session_dir": session_dir,
+            "folder": folder_name,
+            "rel": rel_path,
+            "bytes": 0,
+            "verified": True,
+        })
+
     length_text = lowered_headers.get("content-length")
     if length_text is None or not is_ascii_decimal(length_text):
         return text_response(411, "Length required: Content-Length must be a decimal byte count.")
@@ -3077,8 +3158,6 @@ def history_write_response(
     if len(body_bytes) != byte_count:
         return text_response(400, "Bad request: body shorter than Content-Length.")
 
-    session_dir = os.path.join(real_base, folder_name)
-    target_path = os.path.join(session_dir, *rel_path.split("/"))
     parent_dir = os.path.dirname(target_path)
     tmp_path = None
     try:
@@ -3143,8 +3222,10 @@ def history_write_response(
                 pass
         return text_response(500, f"Could not write history file ({exc.strerror or exc}).")
 
-    # Keep ~/.config/marvin/history_index.json synced when registration.json is written.
-    if rel_path == "registration.json" and folder_name.endswith("_marvin_reg"):
+    # Keep ~/.config/marvin/history_index.json synced when registration.json or tags.json is written.
+    if (rel_path == "registration.json" and folder_name.endswith("_marvin_reg")) or (
+        rel_path == "tags.json" and folder_name.endswith("_marvin_tags")
+    ):
         try:
             reg_doc = json.loads(body_bytes.decode("utf-8"))
             if isinstance(reg_doc, dict):
@@ -3167,15 +3248,16 @@ def history_discover_response(
     state: LauncherState,
     query: Dict[str, List[str]],
 ) -> Tuple[int, List[Tuple[str, str]], Iterable[bytes]]:
-    """MARVIN 1.4: answer GET /api/history_discover?key=...
+    """MARVIN 1.4 / 1.5: answer GET /api/history_discover?key=...
 
-    Discovers existing *_marvin_reg/registration.json folders in all allowed roots / opened-file
-    parent folders plus ~/.config/marvin/history_index.json so reopening any subset of images can
-    automatically offer to resume saved Registration cards.
+    Discovers existing *_marvin_reg/registration.json and *_marvin_tags/tags.json folders in all
+    allowed roots / opened-file parent folders plus ~/.config/marvin/history_index.json so reopening
+    any subset of images can automatically offer to resume saved Registration cards and Display tags.
     """
     del query
     seen_dirs = set()
     sessions = []
+    tag_sessions = []
 
     def try_add_session(session_dir: str, base_dir: str) -> None:
         real_session = os.path.realpath(session_dir)
@@ -3183,27 +3265,48 @@ def history_discover_response(
         if key in seen_dirs:
             return
         folder_name = os.path.basename(real_session)
-        if validate_history_folder_name(folder_name) is not None or not folder_name.endswith("_marvin_reg"):
+        if validate_history_folder_name(folder_name) is not None:
             return
-        reg_path = os.path.join(real_session, "registration.json")
-        if not os.path.isfile(reg_path):
-            return
-        try:
-            with open(reg_path, mode="r", encoding="utf-8") as reg_file:
-                reg_doc = json.load(reg_file)
-            if not isinstance(reg_doc, dict):
+        if folder_name.endswith("_marvin_reg"):
+            manifest_path = os.path.join(real_session, "registration.json")
+            if not os.path.isfile(manifest_path):
                 return
-            mtime_ms = os.path.getmtime(reg_path) * 1000.0
-        except (OSError, ValueError):
-            return
-        seen_dirs.add(key)
-        sessions.append({
-            "session_dir": real_session,
-            "base_dir": os.path.realpath(base_dir),
-            "folder": folder_name,
-            "updated": reg_doc.get("updated") or mtime_ms,
-            "registration": reg_doc,
-        })
+            try:
+                with open(manifest_path, mode="r", encoding="utf-8") as reg_file:
+                    reg_doc = json.load(reg_file)
+                if not isinstance(reg_doc, dict):
+                    return
+                mtime_ms = os.path.getmtime(manifest_path) * 1000.0
+            except (OSError, ValueError):
+                return
+            seen_dirs.add(key)
+            sessions.append({
+                "session_dir": real_session,
+                "base_dir": os.path.realpath(base_dir),
+                "folder": folder_name,
+                "updated": reg_doc.get("updated") or mtime_ms,
+                "registration": reg_doc,
+            })
+        elif folder_name.endswith("_marvin_tags"):
+            manifest_path = os.path.join(real_session, "tags.json")
+            if not os.path.isfile(manifest_path):
+                return
+            try:
+                with open(manifest_path, mode="r", encoding="utf-8") as tag_file:
+                    tag_doc = json.load(tag_file)
+                if not isinstance(tag_doc, dict):
+                    return
+                mtime_ms = os.path.getmtime(manifest_path) * 1000.0
+            except (OSError, ValueError):
+                return
+            seen_dirs.add(key)
+            tag_sessions.append({
+                "session_dir": real_session,
+                "base_dir": os.path.realpath(base_dir),
+                "folder": folder_name,
+                "updated": tag_doc.get("updated") or mtime_ms,
+                "tags": tag_doc,
+            })
 
     # 1. Scan all allowed roots and opened-file parent directories.
     scan_dirs = []
@@ -3222,7 +3325,7 @@ def history_discover_response(
     for base_dir in scan_dirs:
         try:
             for entry in sorted(os.listdir(base_dir)):
-                if entry.endswith("_marvin_reg"):
+                if entry.endswith("_marvin_reg") or entry.endswith("_marvin_tags"):
                     cand = os.path.join(base_dir, entry)
                     if os.path.isdir(cand):
                         try_add_session(cand, base_dir)
@@ -3242,13 +3345,17 @@ def history_discover_response(
             # Allow discovery if it directly references one of this session's opened files.
             idx_paths = {path_comparison_key(os.path.realpath(p), state.wsl)
                          for p in (idx_entry.get("file_paths") or []) if isinstance(p, str) and p}
-            idx_names = {n for n in (idx_entry.get("moving_name"), idx_entry.get("target_name")) if n}
-            if not (idx_paths & opened_paths) and not (idx_names & opened_names):
+            idx_names = {n for n in (idx_entry.get("moving_name"), idx_entry.get("target_name"), idx_entry.get("scan_name")) if n}
+            if idx_paths:
+                if not (idx_paths & opened_paths):
+                    continue
+            elif not (idx_names & opened_names):
                 continue
         try_add_session(sdir, bdir)
 
     sessions.sort(key=lambda item: history_sort_timestamp(item.get("updated")), reverse=True)
-    return json_response({"ok": True, "sessions": sessions})
+    tag_sessions.sort(key=lambda item: history_sort_timestamp(item.get("updated")), reverse=True)
+    return json_response({"ok": True, "sessions": sessions, "tag_sessions": tag_sessions})
 
 
 def history_read_response(

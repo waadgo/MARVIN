@@ -43,16 +43,18 @@
       // as long as nothing else was done in between. `what` is the kind (the same kind merges;
       // kinds with a time in them never merge), `label` the text of the step in the list.
       // Returns the step (a drag keeps it, to drop it when the drag is cancelled).
-      function alignPushUndo(L, what, label = alignStepLabel(what, L)) {
+      function alignPushUndo(L, what, label = alignStepLabel(what, L), opts = {}) {
         const x = L.xfm,
           now = performance.now();
         if (x.lastWhat === what && now - (x.lastAt || 0) < 800 && recLastIs("xfm", L)) {
           x.lastAt = now;
-          return recUI.steps[recUI.pos - 1];
+          const existing = recUI.steps[recUI.pos - 1];
+          if (opts.deferCommit && typeof recTouchPending === "function") recTouchPending(existing, 350);
+          return existing;
         }
         x.lastWhat = what;
         x.lastAt = now;
-        const step = recPush("xfm", label, L);
+        const step = recPush("xfm", label, L, opts);
         // v5.0d (stage D, WP5): a change of the transform replaces a thin-plate spline warp of L (the
         // step above saved it, so Undo brings it back; warpDropForTransform, 23_warp.js)
         if (typeof warpDropForTransform === "function") warpDropForTransform(L, what);
@@ -66,8 +68,12 @@
         const names = { nudge: "keyboard move", spin: "keyboard rotate", matrix: "new matrix", reset: "reset to the file position", bake: "bake", centre: "rotation centre", copy: "copied transform", drag: "drag" };
         return names[kind] || kind;
       }
-      function alignChanged(L, what, { log = true } = {}) {
+      function alignChanged(L, what, { log = true, skipChain = false } = {}) {
+        const prevT = L && L.T ? m4Copy(L.T) : null;
         updateLayerMatrices();
+        if (!skipChain && L && prevT && typeof regObjPropagateChain === "function") {
+          regObjPropagateChain(L, prevT);
+        }
         markViewsDirty();
         renderLayersPanelSoon();
         alignPanelRefresh();
@@ -93,22 +99,29 @@
         clearTimeout(L.xfm.folderTimer);
         L.xfm.folderTimer = setTimeout(() => {
           L.xfm.folderTimer = 0;
-          const M = R ? m4Mul(m4Inv(R.T), L.T) : L.T;
-          // MARVIN 1.4 (N1 A): unambiguous extension-preserving pair filename inside project transforms/.
+          // MARVIN 1.4 / 1.5: use alignTransformText so thin-plate spline warps write the real spline .xfm.
           const pairBase = typeof regPairBaseName === "function" ? regPairBaseName(L, R) : `${fileBase(L.fileName || L.name)}_to_${fileBase(R ? R.fileName || R.name : "world")}`;
           const name = `transforms/${pairBase}.xfm`;
-          History.writeProjectFile(name, new Blob([writeXfmText(M, `${L.fileName} -> ${R ? R.fileName : "world"}`)], { type: "text/plain" })).catch(() => {});
+          let text;
+          try {
+            text = alignTransformText(L, R, "xfm");
+          } catch (err) {
+            const M = R ? m4Mul(m4Inv(R.T), L.T) : L.T;
+            text = writeXfmText(M, `${L.fileName} -> ${R ? R.fileName : "world"}`);
+          }
+          History.writeProjectFile(name, new Blob([text], { type: "text/plain" })).catch(() => {});
         }, 1500);
       }
 
       // ---------- the operations ----------
       function alignSetParam(L, key, value) {
         if (!Number.isFinite(value)) return;
-        alignPushUndo(L, `set ${key}`);
+        const step = alignPushUndo(L, `set ${key}`, alignStepLabel(`set ${key}`, L), { deferCommit: true });
         if (/^s[xyz]$/.test(key) && Math.abs(value) < 1e-3) value = value < 0 ? -1e-3 : 1e-3;
         L.xfm.p[key] = value;
         if (/^s[xyz]$/.test(key) && alignUI.uniform) for (const k of ["sx", "sy", "sz"]) L.xfm.p[k] = Math.sign(L.xfm.p[k] || 1) * Math.abs(value);
         alignChanged(L, "slider");
+        if (typeof recTouchPending === "function") recTouchPending(step, 350);
       }
       // World translation (reference mm): D(x) + d  ⇔  t += d
       function alignTranslateParams(p, d) {
@@ -150,9 +163,10 @@
         return { u, r, n: n.map((v) => v / nn), through: through.map((v) => v / tn), P };
       }
       // the grid and crosshair the keyboard moves act in: the Display views, or Merged in the
-      // Register columns (v5.0 stage B)
+      // Register columns (v5.0 stage B; MARVIN 1.5 fix: check regVolumes().length > 1 so 1 volume + 1 label
+      // doesn't target a non-existent Merged column).
       function alignKeySpace() {
-        return typeof regActive === "function" && regActive() && regColumnLayers().length > 1 ? regMergedSpace() : mainSpace;
+        return typeof regActive === "function" && regActive() && regVolumes().length > 1 ? regMergedSpace() : mainSpace;
       }
       function alignCrosshairWorld() {
         const sp = alignKeySpace();
@@ -164,15 +178,17 @@
           lr = Math.hypot(...f.r) || 1;
         // du, dr, dn in mm along screen-right, screen-down and the view normal
         const d = [0, 1, 2].map((a) => (f.u[a] / lu) * du + (f.r[a] / lr) * dr + f.through[a] * dn);
-        alignPushUndo(L, "nudge");
+        const step = alignPushUndo(L, "nudge", alignStepLabel("nudge", L), { deferCommit: true });
         L.xfm.p = alignTranslateParams(L.xfm.p, d);
         alignChanged(L, "keyboard move");
+        if (typeof recTouchPending === "function") recTouchPending(step, 350);
       }
       function alignSpin(L, axis, deg) {
         const f = alignViewFrame(axis, alignKeySpace().P);
-        alignPushUndo(L, "spin");
+        const step = alignPushUndo(L, "spin", alignStepLabel("spin", L), { deferCommit: true });
         L.xfm.p = alignRotateParams(L.xfm.p, L.xfm.c, f.n, deg, alignCrosshairWorld());
         alignChanged(L, "keyboard rotate");
+        if (typeof recTouchPending === "function") recTouchPending(step, 350);
       }
       function alignSetMatrix(L, M, source, what) {
         alignPushUndo(L, `matrix ${performance.now()}`, what || source);
@@ -370,7 +386,7 @@
         const L = alignUI.layer;
         const m = view.metrics || computeViewMetrics(view);
         if (!L || !m) return;
-        const step = alignPushUndo(L, `drag ${performance.now()}`);
+        const step = alignPushUndo(L, `drag ${performance.now()}`, alignStepLabel("drag", L), { deferCommit: true });
         const sp = view.space || mainSpace;
         const c = alignScreenOfVoxel(axis, sp.cursor, view);
         alignUI.drag = {
@@ -405,7 +421,9 @@
           const w = [0, 1, 2].map((a) => f.u[a] * du + f.r[a] * dr);
           L.xfm.p = alignTranslateParams(d.p0, w);
         }
+        const prevT = L && L.T ? m4Copy(L.T) : null;
         updateLayerMatrices();
+        if (prevT && typeof regObjPropagateChain === "function") regObjPropagateChain(L, prevT);
         markViewsDirty();
         alignPanelRefreshSoon();
       }
@@ -426,6 +444,7 @@
         L.xfm.lastWhat = null;
         recDescribe(d.step, d.rotate ? "drag rotate" : "drag move");
         alignChanged(L, d.rotate ? "drag rotate" : "drag move");
+        if (typeof recCommitStep === "function") recCommitStep(d.step, "done");
       }
       // Arrow keys (move in the view plane), PageUp / PageDown (through the slices),
       // Q / E (rotate in the view plane about the crosshair); Shift = ×10
@@ -839,7 +858,9 @@
           if (!layer) return;
           if (t.dataset.p && t.value !== "" && t.value !== "-") alignSetParam(layer, t.dataset.p, Number(t.value));
           else if (t.dataset.a === "opacity") {
-            layer.opacity = Number(t.value) / 100;
+            const pct = Number(t.value);
+            layer.opacity = pct / 100;
+            if (typeof regOpacityChangedFromFiles === "function") regOpacityChangedFromFiles(layer, pct);
             markViewsDirty();
             renderLayersPanelSoon();
           }
@@ -848,6 +869,7 @@
           const t = e.target,
             a = t.dataset.a,
             layer = L();
+          if (t.dataset.p && typeof recFlushPending === "function") recFlushPending();
           if (a === "layer") {
             const x = findLayer(Number(t.value));
             if (x) openAlignPanel(x); // selects x, so Register, Merged and the landmark table follow (selectLayer -> regFilesChanged)
@@ -947,6 +969,10 @@
         u.nameEdited = false;
         u.name = movedOutName(u);
         u.dest = movedDestinations()[0][0];
+        u.launcherDir =
+          typeof safeSaveDefaultDir === "function"
+            ? safeSaveDefaultDir(safeSaveParentDir((L && L.givenPath) || ""))
+            : "";
         openModal("saveMovedModal");
         renderSaveMovedDialog();
       }
@@ -983,7 +1009,13 @@
             <span class="text-slate-400">Format</span><select class="dp-input" data-m="format">${["nii.gz", "nii", "mnc", "mnc.gz"].map((f) => `<option value="${f}"${f === u.format ? " selected" : ""}>.${f}</option>`).join("")}</select>
             <span class="text-slate-400">File name</span><input type="text" class="dp-input font-mono-tech text-fs11" data-m="name" value="${escapeHtml(u.name)}" spellcheck="false"/>
             <span class="text-slate-400">Save to</span><select class="dp-input" data-m="dest">${movedDestinations().map(([k, t]) => `<option value="${k}"${k === u.dest ? " selected" : ""}>${escapeHtml(t)}</option>`).join("")}</select>
+            ${
+              u.dest === "launcher"
+                ? `<span class="text-slate-400">Folder</span><div class="flex items-center gap-1 min-w-0"><input type="text" class="dp-input font-mono-tech text-fs11 flex-1 min-w-0" data-m="launcherDir" value="${escapeHtml(u.launcherDir || "")}" spellcheck="false" /><button type="button" class="dp-btn" data-m="browseDir" title="Browse allowed workstation folders">Browse…</button></div>`
+                : ""
+            }
           </div>
+          ${u.dest === "launcher" ? `<div id="saveMovedBrowseBox" class="dp-ss-browse ${u.browseOpen ? "" : "hidden"}"></div>` : ""}
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-fs11"><span class="text-slate-400">Transform files beside it</span>${xf}
             <label class="flex items-center gap-1"><input type="checkbox" data-m="kind" value="json" ${u.kinds.json ? "checked" : ""}/>.json record</label></div>
           ${L.compact ? '<div class="text-fs10 text-amber-300/90">Loaded in 8-bit compact mode: the written intensities are the 256 stored levels, not the original values. Open the file in full precision for an exact copy.</div>' : ""}
@@ -1013,7 +1045,7 @@
         // Each writer returns the name it wrote (relative, for the log); writer.shown(name) is the
         // path shown to people (full when known) and writer.place says where downloads go
         if (dest === "launcher" && typeof launcherSaveFile === "function" && launcherUI.state === "on" && launcherUI.save) {
-          const defaultDir = safeSaveDefaultDir(safeSaveParentDir((saveMovedUI.L && saveMovedUI.L.givenPath) || ""));
+          const defaultDir = String(saveMovedUI.launcherDir || "").trim() || safeSaveDefaultDir(safeSaveParentDir((saveMovedUI.L && saveMovedUI.L.givenPath) || ""));
           if (!defaultDir) throw new Error("No allowed launcher folder found; restart marvin_open.py with --root <folder>");
           const chk = typeof launcherSaveCheck === "function" ? await launcherSaveCheck(defaultDir, saveMovedUI.name || "moved.nii.gz", 0) : { ok: true, writable: true };
           if (!chk || !chk.ok) throw new Error((chk && chk.reason) || `Cannot write into ${defaultDir}`);
@@ -1023,8 +1055,9 @@
             if (c && !c.ok) throw new Error(c.reason || `Cannot write ${name} in ${defaultDir}`);
             let ov = overwriteAll;
             if (c && c.exists && !ov) {
-              if (!confirm(`${name} already exists in ${defaultDir}. Replace it?`)) throw new Error(`${name} exists (not replaced)`);
+              if (!confirm(`${name} already exists in ${defaultDir}. Replace existing files in this export?`)) throw new Error(`${name} exists (not replaced)`);
               ov = true;
+              overwriteAll = true;
             }
             const res = await launcherSaveFile(defaultDir, name, blob, ov);
             if (!res.ok) throw new Error(res.text || `Could not save ${name}`);
@@ -1153,6 +1186,37 @@
           u.busy = false;
         }
       }
+      async function saveMovedLoadBrowse(dirPath = "") {
+        const box = document.getElementById("saveMovedBrowseBox");
+        if (!box || typeof launcherBrowse !== "function") return;
+        const res = await launcherBrowse(dirPath);
+        if (!res || !res.ok) {
+          box.innerHTML = `<div class="dp-ss-status dp-ss-err">${escapeHtml((res && res.text) || "Cannot list folder")}</div>`;
+          return;
+        }
+        const curDir = res.dir || "";
+        const roots = Array.isArray(res.roots) ? res.roots : [];
+        const entries = Array.isArray(res.entries) ? res.entries.filter((e) => e.is_dir) : [];
+        const rootChips = roots
+          .map((r) => `<button type="button" class="dp-ss-chip ${r === curDir ? "dp-on" : ""}" data-sm-bdir="${escapeHtml(r)}">${escapeHtml(r)}</button>`)
+          .join("");
+        const upBtn = res.parent
+          ? `<button type="button" class="dp-ss-bitem" data-sm-bdir="${escapeHtml(res.parent)}">↑ Parent folder</button>`
+          : "";
+        const subItems = entries
+          .map((e) => `<button type="button" class="dp-ss-bitem" data-sm-bdir="${escapeHtml(e.path)}">▸ ${escapeHtml(e.name)}/</button>`)
+          .join("");
+        const useCurrent = curDir
+          ? `<button type="button" class="dp-tb dp-vc-primary" data-sm-pickdir="${escapeHtml(curDir)}">Use this folder</button>`
+          : "";
+        box.innerHTML = `
+          <div class="dp-ss-bhead">
+            <span class="font-mono-tech truncate">${escapeHtml(curDir || "Choose an allowed root folder")}</span>
+            ${useCurrent}
+          </div>
+          ${rootChips ? `<div class="dp-ss-chips">${rootChips}</div>` : ""}
+          <div class="dp-ss-blist">${upBtn}${subItems || (curDir ? '<div class="text-fs10 text-slate-400 px-2 py-1">No subfolders here.</div>' : "")}</div>`;
+      }
       function bindSaveMovedDialog() {
         const body = document.getElementById("saveMovedModalBody");
         if (!body) return;
@@ -1177,13 +1241,31 @@
           if (e.target.dataset.m === "name") {
             u.name = e.target.value;
             u.nameEdited = true;
+          } else if (e.target.dataset.m === "launcherDir") {
+            u.launcherDir = e.target.value;
           }
         });
         body.addEventListener("click", (e) => {
+          const bdir = e.target.closest("[data-sm-bdir]");
+          if (bdir) return saveMovedLoadBrowse(bdir.dataset.smBdir);
+          const pick = e.target.closest("[data-sm-pickdir]");
+          if (pick) {
+            u.launcherDir = pick.dataset.smPickdir;
+            u.browseOpen = false;
+            renderSaveMovedDialog();
+            return;
+          }
           const t = e.target.closest("[data-m]");
           if (!t || t.tagName === "INPUT" || t.tagName === "SELECT") return;
-          if (t.dataset.m === "cancel") closeModal("saveMovedModal");
-          else if (t.dataset.m === "go") runSaveMoved();
+          if (t.dataset.m === "cancel") {
+            u.browseOpen = false;
+            closeModal("saveMovedModal");
+          } else if (t.dataset.m === "go") runSaveMoved();
+          else if (t.dataset.m === "browseDir") {
+            u.browseOpen = !u.browseOpen;
+            renderSaveMovedDialog();
+            if (u.browseOpen) saveMovedLoadBrowse(u.launcherDir || "");
+          }
         });
       }
 

@@ -1,7 +1,32 @@
 # Changelog
 
-Only MARVIN 1.4 is distributed. The earlier versions, under the name MNI DisplayPad and MARVIN 1.0–1.3, are
+Only MARVIN 1.5 is distributed. The earlier versions, under the name MNI DisplayPad and MARVIN 1.0–1.4, are
 described here for reference; their pages are not part of this release.
+
+## MARVIN 1.5 (2026-11-27)
+
+MARVIN 1.4 with a comprehensive Registration & Undo/Redo reliability overhaul, explicit separation of Display tag
+points (`Tags_for_MarvinDisplay.tag`) vs Register landmarks (`Landmarks_for_MarvinRegister.tag`), live moved/warped
+preview inside the moving volume's own Register column, simultaneous N-volume Merged opacity overlays with clear
+Active Moving distinction, fixed right-menu per-file opacity sliders, and redesigned high-contrast Inspector
+accordion headers with sticky **Collapse all** and **Show all** controls.
+
+- **Robust post-edit automatic saving & lossless `Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y` Undo/Redo (`27_record.js`, `39_reghistory.js`, `14_align.js`, `25_landmarks.js`, `marvin_open.py`):**
+  - Every gesture (drag, slider burst, nudge, landmark place/drag/delete, transform-type switch, Display tag add/drag/rename/delete) commits its exact **post-edit** state to disk automatically (`recCommitStep` + 350 ms slider debounce + synchronous `recFlushPending` before Undo/Redo, pair/workspace switches, and tab unload).
+  - Fixed off-by-one `step_count` in `registration.json`, stale `.tag` file resurrection when landmarks are cleared (new safe `mode="delete"` in `/api/history_write`), HTTP 403 after continuing a custom-folder session (`history_session_is_allowed`), and session folder collisions (automatically bumps to `_session2_marvin_reg` if an unresumed session exists).
+  - Full `xfm_state`, `warp_state` (including live TPS `follow: true`), `landmarks_state` (including unpaired points, disabled flags, and transform kind), and pair-aware `undo_history` are saved and restored on **Continue** so `Ctrl+Z` works immediately even across reloads.
+  - Added a top-level non-overlapping **Resume / Continue** bar (`#sessionResumeBar`) visible even when the Inspector dock is closed, strict volume-fingerprint matching, Draft isolation (Draft starts at identity and shows its own matrix), automatic chain propagation (`#3 → #2 → #1` moves `#3` when `#2` moves and reverses on Undo), and TPS persistence across pair switches.
+  - Fixed `safeSaveFile` pre-flight (`38_safesave.js`) to check all sidecar `extraFiles` before writing and added editable folder + `Browse…` in the Save moved volume dialog.
+- **Explicit separation of Display Tag Points vs Register Landmarks (`16_open.js`, `08_io.js`, `03_render.js`, `05_input.js`, `01e_ui.js`, `39_reghistory.js`):**
+  - 1-volume `.tag` files (`Tags_for_MarvinDisplay.tag`) route automatically to **Display** with visible 2D slice text labels, drag-to-move with the Tag tool (`P`), inline Rename (`✎`) / Delete (`✕`), and automatic disk history in `<scan>_marvin_tags/` (`Tags_for_MarvinDisplay.tag`, `tags.json`, `steps.jsonl`) with full Undo/Redo and Continue restore.
+  - 2-volume `.tag` files (`Landmarks_for_MarvinRegister.tag`) route automatically to **Register** (with backward-compatible reading of legacy `landmarks.tag`).
+- **Live moved/warped column view, N-volume Merged overlay & working Inspector opacity sliders (`24_register.js`, `12_layers.js`):**
+  - When a volume is translated, rotated, or TPS-warped, its own Register column now visibly shows the moved/warped anatomy (with exact native-mm landmark and readout coordinate mapping plus a **Moved / Native** toggle pill on the column header).
+  - **Merged** overlays any number of volumes simultaneously (one-click **All (N)** button or **Mix…** `Show all` with true bottom-to-top per-volume **Opacity overlay** or **Weighted %** modes) and clearly identifies which single volume edits move via an amber **MOVING** badge + column highlight, **Set moving** buttons on other volumes, and an **Editing: #M → #T** banner in Merged.
+  - Fixed right-Inspector **Files** opacity sliders (live `%` readout + both `input` and `change` listeners) so adjusting per-file opacity immediately updates both **Display** and **Register** (Merged overlays & label columns).
+- **Right Inspector accordion redesign (`18_leftbar.js`, `34_canvasplus.js`, `ui50.css`):**
+  - Removed single-tab section hiding so every pinned dropdown menu header (`Readout`, `Files`, `Colour`, `Labels`, `Segmentation`, `Numbers`, `Landmarks`, `Steps`) stays visible at all times with a fixed, high-contrast header fill and title colour clearly distinct from inner body text across all four themes (Dark, Light, Dim, High contrast).
+  - Pinned a sticky **Collapse all** / **Show all** header bar (`#dpcInsBar`) permanently at the top of the right menu for fast one-click navigation.
 
 ## MARVIN 1.4 (2026-11-26)
 

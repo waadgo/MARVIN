@@ -706,8 +706,8 @@
         const lm = lmUI.list[k];
         worst = Math.max(worst, ...p.map((x, a) => Math.abs(x - lm.pts[C.id][a])), ...pa.target[k].map((x, a) => Math.abs(x - lm.pts[A.id][a])));
       });
-      // MARVIN 1.4 (N1 A): extension-preserving pair filename
-      expect(parsed.volumes === 2 && n === 8 && /^MNI Tag Point File\nVolumes = 2;/.test(text) && name === "rC_nii_gz_to_rA_nii_gz.tag", `${name}: MNI Tag Point File, Volumes = 2, ${n} points`);
+      // MARVIN 1.5: dedicated 2-volume Register landmarks filename (`_Landmarks_for_MarvinRegister.tag`)
+      expect(parsed.volumes === 2 && n === 8 && /^MNI Tag Point File\nVolumes = 2;/.test(text) && name === "rC_nii_gz_to_rA_nii_gz_Landmarks_for_MarvinRegister.tag", `${name}: MNI Tag Point File, Volumes = 2, ${n} points`);
       expect(worst < 1e-9 && pa.labels.join("|") === lmUI.list.map((l) => l.name).join("|"), `read back: the same points (largest difference ${worst.toExponential(1)} mm) and names`);
       expect(parsed.points.every((pt, k) => Math.abs(pt.a[0] - doc.landmarks[k].rA[0]) < 1e-9), `volume 1 holds the target's (rA) points, volume 2 the moving (rC) ones`);
       const before = lmComputeFit();
@@ -719,8 +719,8 @@
       $("#lmPanelBody [data-lm=savetag]").click();
       await settle();
       const dl = downloads[downloads.length - 1];
-      // MARVIN 1.4 (N1 A): extension-preserving pair filename
-      expect(dl && dl.filename === "rC_nii_gz_to_rA_nii_gz.tag" && (await dl.blob.text()) === lmTagText().text, `Save .tag downloads ${dl && dl.filename}`);
+      // MARVIN 1.5: dedicated 2-volume Register landmarks filename
+      expect(dl && dl.filename === "rC_nii_gz_to_rA_nii_gz_Landmarks_for_MarvinRegister.tag" && (await dl.blob.text()) === lmTagText().text, `Save .tag downloads ${dl && dl.filename}`);
     }
 
     // ---- placing points with the mouse (tool K): a click in rA, then in rC

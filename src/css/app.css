@@ -1058,7 +1058,10 @@
       .dp-leftbar .dp-layer-name { flex: 1 1 calc(100% - 100px); min-width: 0; }
       .dp-layer-badges { display: flex; gap: 3px; flex-shrink: 0; }
       .dp-leftbar .dp-layer-badges { order: 8; padding-left: 26px; }
-      .dp-leftbar .dp-layer-opacity { order: 9; flex: 1 1 60px; width: auto; height: 14px; }
+      .dp-leftbar .dp-layer-opwrap { order: 9; flex: 1 1 100%; display: inline-flex; align-items: center; gap: 6px; padding-left: 26px; min-width: 0; }
+      .dp-leftbar .dp-layer-opacity { order: 9; flex: 1 1 60px; width: auto; height: 16px; cursor: pointer; touch-action: none; }
+      .dp-layer-opwrap { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+      .dp-layer-opval { flex: none; min-width: 3.1ch; text-align: right; font: 600 calc(10px * var(--ts, 1)) "JetBrains Mono", monospace; color: rgb(var(--dpc-muted, var(--t-slate-300))); }
       .dp-leftbar .dp-seg-row label { order: 10; }
       .dp-leftbar .dp-layer-name .truncate { min-width: 2.5em; }
       .dp-align-label { width: 4.9rem; flex-shrink: 0; }

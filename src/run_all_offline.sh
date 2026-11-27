@@ -213,7 +213,8 @@ req = [
     os.path.join(reg_dir, "registration.json"),
     os.path.join(reg_dir, "steps.jsonl"),
     os.path.join(reg_dir, "latest.xfm"),
-    os.path.join(reg_dir, "landmarks.tag"),
+    # Updated for MARVIN 1.5: Register landmark file is explicitly named Landmarks_for_MarvinRegister.tag
+    os.path.join(reg_dir, "Landmarks_for_MarvinRegister.tag"),
     os.path.join(reg_dir, "checkpoints", "step_0001.json"),
 ]
 for p in req:
@@ -232,6 +233,41 @@ assert "MNI Transform File" in xfm_txt and "Linear_Transform" in xfm_txt, "lates
 print(f"v14 history OK: {len(req)} files, {len(lines)} step(s), mode=0600")
 PY
 echo "cli_v14history: $(tail -1 cli_v14history_off.txt)" >> all_results_offline.txt
+# MARVIN 1.5: registration reliability overhaul, Tags_for_MarvinDisplay vs Landmarks_for_MarvinRegister,
+# lossless Ctrl+Z across Display/Register & Continue, moved volume own-column view, N-volume Merged
+# opacity overlay + Active Moving distinction, right Inspector opacity sliders, and accordion header redesign.
+run v15 v15 300
+V15_HIST_START=$(date +%s)
+run v15_launcher v15save 180 "PAGE=test.html?launcher=dp-test-launcher-key-v15&fresh=1"
+"$DP_PYTHON" - "$B/testout/v15_history" "$V15_HIST_START" > cli_v15history_off.txt 2>&1 <<'PY'
+import json, os, stat, sys
+folder, start = sys.argv[1], float(sys.argv[2])
+reg_dir = os.path.join(folder, "rB_nii_gz_to_rA_nii_gz_marvin_reg")
+tag_dir = os.path.join(folder, "rA_nii_gz_marvin_tags")
+for p in [
+    os.path.join(reg_dir, "registration.json"),
+    os.path.join(reg_dir, "steps.jsonl"),
+    os.path.join(reg_dir, "latest.xfm"),
+    os.path.join(tag_dir, "tags.json"),
+    os.path.join(tag_dir, "steps.jsonl"),
+    os.path.join(tag_dir, "Tags_for_MarvinDisplay.tag"),
+]:
+    assert os.path.isfile(p), f"missing {p}"
+    st = os.stat(p)
+    assert st.st_mtime >= start - 1, f"{p} was not written during this run"
+    assert st.st_size > 10, f"{p} unexpectedly tiny ({st.st_size} B)"
+    mode = stat.S_IMODE(st.st_mode)
+    assert mode == 0o600, f"{p} mode is {oct(mode)}, expected 0o600"
+meta = json.load(open(os.path.join(reg_dir, "registration.json"), encoding="utf-8"))
+steps_lines = [json.loads(x) for x in open(os.path.join(reg_dir, "steps.jsonl"), encoding="utf-8") if x.strip()]
+assert meta.get("step_count") == len(steps_lines), f"step_count mismatch: {meta.get('step_count')} vs {len(steps_lines)}"
+assert not os.path.exists(os.path.join(reg_dir, "Landmarks_for_MarvinRegister.tag")), "cleared landmarks .tag was not deleted!"
+assert not os.path.exists(os.path.join(reg_dir, "landmarks.tag")), "legacy landmarks.tag still exists!"
+tag_txt = open(os.path.join(tag_dir, "Tags_for_MarvinDisplay.tag"), encoding="utf-8").read()
+assert "Volumes = 1;" in tag_txt, f"Display tag file missing Volumes = 1: {tag_txt[:120]}"
+print(f"v15 history OK: reg steps={len(steps_lines)} (exact step_count, stale .tag deleted), display tags saved, mode=0600")
+PY
+echo "cli_v15history: $(tail -1 cli_v15history_off.txt)" >> all_results_offline.txt
 # v5.0d (stage D, WP5): thin-plate splines in the page (the type, Apply as a warp drawn in Display and Merged,
 # live with the landmarks, Undo, the WARPED mark, Save / load .xfm, Resample & save, a TIME line); it uploads
 # testout/tps/ for check_tps.py below

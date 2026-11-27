@@ -1869,6 +1869,68 @@ def check_marvin14_history_and_updates(launcher, tree: Dict[str, object], python
         check(False, f"1.4 make_release --urgency critical failed (rc={rc_crit}): {out_crit}")
 
 
+def check_marvin15_history(launcher, tree: Dict[str, object]) -> None:
+    """MARVIN 1.5 (DOC_LEVEL=ULTRA): MARVIN_VERSION == 1.5, POST /api/history_write mode=delete,
+    *_marvin_tags suffix & tag_sessions discovery, and indexed custom-folder write permission."""
+    check(launcher.MARVIN_VERSION == "1.5", f"1.5 MARVIN_VERSION is '1.5' (got {launcher.MARVIN_VERSION!r})")
+
+    root_dir = os.path.join(tree["base"], "marvin15_root")
+    custom_dir = os.path.join(tree["base"], "marvin15_custom_outside_root")
+    os.makedirs(root_dir, exist_ok=True)
+    os.makedirs(custom_dir, exist_ok=True)
+    state = launcher.LauncherState(
+        files=[],
+        roots=[launcher.ServedRoot(os.path.realpath(root_dir), os.path.realpath(root_dir))],
+        key="k15",
+        page_path=tree["page"],
+        port=8799,
+        wsl=False,
+    )
+    host = {"Host": "127.0.0.1:8799"}
+
+    # 1. Write & delete Landmarks_for_MarvinRegister.tag via mode=delete (idempotent on second delete).
+    reg_folder = "rB_nii_gz_to_rA_nii_gz_marvin_reg"
+    tag_bytes = b"MNI Tag Point File\nVolumes = 2;\nPoints =\n 1 2 3 1 2 3 \"L1\";\n"
+    q_wr = f"/api/history_write?dir={urllib.parse.quote(root_dir)}&folder={urllib.parse.quote(reg_folder)}&rel=Landmarks_for_MarvinRegister.tag&mode=replace&key=k15"
+    s_wr, r_wr = respond_json(launcher, state, "POST", q_wr, {"Host": "127.0.0.1:8799", "Content-Length": str(len(tag_bytes))}, lambda n: tag_bytes)
+    tag_disk = os.path.join(root_dir, reg_folder, "Landmarks_for_MarvinRegister.tag")
+    check(s_wr == 200 and r_wr.get("ok") is True and os.path.isfile(tag_disk), "1.5 POST /api/history_write writes Landmarks_for_MarvinRegister.tag")
+    q_del = f"/api/history_write?dir={urllib.parse.quote(root_dir)}&folder={urllib.parse.quote(reg_folder)}&rel=Landmarks_for_MarvinRegister.tag&mode=delete&key=k15"
+    s_del1, r_del1 = respond_json(launcher, state, "POST", q_del, {"Host": "127.0.0.1:8799", "Content-Length": "0"}, lambda n: b"")
+    s_del2, r_del2 = respond_json(launcher, state, "POST", q_del, {"Host": "127.0.0.1:8799", "Content-Length": "0"}, lambda n: b"")
+    check(s_del1 == 200 and r_del1.get("deleted") is True and not os.path.exists(tag_disk) and s_del2 == 200 and r_del2.get("deleted") is False,
+          f"1.5 POST /api/history_write mode=delete removes stale .tag cleanly and is idempotent ({r_del1}, {r_del2})")
+
+    # 2. Display tags history folder (*_marvin_tags): write tags.json + Tags_for_MarvinDisplay.tag & discover in tag_sessions.
+    tags_folder = "rA_nii_gz_marvin_tags"
+    tags_json = json.dumps({"schema": "marvin-display-tags-v1", "scan": {"name": "rA.nii.gz"}, "tag_count": 1}).encode("utf-8")
+    q_tj = f"/api/history_write?dir={urllib.parse.quote(root_dir)}&folder={urllib.parse.quote(tags_folder)}&rel=tags.json&mode=replace&key=k15"
+    s_tj, r_tj = respond_json(launcher, state, "POST", q_tj, {"Host": "127.0.0.1:8799", "Content-Length": str(len(tags_json))}, lambda n: tags_json)
+    disp_tag_bytes = b"MNI Tag Point File\nVolumes = 1;\nPoints =\n 0 0 0 \"P1\";\n"
+    q_dt = f"/api/history_write?dir={urllib.parse.quote(root_dir)}&folder={urllib.parse.quote(tags_folder)}&rel=Tags_for_MarvinDisplay.tag&mode=replace&key=k15"
+    s_dt, r_dt = respond_json(launcher, state, "POST", q_dt, {"Host": "127.0.0.1:8799", "Content-Length": str(len(disp_tag_bytes))}, lambda n: disp_tag_bytes)
+    s_disc, r_disc = respond_json(launcher, state, "GET", "/api/history_discover?key=k15", host)
+    tag_sessions = r_disc.get("tag_sessions") or []
+    check(s_tj == 200 and r_tj.get("ok") and s_dt == 200 and r_dt.get("ok") and s_disc == 200 and any(x.get("folder") == tags_folder for x in tag_sessions),
+          f"1.5 *_marvin_tags writes & is discovered in tag_sessions ({len(tag_sessions)} tag session(s))")
+
+    # 3. Indexed custom session folder outside --root is allowed for history_write & history_read, while unknown outside folder remains 403.
+    custom_sess = os.path.join(custom_dir, "custom_pair_marvin_reg")
+    os.makedirs(custom_sess, exist_ok=True)
+    launcher.record_history_index_entry(
+        os.path.realpath(custom_sess),
+        os.path.realpath(custom_dir),
+        "custom_pair_marvin_reg",
+        {"kind": "registration", "pair_key": "custom"},
+    )
+    q_cust_ok = f"/api/history_write?dir={urllib.parse.quote(custom_dir)}&folder=custom_pair_marvin_reg&rel=steps.jsonl&mode=append&key=k15"
+    s_co, r_co = respond_json(launcher, state, "POST", q_cust_ok, {"Host": "127.0.0.1:8799", "Content-Length": "11"}, lambda n: b'{"step":1}\n')
+    q_unk = f"/api/history_write?dir={urllib.parse.quote(custom_dir)}&folder=unknown_pair_marvin_reg&rel=steps.jsonl&mode=append&key=k15"
+    s_unk, _ = respond_json(launcher, state, "POST", q_unk, {"Host": "127.0.0.1:8799", "Content-Length": "11"}, lambda n: b'{"step":1}\n')
+    check(s_co == 200 and r_co.get("ok") is True and s_unk == 403,
+          f"1.5 indexed custom session folder allows write after Continue (status={s_co}), unindexed outside folder stays 403 (status={s_unk})")
+
+
 # =====================================================================================================
 # SECTION 8. The installer, the release files and the update check from GitHub
 # =====================================================================================================
@@ -2938,6 +3000,7 @@ def main() -> None:
             ("MARVIN 1.2 save", check_marvin12_save, (launcher, tree)),
             ("MARVIN 1.3 safe save & browse", check_marvin13_safesave_and_browse, (launcher, tree, arguments.python, environment)),
             ("MARVIN 1.4 history & critical updates", check_marvin14_history_and_updates, (launcher, tree, arguments.python, environment)),
+            ("MARVIN 1.5 history & Display tags", check_marvin15_history, (launcher, tree)),
             ("install and updates", check_install_and_updates, (launcher, tree, arguments.python, environment)),
         ]
         # Run each section.

@@ -66,6 +66,25 @@
         paintLeftSection(name);
         if (open) requestAnimationFrame(() => revealLeftSection(name));
         leftBarSave();
+        if (typeof dpcRenderInsBar === "function") dpcRenderInsBar();
+      }
+      // MARVIN 1.5: Collapse all / Show all sections of the active workspace in one click.
+      function setAllLeftSections(open) {
+        open = !!open;
+        const ws = typeof dpcWs === "function" ? dpcWs() : (typeof ui50 === "object" && ui50.ws === "register" ? "register" : "display");
+        const targetSecs = typeof dpcCardsOf === "function"
+          ? dpcCardsOf(ws).map((c) => c.left).filter(Boolean)
+          : LEFTBAR_SECTIONS;
+        for (const name of targetSecs) {
+          leftBar.open[name] = open;
+          if (name === "files") {
+            layerUI.open = open;
+            if (open) renderLayersPanel();
+          }
+          paintLeftSection(name);
+        }
+        leftBarSave();
+        if (typeof dpcRenderInsBar === "function") dpcRenderInsBar();
       }
       // (kept for older callers) the same as setLeftSection
       function leftSectionShown(name, open) {

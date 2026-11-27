@@ -171,13 +171,19 @@
         }
       }
 
-      // MARVIN 1.4: atomic verified write/append inside <baseDir>/<folderName>/<relPath> via POST /api/history_write.
+      // MARVIN 1.4 / 1.5: atomic verified write/append/delete inside <baseDir>/<folderName>/<relPath> via POST /api/history_write.
       async function launcherHistoryWrite(baseDir, folderName, relPath, blobOrText, mode = "replace") {
         if (!launcherUI.key || launcherUI.state !== "on" || !launcherUI.history) {
           return { ok: false, status: 0, text: "Launcher history endpoint is not connected." };
         }
-        const blob = blobOrText instanceof Blob ? blobOrText : new Blob([String(blobOrText)], { type: "application/octet-stream" });
-        const url = launcherAddress("/api/history_write", { dir: baseDir, folder: folderName, rel: relPath, mode: mode === "append" ? "append" : "replace" });
+        const safeMode = mode === "append" ? "append" : mode === "delete" ? "delete" : "replace";
+        const blob =
+          safeMode === "delete"
+            ? new Blob([])
+            : blobOrText instanceof Blob
+              ? blobOrText
+              : new Blob([String(blobOrText)], { type: "application/octet-stream" });
+        const url = launcherAddress("/api/history_write", { dir: baseDir, folder: folderName, rel: relPath, mode: safeMode });
         try {
           const answer = await window.fetch(url, { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: blob, cache: "no-store" });
           const text = (await answer.text()).trim();
@@ -189,12 +195,12 @@
         }
       }
 
-      // MARVIN 1.4: discover existing *_marvin_reg sessions in allowed roots / opened folders / history_index.json.
+      // MARVIN 1.4 / 1.5: discover existing *_marvin_reg and *_marvin_tags sessions in allowed roots / opened folders / history_index.json.
       async function launcherHistoryDiscover() {
-        if (!launcherUI.key || launcherUI.state !== "on" || !launcherUI.history) return { ok: false, sessions: [] };
+        if (!launcherUI.key || launcherUI.state !== "on" || !launcherUI.history) return { ok: false, sessions: [], tag_sessions: [] };
         const got = await launcherRequest("/api/history_discover", {}, "json");
-        if (!got.ok) return { ok: false, sessions: [] };
-        return Object.assign({ ok: true, sessions: [] }, got.data || {});
+        if (!got.ok) return { ok: false, sessions: [], tag_sessions: [] };
+        return Object.assign({ ok: true, sessions: [], tag_sessions: [] }, got.data || {});
       }
 
       // MARVIN 1.4: read one file from a discovered *_marvin_reg folder via GET /api/history_read.

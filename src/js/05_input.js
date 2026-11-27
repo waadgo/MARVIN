@@ -16,6 +16,15 @@
       // With "Move layer" on in the Transform panel, a drag moves the selected layer.
       let penSeen = false;
       let eraseHold = false;
+      // MARVIN 1.5: tracks an active Display tag drag so `recFlushPending()` can finalize it cleanly.
+      let dispTagActiveDrag = null;
+      function dispTagFinishDrag(cancelled = false) {
+        if (dispTagActiveDrag && typeof dispTagActiveDrag.finish === "function") {
+          const fn = dispTagActiveDrag.finish;
+          dispTagActiveDrag = null;
+          fn(cancelled);
+        }
+      }
 
       function isEraseVariant(e) {
         return (
@@ -172,7 +181,12 @@
               state.polyPoints = [];
               state.polyAxis = null;
             } else if (drag.tool === "ruler") state.activeCalliperStart = null;
+            else if (drag.tool === "tag" && drag.step) {
+              if (typeof recCancel === "function") recCancel(drag.step);
+              drag.step = null;
+            }
           }
+          if (dispTagActiveDrag && drag && dispTagActiveDrag.drag === drag) dispTagActiveDrag = null;
           drag = null;
           markOverlayDirty();
           if (reason) showToast(reason);
@@ -236,8 +250,8 @@
             }
             state.activeCalliperStart = { axis, u1: pt.u, v1: pt.v, i: pt.i, j: pt.j, k: pt.k };
           } else if (tool === "tag") {
-            drag = null;
             if (isEraseVariant(e)) {
+              drag = null;
               const n = removeNearest(state.tagMarkers, pt, 5, (mk) => {
                 const [a, b] = voxelToSliceUV(axis, ...mk.ijk);
                 return Math.abs(mk.ijk[axis] - state.cursor[axis]) <= 2 ? [a, b] : null;
@@ -246,12 +260,38 @@
                 // a step of the step record (27_record.js): Undo brings the tag point back
                 recPush("tags", `removed "${state.tagMarkers[n].name}"`);
                 const [mk] = state.tagMarkers.splice(n, 1);
-                state.activeMarkerIdx = Math.max(0, Math.min(state.activeMarkerIdx, state.tagMarkers.length - 1));
+                state.activeMarkerIdx = Math.max(-1, Math.min(state.activeMarkerIdx, state.tagMarkers.length - 1));
                 tagsChanged();
                 showToast(`Removed tag "${mk.name}" (Undo brings it back)`);
               }
               return;
             }
+            // MARVIN 1.5: clicking near an existing Display tag selects and drags it (with single Undo step
+            // and automatic disk checkpoint on pointerup); clicking empty slice drops a new tag point.
+            const m = views[axis].metrics || computeViewMetrics(views[axis]);
+            const [sx, sy] = localXY(e);
+            let hitIdx = -1;
+            let hitDist = 11;
+            for (let idx = 0; idx < state.tagMarkers.length; idx++) {
+              const mk = state.tagMarkers[idx];
+              if (Math.abs(mk.ijk[axis] - state.cursor[axis]) > 2) continue;
+              const [mu, mv] = voxelToSliceUV(axis, ...mk.ijk);
+              const mx = m.offsetX + (mu + 0.5) * m.scaleX;
+              const my = m.offsetY + (mv + 0.5) * m.scaleY;
+              const dist = Math.hypot(mx - sx, my - sy);
+              if (dist <= hitDist) {
+                hitDist = dist;
+                hitIdx = idx;
+              }
+            }
+            if (hitIdx >= 0) {
+              state.activeMarkerIdx = hitIdx;
+              drag = { id: e.pointerId, mode: "tool", tool: "tag", tagIdx: hitIdx, step: null, moved: false };
+              dispTagActiveDrag = { drag, finish: (cancelled) => (cancelled ? cancelDrag() : finishTool()) };
+              tagsChanged();
+              return;
+            }
+            drag = null;
             setCursor([pt.i, pt.j, pt.k]);
             placeMarkerAtCursor();
           }
@@ -262,6 +302,15 @@
           if (tool === "brush" || tool === "erase") {
             state.pressureScale = pressureFactor(e);
             if (pt) paintSegment(pt);
+          } else if (tool === "tag" && ptClamped && Number.isInteger(drag.tagIdx) && state.tagMarkers[drag.tagIdx]) {
+            const mk = state.tagMarkers[drag.tagIdx];
+            if (mk.ijk[0] === ptClamped.i && mk.ijk[1] === ptClamped.j && mk.ijk[2] === ptClamped.k) return;
+            if (!drag.step) {
+              drag.step = recPush("tags", `moved "${mk.name}"`, null, { deferCommit: true });
+            }
+            drag.moved = true;
+            mk.ijk = [ptClamped.i, ptClamped.j, ptClamped.k];
+            tagsChanged();
           } else if (tool === "poly") {
             const p = ptClamped;
             if (!p) return;
@@ -281,11 +330,18 @@
         };
 
         const finishTool = () => {
-          const tool = drag.tool,
-            erase = drag.erase;
+          const curDrag = drag;
+          if (!curDrag) return;
+          const tool = curDrag.tool,
+            erase = curDrag.erase;
+          if (dispTagActiveDrag && dispTagActiveDrag.drag === curDrag) dispTagActiveDrag = null;
           drag = null;
           if (tool === "brush" || tool === "erase") {
             commitEdit();
+          } else if (tool === "tag") {
+            if (curDrag.step && curDrag.moved && typeof recCommitStep === "function") {
+              recCommitStep(curDrag.step, "done");
+            }
           } else if (tool === "poly") {
             if (state.polyPoints.length >= 3)
               fillPolygonLasso(axis, state.cursor[axis], erase ? state.eraseLabelID : null);

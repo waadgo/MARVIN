@@ -27,11 +27,23 @@
         for (const L of layers) L.data = null;
         layers.length = 0;
         anchorLayer = selectedLayer = dispLayer = null;
+        if (typeof regResetMix === "function") regResetMix();
         edit.touched = null;
         edit.pages = null;
         labelCountsCache = null;
         views.forEach((v) => (v.base = null));
         disposeLabelMeshes();
+        if (typeof recResetAll === "function") recResetAll();
+        if (typeof lmUI === "object" && lmUI) {
+          lmUI.list = [];
+          lmUI.seq = 0;
+          lmUI.active = null;
+          lmUI.drag = null;
+          lmUI.fit = null;
+          lmUI.fitKey = "";
+          lmUI.kindKey = "";
+        }
+        if (typeof regObjResetAll === "function") regObjResetAll();
       }
       function allocateWorkspace(count) {
         const make = () => ({

@@ -3620,49 +3620,58 @@
         display: none;
       }
 
-      /* Right-Bar Inspector Redesign Variant B1 (Mouse layout only — Touch stays untouched) */
+      /* MARVIN 1.5: Right-Bar Inspector Accordion Redesign (Mouse layout — Touch keeps slide-in leftBar)
+         - Sticky top header bar (#dpcInsBar) with always-visible "Collapse all" and "Show all" buttons.
+         - Fixed high-contrast clinical-blue header surface & title colour on every pinned dropdown tab
+           so headers are immediately distinguishable from inner dropdown body text in all 4 themes.
+         - All pinned dropdown headers stay visible at all times (B1 single-tab hiding removed). */
       .dpc-ins-bar {
+        position: sticky;
+        top: 0;
+        z-index: 10;
         display: flex;
         flex-direction: column;
         border-bottom: 1px solid rgb(var(--dpc-line));
-        background: rgb(var(--dpc-panel));
+        background: rgb(var(--dpc-panel2));
         flex: none;
       }
       .dpc-ins-top {
         display: flex;
         align-items: center;
-        gap: 4px;
-        padding: 5px 8px 3px 10px;
+        gap: 5px;
+        padding: 6px 8px 6px 10px;
       }
       .dpc-ins-title {
         font-size: calc(10px * var(--ts, 1));
         font-weight: 700;
         letter-spacing: 0.07em;
         text-transform: uppercase;
-        color: rgb(var(--dpc-faint));
+        color: rgb(var(--dpc-text));
         margin-right: auto;
       }
       .dpc-ins-act {
-        padding: 1px 6px;
-        border-radius: 4px;
-        border: 1px solid rgb(var(--dpc-line));
-        background: transparent;
-        color: rgb(var(--dpc-muted));
-        font-size: calc(10px * var(--ts, 1));
-        font-weight: 500;
+        padding: 3px 8px;
+        border-radius: 5px;
+        border: 1px solid rgb(var(--dpc-accent) / 0.45);
+        background: rgb(var(--dpc-accent) / 0.14);
+        color: rgb(var(--dpc-accent-text));
+        font-size: calc(10.5px * var(--ts, 1));
+        font-weight: 600;
         cursor: pointer;
+        white-space: nowrap;
       }
       .dpc-ins-act:hover {
-        color: rgb(var(--dpc-text));
+        background: rgb(var(--dpc-accent) / 0.26);
+        border-color: rgb(var(--dpc-accent) / 0.75);
       }
       .dpc-ins-act.dp-on {
-        background: rgb(var(--dpc-accent) / 0.16);
-        border-color: rgb(var(--dpc-accent) / 0.5);
-        color: rgb(var(--dpc-accent-text));
+        background: rgb(var(--dpc-accent));
+        border-color: rgb(var(--dpc-accent));
+        color: rgb(var(--dpc-on-accent));
       }
       .dpc-ins-hide {
-        width: 22px;
-        height: 22px;
+        width: 24px;
+        height: 24px;
         border-radius: 5px;
         display: grid;
         place-items: center;
@@ -3672,44 +3681,14 @@
         cursor: pointer;
       }
       .dpc-ins-hide:hover {
-        background: rgb(var(--t-white) / 0.07);
+        background: rgb(var(--t-white) / 0.08);
         color: rgb(var(--dpc-text));
       }
       .dpc-ins-hide svg {
         width: 14px;
         height: 14px;
       }
-      .dpc-ins-tabs {
-        display: flex;
-        align-items: stretch;
-        gap: 2px;
-        padding: 0 6px;
-      }
-      .dpc-ins-tab {
-        flex: 1 1 0;
-        min-width: 0;
-        padding: 5px 4px 6px;
-        border: 0;
-        border-bottom: 2px solid transparent;
-        background: transparent;
-        color: rgb(var(--dpc-muted));
-        font-size: calc(11px * var(--ts, 1));
-        font-weight: 500;
-        cursor: pointer;
-        text-align: center;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .dpc-ins-tab:hover {
-        color: rgb(var(--dpc-text));
-      }
-      .dpc-ins-tab.dp-on {
-        color: rgb(var(--dpc-accent-text));
-        border-bottom-color: rgb(var(--dpc-accent));
-        font-weight: 600;
-      }
-      /* Flat hairline Inspector surface: eliminate 3 px rainbow borders and nested rounded card clutter */
+      /* Flat hairline Inspector surface with fixed high-contrast accordion header band */
       body.dp-mouse #leftBar > .dp-sec {
         border: 0;
         border-left: 0;
@@ -3728,25 +3707,44 @@
       }
       body.dp-mouse #leftBar .dp-sec-head,
       body.dp-mouse #dpPopHost .dp-sec-head {
-        padding: 7px 10px;
-        color: rgb(var(--dpc-muted));
-        font-size: calc(10.5px * var(--ts, 1));
-        font-weight: 600;
+        min-height: 30px;
+        padding: 6px 10px;
+        background: rgb(var(--dpc-accent) / 0.16);
+        box-shadow: inset 3px 0 0 rgb(var(--dpc-accent));
+        color: rgb(var(--dpc-accent-text));
+        font-size: calc(11px * var(--ts, 1));
+        font-weight: 700;
         letter-spacing: 0.04em;
         text-transform: uppercase;
+        border-radius: 0 5px 5px 0;
+        transition: background-color 120ms ease;
       }
       body.dp-mouse #leftBar .dp-sec-head:hover,
       body.dp-mouse #dpPopHost .dp-sec-head:hover {
-        border-radius: 0;
-        background: rgb(var(--t-white) / 0.035);
+        border-radius: 0 5px 5px 0;
+        background: rgb(var(--dpc-accent) / 0.26);
+      }
+      body.dp-mouse #leftBar .dp-sec:not(.dp-sec-closed) > .dp-sec-head,
+      body.dp-mouse #dpPopHost .dp-sec:not(.dp-sec-closed) > .dp-sec-head {
+        border-bottom: 1px solid rgb(var(--dpc-accent) / 0.25);
       }
       body.dp-mouse #leftBar .dp-sec-chev,
       body.dp-mouse #dpPopHost .dp-sec-chev {
-        color: rgb(var(--dpc-faint));
+        color: rgb(var(--dpc-accent-text));
+        font-size: calc(12px * var(--ts, 1));
+      }
+      body.dp-mouse #leftBar .dp-sec-key,
+      body.dp-mouse #dpPopHost .dp-sec-key {
+        color: rgb(var(--dpc-accent-text) / 0.8);
+      }
+      body.dp-mouse #leftBar .dp-sec-info,
+      body.dp-mouse #dpPopHost .dp-sec-info {
+        color: rgb(var(--dpc-text));
+        font-weight: 600;
       }
       body.dp-mouse #leftBar .dp-sec-body,
       body.dp-mouse #dpPopHost .dp-sec-body {
-        padding: 2px 10px 10px;
+        padding: 6px 10px 10px;
         gap: 6px;
       }
       body.dp-mouse #leftBar .dp-sec-body > div.rounded-xl,
@@ -3763,10 +3761,6 @@
         border-radius: 6px;
         border-color: rgb(var(--dpc-line) / 0.7);
         background: rgb(var(--dpc-panel2) / 0.4);
-      }
-      /* B1 Tabbed Mode: keep Readout (#sec_cross) pinned at the top, show only the active tab below it */
-      body.dp-mouse.dpc-ins-tabbed #leftBar > .dp-sec:not(.dpc-tab-active):not(#sec_cross) {
-        display: none !important;
       }
       /* Deduplicate #layerValues in Mouse layout whenever Readout (#sec_cross) is already shown in the dock */
       body.dp-mouse #leftBar:has(#sec_cross:not(.dpc-unpinned)) #layerValues {
@@ -4107,4 +4101,179 @@
         letter-spacing: 0.04em;
         color: rgb(var(--dpc-muted, var(--t-slate-400)));
         margin-top: 6px;
+      }
+
+      /* =====================================================================
+         MARVIN 1.5:
+         - Top-level non-overlapping Session Resume bar (#sessionResumeBar)
+         - Unmistakable Active Moving column distinction & Merged active-pair banner
+         - Inspector Files opacity slider contrast & touch/pointer ergonomics
+         ===================================================================== */
+      .dp-resume-bar {
+        flex: 0 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        padding: 4px 8px;
+        z-index: 40;
+        background: transparent;
+      }
+      .dp-resume-bar.hidden {
+        display: none !important;
+      }
+      body.dp-mouse #sessionResumeBar:not(.hidden) {
+        margin: calc(var(--dpc-top-h) + 2 * var(--dpc-gap) - 4px) var(--dpc-gap) 4px calc(var(--dpc-rail-w) + 2 * var(--dpc-gap));
+        padding: 0;
+      }
+      body.dp-mouse.dp-hwarn-shown #sessionResumeBar:not(.hidden) {
+        margin-top: 4px;
+      }
+      body.dp-mouse.dp-resume-shown[data-ws="register"] #regGrid {
+        margin-top: 4px;
+      }
+      body.dp-mouse.dp-resume-shown #leftBar,
+      body.dp-mouse.dp-resume-shown #leftBarResizer {
+        margin-top: 4px;
+      }
+      .dp-resume-row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        padding: 6px 10px;
+        border-radius: 7px;
+        background: rgb(var(--dpc-panel2, var(--c-slate-900)));
+        border: 1.5px solid rgb(var(--dpc-accent, var(--b-sky-400)) / 0.7);
+        color: rgb(var(--dpc-text, var(--t-slate-100)));
+        font-size: calc(11.5px * var(--ts, 1));
+        line-height: 1.3;
+        box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+      }
+      .dp-resume-ico {
+        font-size: calc(14px * var(--ts, 1));
+        color: rgb(var(--dpc-accent-text, var(--t-sky-300)));
+        flex: none;
+      }
+      .dp-resume-text {
+        flex: 1 1 260px;
+        min-width: 0;
+        user-select: text;
+        -webkit-user-select: text;
+      }
+      .dp-resume-acts {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        flex: none;
+        margin-left: auto;
+      }
+      .dp-resume-btn {
+        padding: 2px 9px;
+        border-radius: 5px;
+        border: 1px solid rgb(var(--dpc-line, var(--b-slate-600)));
+        background: rgb(var(--dpc-panel, var(--c-slate-800)));
+        color: rgb(var(--dpc-text, var(--t-slate-200)));
+        font-size: calc(11px * var(--ts, 1));
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .dp-resume-btn:hover {
+        border-color: rgb(var(--dpc-accent, var(--b-sky-400)));
+      }
+      .dp-resume-btn-strong {
+        background: rgb(var(--dpc-accent, var(--c-sky-500)));
+        border-color: rgb(var(--dpc-accent, var(--b-sky-400)));
+        color: rgb(var(--dpc-on-accent, var(--c-slate-950)));
+      }
+      .dp-resume-btn-strong:hover {
+        filter: brightness(1.08);
+      }
+
+      /* Active Moving volume distinction in Register */
+      .dp-reg-col.dp-reg-moving-active {
+        border-color: rgb(var(--b-amber-400, 251 191 36) / 0.9);
+        box-shadow: inset 0 0 0 1px rgb(var(--b-amber-400, 251 191 36) / 0.45);
+      }
+      .dp-reg-col.dp-reg-moving-active > .dp-reg-head {
+        background: rgb(var(--c-amber-500, 245 158 11) / 0.11);
+        border-radius: 4px;
+        padding: 2px 4px;
+      }
+      .dp-reg-rolepill {
+        flex: none;
+        padding: 1px 6px;
+        border-radius: 4px;
+        font-size: calc(9.5px * var(--ts, 1));
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        white-space: nowrap;
+      }
+      .dp-reg-role-target {
+        background: rgb(var(--dpc-accent, var(--c-sky-500)) / 0.22);
+        color: rgb(var(--dpc-accent-text, var(--t-sky-200)));
+        border: 1px solid rgb(var(--dpc-accent, var(--b-sky-400)) / 0.55);
+      }
+      .dp-reg-role-moving {
+        background: #f59e0b;
+        color: #111317;
+        border: 1px solid #d97706;
+      }
+      .dp-reg-setmov {
+        flex: none;
+        padding: 1px 6px;
+        border-radius: 4px;
+        border: 1px solid rgb(var(--dpc-line, var(--b-slate-600)));
+        background: rgb(var(--dpc-panel2, var(--c-slate-800)));
+        color: rgb(var(--dpc-muted, var(--t-slate-300)));
+        font-size: calc(9.5px * var(--ts, 1));
+        font-weight: 600;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      .dp-reg-setmov:hover {
+        border-color: #f59e0b;
+        color: rgb(var(--dpc-text, var(--t-amber-200)));
+        background: rgba(245, 158, 11, 0.18);
+      }
+      .dp-reg-active-pair {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 2px 6px;
+        border-radius: 4px;
+        background: rgba(245, 158, 11, 0.14);
+        border: 1px solid rgba(245, 158, 11, 0.45);
+        color: rgb(var(--dpc-text, var(--t-slate-100)));
+        font-size: calc(10px * var(--ts, 1));
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .dp-reg-pair-m {
+        color: rgb(var(--t-amber-300));
+        font-weight: 700;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .dp-reg-pair-t {
+        color: rgb(var(--dpc-accent-text, var(--t-sky-300)));
+        font-weight: 700;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      :root[data-theme="light"] .dp-reg-pair-m {
+        color: #92400e;
+      }
+      .dp-layer-opacity {
+        accent-color: rgb(var(--dpc-accent, var(--c-sky-400)));
+      }
+      .dp-reg-merged .dp-reg-name {
+        flex: 0 0 auto;
+      }
+      .dp-reg-merged .dp-reg-sub {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
       }

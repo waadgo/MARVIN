@@ -1306,7 +1306,10 @@
             ${warp ? `<span class="dp-layer-badge dp-badge-moved dp-badge-warped" data-layer-warped title="${escapeHtml(warpTip)}. The file's menu has Remove the warp">WARPED</span>` : ""}
             ${hostWarn ? `<span class="dp-layer-badge dp-badge-hostwarn" data-host-warn title="${escapeHtml(labelHostWarning(L))}. Select the file: its detail has the button that gives it the transform">!</span>` : ""}
           </span>
-          <input type="range" min="0" max="100" value="${Math.round(L.opacity * 100)}" data-act="opacity" title="Opacity ${Math.round(L.opacity * 100)} %" class="dp-layer-opacity" />
+          <span class="dp-layer-opwrap">
+            <input type="range" min="0" max="100" value="${Math.round(L.opacity * 100)}" data-act="opacity" title="Opacity ${Math.round(L.opacity * 100)} %" aria-label="Opacity of ${escapeHtml(fileTag(L))}" class="dp-layer-opacity" />
+            <span class="dp-layer-opval" data-opval="${L.id}">${Math.round(L.opacity * 100)}%</span>
+          </span>
           <button type="button" class="dp-icon-btn" data-act="header" title="Header of this file: format, 4×4 matrix, history" aria-label="Header of ${escapeHtml(fileTag(L))}">${LY_ICO_INFO}</button>
           <button type="button" class="dp-icon-btn" data-act="up" title="Move up the list: drawn over the files below it" aria-label="Move ${escapeHtml(fileTag(L))} up">${LY_ICO_UP}</button>
           <button type="button" class="dp-icon-btn" data-act="down" title="Move down the list: drawn under the files above it" aria-label="Move ${escapeHtml(fileTag(L))} down">${LY_ICO_DOWN}</button>
@@ -1617,13 +1620,18 @@
             if (confirm(`Remove the layer "${fileTag(L)}"? (The file on disk is not changed.)`)) removeLayer(L);
           }
         });
-        body.addEventListener("input", (e) => {
-          const t = e.target;
+        const applyLayerOpacityInput = (t) => {
           const L = layerOf(t);
           if (t.dataset.act === "opacity" && L && L !== "seg") {
-            L.opacity = Number(t.value) / 100;
-            t.title = `Opacity ${t.value} %`;
+            const pct = Math.max(0, Math.min(100, Math.round(Number(t.value) || 0)));
+            L.opacity = pct / 100;
+            t.title = `Opacity ${pct} %`;
+            const row = t.closest("[data-layer]");
+            const valEl = row && row.querySelector(`[data-opval="${L.id}"]`);
+            if (valEl) valEl.textContent = `${pct}%`;
+            if (typeof regOpacityChangedFromFiles === "function") regOpacityChangedFromFiles(L, pct);
             markViewsDirty();
+            scheduleRender();
           } else if (t.dataset.act === "segopacity") {
             state.labelOpacity = Number(t.value) / 100;
             const s = document.getElementById("sliderLabelAlpha");
@@ -1631,12 +1639,18 @@
             const lb = document.getElementById("lblLabelAlpha");
             if (lb) lb.textContent = `${t.value}%`;
             markViewsDirty();
+            scheduleRender();
           }
-        });
+        };
+        body.addEventListener("input", (e) => applyLayerOpacityInput(e.target));
         body.addEventListener("change", async (e) => {
           const t = e.target;
           const L = layerOf(t);
           const act = t.dataset.act;
+          if (act === "opacity" || act === "segopacity") {
+            applyLayerOpacityInput(t);
+            return;
+          }
           if (act === "segoutline") {
             state.segOutline = t.checked;
             return markViewsDirty();

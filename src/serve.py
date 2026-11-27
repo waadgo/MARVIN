@@ -249,6 +249,47 @@ def launcher14_state(port):
     return module, _launcher14["state"]
 
 
+# MARVIN 1.5: sixth test launcher for #v15save (T.v15save in tests_v15.js):
+# tests post-edit checkpoints, Landmarks_for_MarvinRegister.tag write & deletion on clear,
+# persisted Undo history across Continue, Display tag auto-save (*_marvin_tags/Tags_for_MarvinDisplay.tag),
+# top-level #sessionResumeBar, session2 collision bumping, and custom indexed folder write without 403
+# inside testout/v15_history/.
+TEST_LAUNCHER15_KEY = "dp-test-launcher-key-v15"
+_launcher15 = {"state": None}
+
+
+def launcher15_state(port):
+    """Build a LauncherState rooted at testout/v15_history/ (plus testdata/) for #v15save."""
+    module, _ = launcher_state(port)
+    if _launcher15["state"] is None:
+        out_folder = os.path.join(TESTOUT, "v15_history")
+        os.makedirs(out_folder, exist_ok=True)
+        out_root = os.path.realpath(out_folder)
+        for entry in list(os.listdir(out_root)):
+            full = os.path.join(out_root, entry)
+            if entry.endswith(("_marvin_reg", "_marvin_seg", "_marvin_tags", "_seg")) or entry == "sidecar_test":
+                if os.path.isdir(full):
+                    shutil.rmtree(full, ignore_errors=True)
+        sidecar_dir = os.path.join(out_root, "sidecar_test")
+        os.makedirs(sidecar_dir, exist_ok=True)
+        td_root = os.path.realpath(TESTDATA)
+        copy_files = []
+        for idx, name in enumerate(["rA.nii.gz", "rB.nii.gz", "rC.nii.gz"]):
+            dst = os.path.join(out_root, name)
+            shutil.copyfile(os.path.join(td_root, name), dst)
+            copy_files.append(module.ServedFile(idx, dst, dst, name, os.path.getsize(dst)))
+        state = module.LauncherState(
+            files=copy_files,
+            roots=[module.ServedRoot(out_root, out_root), module.ServedRoot(td_root, td_root)],
+            key=TEST_LAUNCHER15_KEY,
+            page_path=os.path.join(BUILD, "test.html"),
+            port=port,
+            wsl=False,
+        )
+        _launcher15["state"] = state
+    return module, _launcher15["state"]
+
+
 def launcher_state(port):
     """The launcher module and its LauncherState for this server, made at the first /api request.
 
@@ -305,6 +346,8 @@ class H(SimpleHTTPRequestHandler):
             module, state = launcher13_state(port)
         elif query_key == TEST_LAUNCHER14_KEY:
             module, state = launcher14_state(port)
+        elif query_key == TEST_LAUNCHER15_KEY:
+            module, state = launcher15_state(port)
         else:
             module, state = launcher_state(port)
         # MARVIN 1.1: POST /api/png reads its body through respond()'s read_body, after its checks. The bytes
@@ -351,6 +394,10 @@ class H(SimpleHTTPRequestHandler):
         if u.path == "/test.html" and (parse_qs(u.query).get("launcher") or [""])[0] == TEST_LAUNCHER14_KEY:
             if (parse_qs(u.query).get("fresh") or ["1"])[0] == "1":
                 _launcher14["state"] = None
+        # MARVIN 1.5: the v15save suite's page is loaded: fresh sixth launcher when fresh=1
+        if u.path == "/test.html" and (parse_qs(u.query).get("launcher") or [""])[0] == TEST_LAUNCHER15_KEY:
+            if (parse_qs(u.query).get("fresh") or ["1"])[0] == "1":
+                _launcher15["state"] = None
         if u.path == "/wait":
             try:
                 ms = int((parse_qs(u.query).get("ms") or ["0"])[0])

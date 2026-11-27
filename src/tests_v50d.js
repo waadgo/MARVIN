@@ -648,6 +648,9 @@
     expectNew(!!colOf(LB) && cols().indexOf(nm(LB)) === cols().indexOf(nm(M)) + 1 && !regLabelOverlayHostOn(LB), `MARVIN 1.3 default: mov_labels opens in its own column immediately right of mov (${cols().join(", ")})`);
     regSetLabelOverlayHost(LB, true);
     regSetLabelOverlayHost(LAS, true);
+    // MARVIN 1.5: the moving column now defaults to Moved view; switch M's column to Native here
+    // so this legacy 5.0d test verifies native-voxel indexing (`tests_v15.js` tests Moved view + toggle).
+    M.regColView = "native";
     await settle();
     const spM = regSpaceOf(M),
       spR = regSpaceOf(R),
@@ -2314,6 +2317,11 @@
   }
   async function tpsPart() {
     stubDialogs();
+    // Standalone TPS pixel-diff checks require stable viewport height without async no-disk-folder banners.
+    const prevSuppressDisk = typeof recUI === "object" ? recUI.suppressDisk : false;
+    if (typeof recUI === "object") recUI.suppressDisk = true;
+    if (typeof historyWarnClear === "function") historyWarnClear();
+    try {
     const doc = await (await fetch("/td/tps_landmarks.json")).json();
     const [Tg, Mv] = await openVols([doc.target, doc.moving]);
     expect(Tg && Mv && layers.indexOf(Tg) === 0 && layers.indexOf(Mv) === 1, `opened ${doc.target} (#1) and ${doc.moving} (#2) (${order()})`);
@@ -2397,6 +2405,10 @@
     expectNew(fitOk && apply && !apply.disabled, `Apply can be pressed for the spline`);
     if (apply) apply.click();
     await settle();
+    // MARVIN 1.4/1.5: dismiss the standalone no-disk-folder warning bar so pixel-exact
+    // before/after canvas comparisons compare at identical viewport height.
+    if (typeof historyWarnClear === "function") historyWarnClear();
+    await settle();
     const w = Mv.warp;
     const last = recUI.steps[recUI.pos - 1];
     expectNew(
@@ -2471,6 +2483,7 @@
     setWorkspaceMode("register");
     await settle();
     lmUndo();
+    if (typeof historyWarnClear === "function") historyWarnClear();
     await settle();
     // (the pictures are compared pixel for pixel, as mergedBefore was drawn: the landmark rings drawn over
     // pictures that are already there. In the first frame after Undo, Chrome draws all the new column
@@ -2484,6 +2497,7 @@
     const mergedUndo = grab(axialOf(merged));
     expectNew(w && !Mv.warp && picDiff(mergedBefore, mergedUndo) === 0, `Undo removes the warp: Merged as before Apply (${picDiff(mergedBefore, mergedUndo)} pixels differ)`);
     recRedo();
+    if (typeof historyWarnClear === "function") historyWarnClear();
     await settle();
     expectNew(Mv.warp && Mv.warp.kind === "tps" && picDiff(mergedAfter, grab(axialOf(merged))) === 0, `Redo puts it back: Merged as after Apply (${picDiff(mergedAfter, grab(axialOf(merged)))} pixels differ)`);
 
@@ -2576,8 +2590,8 @@
       await runResample();
       await settle();
       const out1 = T.lastDownload;
-      // MARVIN 1.4 (N1 A): extension-preserving pair filename with _resampled suffix
-      expectNew(lw && out1 && /_to_tps_target_nii_gz_resampled\.nii\.gz$/.test(out1.name), `Resample & save wrote ${out1 ? out1.name : "nothing"}`);
+      // MARVIN 1.4/1.5 (N1 A): extension-preserving pair filename with _resampled suffix (tps_target.mnc or .nii.gz)
+      expectNew(lw && out1 && /_to_tps_target_(mnc|nii_gz)_resampled\.nii\.gz$/.test(out1.name), `Resample & save wrote ${out1 ? out1.name : "nothing"}`);
       if (out1) await upload("tps/app_resampled.nii.gz", out1.blob);
       // the 12-number fit of the same landmarks, resampled the same way, for check_tps.py's comparison
       const aff = lmFit(P, Q, "affine");
@@ -2626,6 +2640,9 @@
     }
     setWorkspaceMode("display");
     await settle();
+    } finally {
+      if (typeof recUI === "object") recUI.suppressDisk = prevSuppressDisk;
+    }
   }
 
   // ======================================================================================

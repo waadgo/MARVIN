@@ -55,12 +55,12 @@
         return lm;
       }
       function lmSnapshot() {
-        return JSON.stringify({ list: lmUI.list, seq: lmUI.seq, active: lmUI.active });
+        return JSON.stringify({ list: lmUI.list, seq: lmUI.seq, active: lmUI.active, kind: lmUI.kind });
       }
       // Saves the landmark list before a change as a step of the step record (27_record.js, v5.0c:
       // one list with the transform and tag-point steps, with Undo and Redo). Returns the step.
-      function lmPushUndo(what) {
-        return recPush("lm", what);
+      function lmPushUndo(what, opts = {}) {
+        return recPush("lm", what, null, opts);
       }
       // Undo of the Landmarks panel: the last step of the record (often a landmark step, but an Apply
       // or a drag in Merged made after it is taken back first: one order for all steps)
@@ -210,7 +210,7 @@
           warpSet(m, warpNew(f.tps, t, true, source), `landmark fit (${LM_KIND_NAMES.tps}, ${f.n} points)`);
           if (alignUI.open) renderAlignPanel();
           renderLandmarkPanel();
-          showToast(`${fileTag(m)} is drawn on ${fileTag(t)} through a thin-plate spline of ${f.n} landmarks (it follows them while they change; Files: WARPED). Undo takes it back.`);
+          showToast(`${fileTag(m)} is drawn on ${fileTag(t)} through a thin-plate spline of ${f.n} landmarks (it follows them while they change; Files: WARPED). Undo takes it back.`, { action: labelGiveOffer(m) });
           return;
         }
         alignSetMatrix(m, f.T, `landmarks: ${LM_KIND_NAMES[f.kind]}, ${f.n} points, RMS ${f.rms.toFixed(2)} mm`, `landmark fit (${LM_KIND_NAMES[f.kind]}, ${f.n} points)`);
@@ -250,11 +250,12 @@
 
       // ---------- .tag files (MNI): volume 1 = target, volume 2 = moving (tagtoxfm's order) ----------
       function lmTagName(t, m) {
-        // MARVIN 1.4 (N1 A): unambiguous extension-preserving pair name (<moving>_to_<target>.tag)
+        // MARVIN 1.5: explicit Register landmark filename so Display tags (`Tags_for_MarvinDisplay.tag`)
+        // and Register landmarks (`Landmarks_for_MarvinRegister.tag`) are never confused.
         const base = typeof regPairBaseName === "function"
           ? regPairBaseName(m, t)
           : `${fileBase(m.fileName || m.name)}_to_${fileBase(t.fileName || t.name)}`;
-        return `${base}.tag`;
+        return `${base}_Landmarks_for_MarvinRegister.tag`;
       }
       function lmTagText() {
         const { t, m } = lmPairNow();
@@ -266,14 +267,17 @@
           rows.map((r) => r.q),
           rows.map((r) => r.lm.name),
         );
-        tag.comment = `MARVIN ${APP_VERSION}: landmarks of ${m.name} (moving, volume 2) and ${t.name} (target, volume 1)\n${tag.comment}`;
+        tag.comment = `MARVIN ${APP_VERSION}: Register landmarks of ${m.name} (moving, volume 2) and ${t.name} (target, volume 1)\n${tag.comment}`;
         return { text: lmWriteTag(tag), name: lmTagName(t, m), n: rows.length };
       }
       async function lmSaveTag() {
         try {
+          const { t, m } = lmPairNow();
           const { text, name, n } = lmTagText();
+          const defaultDir = typeof safeSaveParentDir === "function" && m ? safeSaveParentDir(m.givenPath || "") : "";
           const res = await safeSaveFile(new Blob([text], { type: "text/plain" }), name, {
-            title: "Save landmarks (.tag)",
+            title: "Save Register landmarks (.tag)",
+            defaultDir,
           });
           if (!res || res.cancelled) return;
           History.logEvent && History.logEvent({ type: "landmarks-saved", file: res.name || name, landmarks: n });
@@ -284,12 +288,18 @@
           showToast(err.message);
         }
       }
-      // Reads a two-volume .tag file into the current pair (target = volume 1, moving = volume 2)
-      function lmLoadTagText(text, fileName = "landmarks.tag") {
+      // Reads a two-volume .tag file into the current pair (target = volume 1, moving = volume 2).
+      // MARVIN 1.5: supports `{ replace: false, silent: false, skipUndo: false }` for clean session restore.
+      function lmLoadTagText(text, fileName = "Landmarks_for_MarvinRegister.tag", opts = {}) {
         const { t, m } = lmPairNow();
         if (!t || !m) throw new Error("Open the two volumes first (the target and the moving volume of Merged)");
         const pairs = lmPairsFromTag(lmParseTag(text));
-        lmPushUndo(`read ${fileName}`);
+        if (!opts.skipUndo) lmPushUndo(`read ${fileName}`);
+        if (opts.replace) {
+          lmUI.list = [];
+          lmUI.seq = 0;
+          lmUI.active = null;
+        }
         pairs.moving.forEach((p, n) => {
           const nm = pairs.labels[n] || `L${lmUI.seq + 1}`;
           // a landmark of the same name without points in this pair takes them, else a new one
@@ -299,7 +309,7 @@
           lmSetPoint(lm, t, pairs.target[n]);
         });
         lmChanged();
-        showToast(`Read ${pairs.moving.length} landmarks from ${fileName} (volume 1 → ${t.name}, volume 2 → ${m.name})`);
+        if (!opts.silent) showToast(`Read ${pairs.moving.length} landmarks from ${fileName} (volume 1 → ${t.name}, volume 2 → ${m.name})`);
         return pairs.moving.length;
       }
       function lmPickTagFile() {
@@ -337,8 +347,10 @@
           ? regPairBaseName(f.m, f.t)
           : `${fileBase(f.m.fileName || f.m.name)}_to_${fileBase(f.t.fileName || f.t.name)}`;
         const name = `${base}_${f.kind}.xfm`;
+        const defaultDir = typeof safeSaveParentDir === "function" && f.m ? safeSaveParentDir(f.m.givenPath || "") : "";
         const res = await safeSaveFile(new Blob([lmXfmText(f)], { type: "text/plain" }), name, {
           title: "Save landmark transform (.xfm)",
+          defaultDir,
         });
         if (res && res.method === "test-stub") {
           showToast(f.kind === "tps" ? `Saved ${name}: the thin-plate spline itself (${f.n} points), no grid file needed` : `Saved ${name}`);
@@ -354,7 +366,8 @@
         return [fu - 0.5, d[1] - 0.5 - fr, s];
       }
       function lmScreenOf(v, m, L, w) {
-        const q = m4Apply(m4Inv(L.A), w); // voxel of L (a column space: P = T·A, the same voxels)
+        const q = typeof regNativeWorldToSpaceVoxel === "function" ? regNativeWorldToSpaceVoxel(v.space, L, w) : m4Apply(m4Inv(L.A), w);
+        if (!q) return { x: -9999, y: -9999, off: 9999 };
         const [u, r] = spaceVoxelToUV(v.space, v.axis, q[0], q[1], q[2]);
         return { x: m.offsetX + (u + 0.5) * m.scaleX, y: m.offsetY + (r + 0.5) * m.scaleY, off: Math.abs(q[v.axis] - v.space.cursor[v.axis]) };
       }
@@ -375,10 +388,17 @@
       // A click on a point of this volume selects it (and drags it); elsewhere it places a point:
       // in the selected landmark when that one has no point in this volume yet, else in a new one.
       // Undo: one step per placed or dragged point (a plain selection adds none).
+      // MARVIN 1.5: enforces active-pair membership so landmarks are never silently orphaned on a 3rd
+      // volume, and commits the disk checkpoint on pointerup AFTER the final point coordinates settle.
       function lmPointerDown(v, pt, e) {
         const sp = v.space,
           L = sp.layer;
         if (!L) return false;
+        const { t, m } = lmPairNow();
+        if (t && m && L !== t && L !== m) {
+          showToast(`${fileTag(L)} is not part of the active pair (${fileTag(m)} → ${fileTag(t)}). Click its M or T badge (or "+ New pair…") to place landmarks on it.`);
+          return false;
+        }
         const hit = lmHit(v, pt.x, pt.y);
         if (hit) {
           lmUI.active = hit.id;
@@ -389,10 +409,17 @@
         }
         let lm = lmFind(lmUI.active);
         const fresh = !lm || !!lm.pts[L.id];
-        const step = lmPushUndo("placed a point");
+        const step = lmPushUndo("placed a point", { deferCommit: true });
         if (fresh) lm = lmNew();
         recDescribe(step, `placed ${lm.name} in ${L.name}`);
-        lmSetPoint(lm, L, m4Apply(L.A, lmVoxelOfPointer(sp, v.axis, pt.fu, pt.fr, sp.cursor[v.axis])));
+        const wFile = typeof regSpaceVoxelToNativeWorld === "function"
+          ? regSpaceVoxelToNativeWorld(sp, L, lmVoxelOfPointer(sp, v.axis, pt.fu, pt.fr, sp.cursor[v.axis]))
+          : m4Apply(L.A, lmVoxelOfPointer(sp, v.axis, pt.fu, pt.fr, sp.cursor[v.axis]));
+        if (!wFile) {
+          recCancel(step);
+          return false;
+        }
+        lmSetPoint(lm, L, wFile);
         lmUI.active = lm.id;
         lmUI.drag = { lm, L, v, step, pushed: true };
         regSetCursor(sp, pt.ijk, { fromView: v });
@@ -403,16 +430,24 @@
         const d = lmUI.drag;
         if (!d || d.v !== v) return;
         if (!d.pushed) {
-          d.step = lmPushUndo(`moved ${d.lm.name} in ${d.L.name}`);
+          d.step = lmPushUndo(`moved ${d.lm.name} in ${d.L.name}`, { deferCommit: true });
           d.pushed = true;
         }
         const sp = v.space;
-        lmSetPoint(d.lm, d.L, m4Apply(d.L.A, lmVoxelOfPointer(sp, v.axis, pt.fu, pt.fr, sp.cursor[v.axis])));
+        const wFile = typeof regSpaceVoxelToNativeWorld === "function"
+          ? regSpaceVoxelToNativeWorld(sp, d.L, lmVoxelOfPointer(sp, v.axis, pt.fu, pt.fr, sp.cursor[v.axis]))
+          : m4Apply(d.L.A, lmVoxelOfPointer(sp, v.axis, pt.fu, pt.fr, sp.cursor[v.axis]));
+        if (!wFile) return;
+        lmSetPoint(d.lm, d.L, wFile);
         lmChanged();
       }
       function lmPointerUp(v, cancelled) {
         if (cancelled) return lmDragCancel();
+        const d = lmUI.drag;
         lmUI.drag = null;
+        if (d && d.pushed && d.step && typeof recCommitStep === "function") {
+          recCommitStep(d.step, "done");
+        }
       }
       // a cancelled drag (Escape, a second finger): the point goes back
       function lmDragCancel() {
@@ -695,7 +730,7 @@
                 : `<button type="button" class="dp-btn" data-lm="fine" title="The Move tool on the moving volume: drag in the Merged column to adjust it by hand after the fit">Fine-tune by hand</button>`
             }
             <button type="button" class="dp-btn" data-lm="loadtag" title="Read a two-volume MNI .tag file (volume 1 = target, volume 2 = moving)">Read .tag…</button>
-            <button type="button" class="dp-btn" data-lm="savetag" ${lmRows(t, m).length ? "" : "disabled"} title="Save the landmarks of this pair as an MNI .tag file (volume 1 = target, volume 2 = moving; tagtoxfm reads it)">Save .tag</button>
+            <button type="button" class="dp-btn" data-lm="savetag" ${pairCount ? "" : "disabled"} title="Save the active paired landmarks as Landmarks_for_MarvinRegister.tag (volume 1 = target, volume 2 = moving; tagtoxfm reads it)">Save .tag</button>
             <button type="button" class="dp-btn" data-lm="savexfm" ${f.ok ? "" : "disabled"} title="Save this fit as an MNI .xfm (moving world → target world)">Save .xfm</button>
             <button type="button" class="dp-btn" data-lm="undo" ${recUI.pos ? "" : "disabled"} title="Take back the last step of the Steps list: landmark, Apply or transform (Ctrl/Cmd+Z)">Undo</button>
             <button type="button" class="dp-btn" data-lm="redo" ${recUI.pos < recUI.steps.length ? "" : "disabled"} title="Do the next undone step again (Ctrl/Cmd+Shift+Z or Ctrl+Y)">Redo</button>
@@ -767,12 +802,23 @@
         body.addEventListener("change", (e) => {
           const el = e.target;
           if (el.dataset.lm === "kind") {
-            // v5.0d (WP4): only a known type is taken: a key of LM_KINDS (one matrix) or, since WP5,
-            // "tps" (the thin-plate spline); unknown values keep the chosen type, and the menu is set
-            // back to it (the panel's HTML is unchanged, so it is not drawn again)
-            if (Object.prototype.hasOwnProperty.call(LM_KINDS, el.value) || el.value === "tps") lmUI.kind = el.value;
-            else el.value = lmUI.kind;
-            return lmChanged();
+            // v5.0d (WP4) + MARVIN 1.5: switching the fit preview dropdown persists `transform_type`
+            // on the active Registration card (and refreshes `registration.json` when backed on disk)
+            // without cluttering the user's `Ctrl+Z` Undo stack with preview-only dropdown flips.
+            if (Object.prototype.hasOwnProperty.call(LM_KINDS, el.value) || el.value === "tps") {
+              lmUI.kind = el.value;
+            } else el.value = lmUI.kind;
+            lmChanged();
+            if (typeof regObjActive === "function") {
+              const curReg = regObjActive();
+              if (curReg) {
+                if (curReg.landmarks) curReg.landmarks.kind = lmUI.kind;
+                if (curReg.diskState === "ok" && typeof regObjCheckpoint === "function" && !(typeof recUI === "object" && recUI.suppressDisk)) {
+                  regObjCheckpoint(curReg, `transform type: ${LM_KIND_NAMES[lmUI.kind] || lmUI.kind}`, { area: "lm", what: `transform type: ${LM_KIND_NAMES[lmUI.kind] || lmUI.kind}` });
+                }
+              }
+            }
+            return;
           }
           const lm = rowOf(el);
           if (!lm) return;
@@ -790,7 +836,9 @@
           const w = lm.pts[L.id];
           if (!w) continue;
           const sp = regSpaceOf(L);
-          sp.cursor = regClampCursor(sp, m4Apply(m4Inv(L.A), w));
+          const q = typeof regNativeWorldToSpaceVoxel === "function" ? regNativeWorldToSpaceVoxel(sp, L, w) : m4Apply(m4Inv(L.A), w);
+          if (!q) continue;
+          sp.cursor = regClampCursor(sp, q);
           regMarkSpace(sp, true);
         }
         regRefreshReadouts();

@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use MARVIN, please cite it as below."
 type: software
 title: "MARVIN: Walter's MAgnetic Resonance images Visualization INterface"
-version: "1.4"
-date-released: 2026-11-26
+version: "1.5"
+date-released: 2026-11-27
 license: MIT
 repository-code: "https://github.com/waadgo/MARVIN"
 authors:
@@ -12,15 +12,16 @@ authors:
     affiliation: "VANDAlab and AGINGlab – Douglas Mental Health University Institute"
     email: walter.adamegonzalez@mail.mcgill.ca
 abstract: >-
-  MARVIN 1.4 adds disk-backed automated history for Register and Segmentation
-  with explicit collapsible multi-pair registration cards and unambiguous
-  extension-preserving transform/landmark naming, a non-overlapping yellow
-  warning bar on every failed history checkpoint, selectable and copyable paths
-  throughout the interface, an overhauled theme-independent high-DPI PNG saving
-  mode with flush tiles, per-volume colourbars, optional histograms and path
-  footers, a global view-only foreground/background render mask, fully
-  independent draggable Register label columns, multi-volume Register Merged
-  blending/flicker/checkerboard, and a worked registration example. It is a
+  MARVIN 1.5 separates Display tag points (Tags_for_MarvinDisplay.tag, visible
+  2D slice labels, draggable with auto-save) from Register landmark pairs
+  (Landmarks_for_MarvinRegister.tag), adds post-edit atomic disk checkpoints
+  with persisted Undo/Redo history across Continue, displays live movement and
+  thin-plate spline warps directly inside the moving volume's own Register
+  column (with a Moved/Native toggle), supports simultaneous N-volume opacity
+  overlays in Merged with clear Active Moving identification, fixes right-menu
+  per-file opacity sliders across Display and Register, and introduces
+  always-visible high-contrast Inspector accordion headers with sticky
+  Collapse all / Show all controls. It is a
   neuroimaging viewer and segmentation tool in one HTML file, for the iPad with
   Apple Pencil and desktop browsers. It reads and writes NIfTI and MINC
   volumes, label maps with colour tables and affine transforms (MINC,

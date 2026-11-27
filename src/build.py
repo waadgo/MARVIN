@@ -28,15 +28,17 @@ import jsfive_patch
 import tailwind_css
 import themes
 
-VERSION = "1.4"
-# MARVIN 1.4: disk-backed automated Register & Segmentation history with explicit collapsible
-# multi-pair registration cards and unambiguous extension-preserving naming, non-overlapping yellow
-# failed-checkpoint warning bar with per-message dismiss, selectable & copyable paths in UI/toasts,
-# theme-independent high-DPI PNG saving mode (flush tiles, colourbars, optional histograms, paths &
-# mix footer), global view-only foreground/background render mask, independent draggable Register
-# label columns, multi-volume Register Merged blend/flicker/checkerboard, worked registration example,
-# and critical-urgency update handling in marvin_open.py.
-VERSION_DATE = "26 November 2026"
+VERSION = "1.5"
+# MARVIN 1.5: complete registration & history reliability overhaul (post-edit disk checkpoints,
+# persisted Undo/Redo history across Continue, stale-.tag cleanup, multi-pair chain propagation and
+# Draft isolation, strict fingerprint resume, top-level Resume bar, safe-save sidecar pre-flight);
+# explicit separation of Display tag points (Tags_for_MarvinDisplay.tag, 2D slice labels, draggable,
+# auto-saved) vs Register landmarks (Landmarks_for_MarvinRegister.tag); live moved/warped preview in
+# the moving volume's own Register column (with Moved/Native toggle); multi-volume Merged N-layer
+# opacity overlay with unmistakable Active Moving distinction; working right-Inspector Files opacity
+# sliders across Display & Register; and redesigned right-Inspector accordion headers with fixed
+# high-contrast colour and always-visible Collapse all / Show all controls.
+VERSION_DATE = "27 November 2026"
 
 problems = []
 mods = {f: open(f, encoding="utf-8").read() for f in sorted(glob.glob("js/*.js"))}

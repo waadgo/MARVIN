@@ -12,14 +12,15 @@
       // quantisation) so the full-precision copy never exists.
       // v5.0c: surfaces (FreeSurfer, GIFTI, MNI / Wavefront .obj) and surface colours (curv, sulc,
       // thickness, .annot, .shape.gii / .func.gii / .label.gii) open after the volumes (section 33)
-      const ROLE_ORDER = { lut: 0, volume: 1, labels: 2, segmentation: 3, xfm: 4, tag: 5, surface: 5.5, overlay: 5.7, project: 6, skip: 9 };
+      const ROLE_ORDER = { lut: 0, volume: 1, labels: 2, segmentation: 3, xfm: 4, tag: 5, tag_display: 5, tag_register: 5.1, surface: 5.5, overlay: 5.7, project: 6, skip: 9 };
       const ROLE_NAMES = {
         volume: "Volume (MRI)",
         labels: "Label map + colour table",
         segmentation: "Segmentation (edit)",
         xfm: "Transform → selected layer",
         lut: "Colour table",
-        tag: "Tag points",
+        tag_display: "Tag points → Display",
+        tag_register: "Landmarks → Register",
         surface: "Surface (3D + outlines)",
         overlay: "Surface colours → surface",
         project: "Segmentation project",
@@ -70,10 +71,29 @@
         return words.some((word) => LABEL_NAME_WORDS.has(word));
       }
 
+      // MARVIN 1.5: distinguish 1-volume Display tag files (`Tags_for_MarvinDisplay.tag`) from
+      // 2-volume Register landmark files (`Landmarks_for_MarvinRegister.tag`). Authoritative header
+      // inspection (`Volumes = 2` vs `Volumes = 1`) always wins when text is available.
+      function detectTagRoleFromText(text, fileName = "") {
+        const head = String(text || "").slice(0, 600);
+        const m = /^\s*Volumes\s*=\s*(\d+)/im.exec(head);
+        if (m) {
+          const nVols = Number(m[1]);
+          if (nVols === 2) return "tag_register";
+          if (nVols === 1) return "tag_display";
+        }
+        const low = String(fileName || "").toLowerCase();
+        if (/landmarks_for_marvinregister|landmarks?\.tag$/.test(low)) return "tag_register";
+        return "tag_display";
+      }
+
       function guessRole(name) {
         const n = String(name).toLowerCase();
         if (/\.zip$/.test(n)) return "project";
-        if (/\.tag$/.test(n)) return "tag";
+        if (/\.tag$/.test(n)) {
+          if (/landmarks_for_marvinregister|landmarks?\.tag$/.test(n)) return "tag_register";
+          return "tag_display";
+        }
         if (/\.(xfm|lta|tfm|mat)$/.test(n) || /(affine|transform|_to_|2std|warp).*\.txt$/.test(n)) return "xfm";
         if (/\.(txt|tsv|csv|json|ctbl|lut)$/.test(n)) return "lut";
         // MARVIN 1.1: whole words of the name, not pieces of words (nameSaysLabels below)
@@ -644,11 +664,32 @@
             }
             continue;
           }
-          if (it.role === "tag") {
+          if (it.role === "tag" || it.role === "tag_display" || it.role === "tag_register") {
             try {
               const text = await f.text();
               if (!/MNI Tag Point File/.test(text.slice(0, 200))) throw new Error("not an MNI tag file");
-              importTagText(text);
+              const detected = detectTagRoleFromText(text, name);
+              const route =
+                it.role === "tag_register"
+                  ? "tag_register"
+                  : it.role === "tag_display" && it.userPickedRole
+                    ? "tag_display"
+                    : detected;
+              if (route === "tag_register") {
+                const vols = typeof regVolumes === "function" ? regVolumes() : volumeLayers();
+                if (vols.length < 2) {
+                  throw new Error("2-volume Register landmarks require at least two open volumes (Target and Moving)");
+                }
+                if (typeof setWorkspaceMode === "function" && typeof ui50 === "object" && ui50.ws !== "register") {
+                  setWorkspaceMode("register");
+                }
+                if (typeof regFilesChanged === "function") regFilesChanged();
+                const nLm = lmLoadTagText(text, name);
+                report.push(`${name}: ${nLm} Register landmark${nLm === 1 ? "" : "s"}`);
+              } else {
+                const nTags = importTagText(text);
+                report.push(`${name}: ${nTags} Display tag point${nTags === 1 ? "" : "s"}`);
+              }
             } catch (err) {
               showToast(`Tags ${name}: ${err.message}`);
             }
@@ -808,7 +849,8 @@
       // opens as an editable segmentation
       async function loadNeuroFile(file, role = "volume") {
         if (role === "label") return openFiles([{ file, role: "segmentation" }], {});
-        return openFiles([{ file, role: guessRole(file.name) === "tag" ? "tag" : "volume", mode: openUI.defaultMode }], { replace: true });
+        const guessed = guessRole(file.name);
+        return openFiles([{ file, role: /^tag/.test(guessed) ? guessed : "volume", mode: openUI.defaultMode }], { replace: true });
       }
 
       // ---------- the Open files dialog ----------
@@ -828,8 +870,17 @@
           openUI.rows.push(row);
         }
         renderOpenDialog();
-        for (const row of openUI.rows)
-          if (!row.probe && /^(volume|labels|segmentation)$/.test(row.role)) {
+        for (const row of openUI.rows) {
+          if (!row.probe && /^tag/.test(row.role)) {
+            try {
+              const txt = await row.file.text();
+              if (!row.userPickedRole) row.role = detectTagRoleFromText(txt, row.file.name);
+              row.probe = { kind: row.role === "tag_register" ? "2-vol Register landmarks (.tag)" : "1-vol Display tags (.tag)" };
+            } catch (err) {
+              row.probe = { kind: ".tag file" };
+            }
+            renderOpenDialog();
+          } else if (!row.probe && /^(volume|labels|segmentation)$/.test(row.role)) {
             row.probe = await probeFile(row.file);
             if (row.probe.kind === "error") row.role = "skip";
             else if (row.probe.datatype && /FLOAT/.test(row.probe.datatype) && row.role === "labels") row.role = "volume";
@@ -842,6 +893,7 @@
             }
             renderOpenDialog();
           }
+        }
       }
       function openFilesDialog(files = null) {
         openUI.rows = [];

@@ -300,6 +300,8 @@
 
     <!-- MARVIN 1.4: non-overlapping yellow failed-checkpoint warning stack (normal flex flow above #workspacePanel, 0 px slice overlap) -->
     <div id="historyWarnBar" class="dp-hwarn-bar hidden" aria-live="assertive"></div>
+    <!-- MARVIN 1.5: top-level non-overlapping Resume / Continue bar for discovered Registration & Display Tag sessions -->
+    <div id="sessionResumeBar" class="dp-resume-bar hidden" aria-live="polite"></div>
 
     <!-- ===================================================================== -->
     <!-- 2. MAIN WORKSPACE: LEFT DOCK + 2x2 VIEWPORT GRID + OBJECTS DRAWER     -->
@@ -1247,7 +1249,8 @@
             <tr><td>Segmentation (edit)</td><td>Labels to edit. On the view grid they start a new segmentation (or are copied into the open one); on another grid they open as a label map.</td></tr>
             <tr><td>Colour table</td><td>FreeSurfer <code>…ColorLUT.txt</code>, ITK-SNAP label file, BIDS <code>dseg.tsv</code>, CSV or JSON. Used by the label maps opened with it.</td></tr>
             <tr><td>Transform</td><td><code>.xfm</code>, <code>.lta</code>, ITK <code>.txt/.tfm</code>, FSL <code>.mat</code>: applied to the selected layer.</td></tr>
-            <tr><td>Tag points</td><td>MNI <code>.tag</code> landmarks.</td></tr>
+            <tr><td>Tag points → Display</td><td>1-volume MNI <code>.tag</code> file (e.g. <code>Tags_for_MarvinDisplay.tag</code>): stereotaxic point annotations shown with text labels in Display.</td></tr>
+            <tr><td>Landmarks → Register</td><td>2-volume MNI <code>.tag</code> file (e.g. <code>Landmarks_for_MarvinRegister.tag</code>): Target + Moving landmark pairs routed directly to Register.</td></tr>
             <tr><td>Segmentation project</td><td>A project ZIP, or a project folder found inside an opened folder.</td></tr>
           </tbody>
         </table>
@@ -1417,8 +1420,8 @@
         </p>
         <h3>The Register workspace</h3>
         <ul>
-          <li><b>Columns</b>: one column per visible volume, each drawn on its own voxels (nothing is resampled), in the order of the Files list (#1 at the left), and <b>Merged</b> as the last column: the target with the moving volume drawn on it, as <b>Blend</b>, <b>Checkerboard</b>, <b>Two colours</b> or <b>Flicker</b>, with a mix slider. The rows are the anatomical planes (<b>Rows</b>: their order and a profile row); <b>Link</b> couples the crosshairs and the zoom of the columns. <b>Columns / 2 × 2</b> switches to the four Display views fixed in the world, as in v4.6.</li>
-          <li><b>T</b> and <b>M</b> on a column head make that volume the target or the moving one (or click the column’s name for the target). The target’s column stays at the window’s edge while the other columns scroll sideways (Settings ▸ Volumes side by side in Register: 1 to 12 columns).</li>
+          <li><b>Columns</b>: one column per visible volume in the order of the Files list (#1 at the left), and <b>Merged</b> as the last column. When a moving volume is moved, rotated, or warped, its own column visibly shows the moved/warped anatomy (click the <b>Moved / Native</b> pill on its header to inspect the unmoved native voxels at any time). <b>Merged</b> overlays any number of volumes simultaneously (use <b>All (N)</b> or <b>Mix…</b> and each file’s opacity slider in <b>Files</b>), in <b>Blend</b>, <b>Checkerboard</b>, <b>Two colours</b> or <b>Flicker</b>. The rows are the anatomical planes (<b>Rows</b>: their order and a profile row); <b>Link</b> couples the crosshairs and the zoom of the columns. <b>Columns / 2 × 2</b> switches to the four Display views fixed in the world, as in v4.6.</li>
+          <li><b>TARGET / MOVING</b>: the active moving volume is highlighted with an amber <b>MOVING</b> badge and border (and shown in the <b>Editing: #M → #T</b> banner in Merged); other non-target volumes offer a one-click <b>Set moving</b> button so you always know which single volume edits will move. The target’s column stays at the window’s edge while the other columns scroll sideways (Settings ▸ Volumes side by side in Register: 1 to 12 columns).</li>
           <li><b>Order</b>: drag a column head’s grip ⠿ sideways, or use its menu (right-click, long press) ▸ <b>Move left</b> / <b>Move right</b>; the Files list and the numbers follow.</li>
           <li><b>Colours per column</b>: each column head has a colour bar. With Show ▸ <b>Colour per column</b> each column gets its own colour card (minimum and maximum in the file’s units, Auto 2–98 %, ⋯ for under / over and interpolation) with its own pin.</li>
           <li><b>Label files</b> are drawn on the column of the volume they sit on and in Merged, with that volume’s transform (see 4).</li>
@@ -1429,7 +1432,7 @@
           <li><b>Numbers</b> (the Numbers card; the Transform section in the Touch layout): shift x/y/z (mm), rotate x/y/z (°), scale x/y/z, about the layer centre or the crosshair; flips. Each slider has <b>−</b> and <b>+</b> buttons that step it by the panel’s step (mm or degrees; 0.01 for scale), Shift-click for ×10.</li>
           <li><b>Every change is shown at once</b>, while a slider is dragged too: the moving volume moves over the target in Merged. With 2 × 2 chosen in Register the views are fixed in the world, so the file you move moves on screen and the other files stay where they are. This holds for the segmented volume too: it moves together with its labels.</li>
           <li><b>Transform view and painting view.</b> With a segmentation open, going back to Display brings back the painting view: the views follow the segmented volume, because the labels live on its voxels and the brush must line up with them. A moved segmented volume then looks as before its move, but the move is kept (status bar coordinates, saved transforms, Save moved volume); T shows it again. While the segmented volume is shown moved, the brush, eraser, fills, lasso and Clone / Clear slice pause (a message says so); close Transform to paint. Moving another file never pauses painting.</li>
-          <li>The numbers are an adjustment on top of a base matrix (a loaded file). <b>Bake</b> (in the Numbers card: ⋯ ▸ <b>Write into the file’s header</b>) makes the current matrix the new base.</li>
+          <li>The numbers are an adjustment on top of a base matrix (a loaded file). <b>Bake</b> (in the Numbers card: ⋯ ▸ <b>Bake to base (in memory)</b>) makes the current matrix the new in-memory base without modifying any file on disk.</li>
           <li><b>Matrix</b>: see, copy or type the 4×4 (or 12 numbers).</li>
           <li><b>Undo / Redo</b> (top bar, Ctrl/⌘+Z, Ctrl/⌘+Shift+Z or Ctrl+Y; every step is in the Steps list, see 16), <b>Invert</b>, <b>Reset</b> (back to the file header).</li>
           <li><b>Load transform…</b> and <b>Save as</b> (Mouse layout: <b>Save ▾</b> in the top bar): MINC <code>.xfm</code>, FreeSurfer <code>.lta</code> (with both volume geometries; an LTA in the other direction is inverted automatically), ITK/ANTs <code>.txt</code>, FSL FLIRT <code>.mat</code> (needs a reference). Saved files also go to the project’s <code>transforms/</code> folder. A thin-plate spline <code>.xfm</code> (see below) can be loaded too.</li>
@@ -1463,7 +1466,7 @@
           <li>A type that cannot be fitted is greyed, with the reason (too few pairs, points on one line or in one plane). With 3 pairs, types 6 and 7 are fitted, with the note “register and tagtoxfm need 4”: those programs refuse a <code>.tag</code> file of 3 pairs.</li>
           <li><b>Parameters</b> (fold): the rotations, the shifts (about the world origin, not about register’s centre), the scales and the X shear of the fit; a 12-number affine is described in words; the matrix with 4 decimals and its direction (moving → target).</li>
           <li><b>Apply</b> moves the moving volume by the fit (Undo takes it back). <b>Fine-tune by hand</b> then picks Move on the moving volume: drag in Merged.</li>
-          <li><b>Read .tag…</b> and <b>Save .tag</b>: MNI <code>.tag</code> files with two volumes (volume 1 = target, volume 2 = moving), as <code>tagtoxfm</code> reads them. <b>Save .xfm</b> writes the fit, with register’s name of the type and <code>tagtoxfm</code>’s option in its comment. Undo, Redo and Clear are steps of the Steps list.</li>
+          <li><b>Read .tag…</b> and <b>Save .tag</b>: 2-volume MNI <code>.tag</code> files (default name <code>…_Landmarks_for_MarvinRegister.tag</code>; volume 1 = target, volume 2 = moving), as <code>tagtoxfm</code> reads them. Every completed landmark, drag, slider, or transform step is automatically saved into <code>&lt;moving&gt;_to_&lt;target&gt;_marvin_reg/</code> (including <code>Landmarks_for_MarvinRegister.tag</code>, <code>latest.xfm</code>, <code>registration.json</code>, <code>steps.jsonl</code>, and persisted Undo history) so <b>Continue</b> restores your full state and <code>Ctrl+Z</code> history. <b>Save .xfm</b> writes the fit, with register’s name of the type and <code>tagtoxfm</code>’s option in its comment.</li>
         </ul>
         <h3>Thin-plate spline (non-linear)</h3>
         <ul>
@@ -1471,7 +1474,7 @@
           <li><b>Save .xfm</b> writes a MINC <code>Thin_Plate_Spline_Transform</code> (no grid file is needed); <code>mincresample -transformation</code> reads it. <b>Resample &amp; save</b> writes the warped volume, by default onto the target’s grid.</li>
           <li>A warp cannot be written into a file header, so <b>Fine-tune by hand</b> and <b>Save moved volume…</b> are refused for a warped volume (“use Resample &amp; save”).</li>
           <li>Any linear change of that volume (a slider, a drag, Apply of a linear type, a loaded matrix) replaces the warp; Undo brings it back.</li>
-          <li>Not warped: the moving volume’s own column (it shows the file’s own voxels) and the 3D view. Projects do not store warps; the <code>.tag</code> and <code>.xfm</code> files are the record.</li>
+          <li>The moving volume’s own column displays the live thin-plate spline warp too (click its <b>Moved / Native</b> pill to inspect unwarped native voxels). Registration history folders save the warp and landmarks automatically alongside <code>latest.xfm</code> and <code>Landmarks_for_MarvinRegister.tag</code>.</li>
         </ul>
         <h3>Save moved volume</h3>
         <p>
@@ -1482,7 +1485,7 @@
         <table>
           <thead><tr><th>Mode</th><th>The new file</th></tr></thead>
           <tbody>
-            <tr><td><b>Resampled onto the reference grid</b> (default)</td><td>Dimensions, voxel size and header of the reference: it overlays the reference voxel for voxel, as <code>mincresample -like</code>, <code>mri_vol2vol</code>, <code>flirt -applyxfm</code> or <code>antsApplyTransforms</code> would write it. Name <code>&lt;file&gt;_aligned_to_&lt;reference&gt;</code>.</td></tr>
+            <tr><td><b>Resampled onto the reference grid</b> (default)</td><td>Dimensions, voxel size and header of the reference: it overlays the reference voxel for voxel, as <code>mincresample -like</code>, <code>mri_vol2vol</code>, <code>flirt -applyxfm</code> or <code>antsApplyTransforms</code> would write it. Name <code>&lt;moving&gt;_to_&lt;target&gt;_resampled</code>.</td></tr>
             <tr><td><b>Resampled on its own grid</b></td><td>Dimensions and header of the original; the image content is moved. Name <code>&lt;file&gt;_moved</code>.</td></tr>
             <tr><td><b>Header only</b></td><td>Voxels unchanged, only the voxel → world matrix changes (no interpolation, exact). Some programs look only at the voxels. Name <code>&lt;file&gt;_moved_header</code>.</td></tr>
           </tbody>
@@ -1625,11 +1628,16 @@
           ZIP and sets the autosave interval.
         </p>
 
-        <h2>17. Measurements, landmarks, 3D, cropping</h2>
+        <h2>17. Measurements, tag points, 3D, cropping</h2>
         <p>
-          <b>Measure</b> (D): drag between two points (distances in mm). <b>Tag point</b> (P) places a
-          tag point; the Objects drawer lists them. (The landmark pairs of Register are a separate list:
-          see 7.) <code>.tag</code> files import and export. The fourth panel
+          <b>Measure</b> (D): drag between two points (distances in mm). <b>Tag point</b> (P) places
+          single-volume stereotaxic tag points in Display with visible text labels on every slice; drag a
+          tag point with the Tag tool to move it, right-click to remove it, or rename/delete it in the
+          Objects drawer. Display tag points auto-save into <code>&lt;scan&gt;_marvin_tags/Tags_for_MarvinDisplay.tag</code>
+          with full <code>Ctrl+Z</code> Undo/Redo history (and export as <code>…_Tags_for_MarvinDisplay.tag</code>).
+          Register landmark pairs are kept separately in <code>Landmarks_for_MarvinRegister.tag</code> (see 7);
+          opening any <code>.tag</code> file automatically routes 1-volume files to Display and 2-volume files to Register.
+          The fourth panel
           shows <b>3D</b> label surfaces (G builds the active label’s) or an intensity
           <b>Profile</b>. Crop (Colour) hides what is outside a box, in the views
           only: no voxel changes and nothing saved contains it. With the Crosshair tool, drag an edge of the green box to

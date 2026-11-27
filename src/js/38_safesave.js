@@ -248,11 +248,12 @@
           badgeEl.textContent = "Checking destination path and write permissions…";
         }
         const byteCount = job.blob ? job.blob.size : 0;
+        const extraFiles = Array.isArray(job.opts.extraFiles) ? job.opts.extraFiles : [];
         const res = await launcherSaveCheck(dirVal, nameVal, byteCount);
         if (seq !== safeSaveUI.checkSeq || !safeSaveUI.job) return null;
-        safeSaveUI.lastCheck = res;
 
         if (!res || !res.ok) {
+          safeSaveUI.lastCheck = res;
           if (badgeEl) {
             badgeEl.className = "dp-ss-status dp-ss-err";
             badgeEl.textContent = (res && res.reason) || "Destination cannot be written.";
@@ -262,15 +263,58 @@
           return res;
         }
 
+        // MARVIN 1.5: also pre-flight every sidecar file in `opts.extraFiles` so an existing
+        // sidecar is surfaced in the Overwrite prompt before writing begins (never fails mid-batch with 409).
+        const existingFiles = [];
+        if (res.exists) existingFiles.push({ name: nameVal, path: res.path, bytes: res.existing_bytes || 0, primary: true });
+        for (const ex of extraFiles) {
+          if (!ex || !ex.name) continue;
+          const exBytes = ex.blob && typeof ex.blob !== "function" && Number.isFinite(ex.blob.size) ? ex.blob.size : 0;
+          const exRes = await launcherSaveCheck(dirVal, ex.name, exBytes);
+          if (seq !== safeSaveUI.checkSeq || !safeSaveUI.job) return null;
+          if (!exRes || !exRes.ok) {
+            const failObj = {
+              ok: false,
+              reason: `Sidecar ${ex.name}: ${(exRes && exRes.reason) || "cannot be written."}`,
+            };
+            safeSaveUI.lastCheck = failObj;
+            if (badgeEl) {
+              badgeEl.className = "dp-ss-status dp-ss-err";
+              badgeEl.textContent = failObj.reason;
+            }
+            if (ovWrap) ovWrap.classList.add("hidden");
+            if (goBtn) goBtn.disabled = true;
+            return failObj;
+          }
+          if (exRes.exists) {
+            existingFiles.push({ name: ex.name, path: exRes.path, bytes: exRes.existing_bytes || 0, primary: false });
+          }
+        }
+        res.existingFiles = existingFiles;
+        res.anyExists = existingFiles.length > 0;
+        safeSaveUI.lastCheck = res;
+
         const freeTxt = Number.isFinite(res.free_bytes) ? ` · ${fmtBytes(res.free_bytes)} free` : "";
-        if (res.exists) {
+        if (res.anyExists) {
           if (ovWrap) ovWrap.classList.remove("hidden");
           const allowOv = !!(ovChk && ovChk.checked);
+          const sidecarOnly = !res.exists && existingFiles.length > 0;
+          const namesTxt = existingFiles.map((f) => f.name).join(", ");
           if (badgeEl) {
             badgeEl.className = allowOv ? "dp-ss-status dp-ss-ok" : "dp-ss-status dp-ss-warn";
-            badgeEl.textContent = allowOv
-              ? `Ready to overwrite existing file (${fmtBytes(res.existing_bytes || 0)}) at ${res.path}${freeTxt}`
-              : `File already exists (${fmtBytes(res.existing_bytes || 0)}) at ${res.path} — check Overwrite to replace`;
+            if (sidecarOnly) {
+              badgeEl.textContent = allowOv
+                ? `Ready to overwrite existing sidecar(s) (${namesTxt}) in ${dirVal}${freeTxt}`
+                : `Sidecar file(s) already exist (${namesTxt}) in ${dirVal} — check Overwrite to replace`;
+            } else if (existingFiles.length > 1) {
+              badgeEl.textContent = allowOv
+                ? `Ready to overwrite existing file & sidecar(s) (${namesTxt}) in ${dirVal}${freeTxt}`
+                : `File & sidecar(s) already exist (${namesTxt}) in ${dirVal} — check Overwrite to replace`;
+            } else {
+              badgeEl.textContent = allowOv
+                ? `Ready to overwrite existing file (${fmtBytes(res.existing_bytes || 0)}) at ${res.path}${freeTxt}`
+                : `File already exists (${fmtBytes(res.existing_bytes || 0)}) at ${res.path} — check Overwrite to replace`;
+            }
           }
           if (goBtn) goBtn.disabled = !allowOv;
         } else {
@@ -456,7 +500,7 @@
 
             const chk = await safeSaveRunCheck();
             if (!chk || !chk.ok) throw new Error((chk && chk.reason) || "Destination check failed");
-            if (chk.exists && !overwrite) throw new Error("File already exists — check Overwrite to replace it.");
+            if ((chk.exists || chk.anyExists) && !overwrite) throw new Error("File or sidecar already exists — check Overwrite to replace it.");
 
             const res = await launcherSaveFile(dirPath, chosenName, blob, overwrite);
             if (!res.ok) throw new Error(res.text || `Save failed (HTTP ${res.status})`);

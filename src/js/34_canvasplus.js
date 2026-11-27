@@ -151,22 +151,25 @@
         if (save) dpcSave();
         if (dpc.bound) dpcRefresh();
       }
-      // MARVIN 1.3: Inspector tab bar inside #leftBar (Pinned Readout + Workspace Tabs)
+      // MARVIN 1.5: Accordion Inspector bar inside #leftBar — all pinned section headers remain
+      // visible at all times (never hidden behind single-tab mode), with always-visible
+      // "Collapse all" and "Show all" buttons pinned at the top of the right menu.
       function dpcTabOfCard(cardId, ws = dpcWs()) {
         const tabs = DPC_INS_TABS[ws] || DPC_INS_TABS.display;
         const found = tabs.find((t) => t.cards.includes(cardId));
         return found ? found.id : null;
       }
+      // Kept for backwards compatibility with callers/tests: ensures the requested tab's section is
+      // pinned, expanded, and scrolled into view without hiding any other pinned sections.
       function dpcSelectInsTab(tabId) {
         const ws = dpcWs();
         const tabs = DPC_INS_TABS[ws] || DPC_INS_TABS.display;
         const tab = tabs.find((t) => t.id === tabId);
         if (!tab) return;
         dpcLayout[ws].insTab = tab.id;
-        dpcLayout.insAll = false;
+        dpcLayout.insAll = true;
         dpcLayout.dockHidden = false;
-        // Ensure Readout + this tab's primary section are pinned & unfolded when selected from the Inspector bar
-        for (const cid of ["cross", tab.cards[0]]) {
+        for (const cid of tab.cards) {
           const c = dpcCard(cid);
           if (c && c.ws.includes(ws) && !dpcPinned(cid, ws)) {
             dpcLayout[ws].pins = DPC_CARDS.filter((k) => dpcLayout[ws].pins.includes(k.id) || k.id === cid).map((k) => k.id);
@@ -175,43 +178,51 @@
         }
         dpcSave();
         dpcRefresh();
+        const primary = dpcCard(tab.cards[0]);
+        if (primary && primary.left && typeof revealLeftSection === "function") {
+          requestAnimationFrame(() => revealLeftSection(primary.left));
+        }
       }
       function dpcToggleInsAll() {
-        dpcLayout.insAll = !dpcLayout.insAll;
-        dpcSave();
-        dpcRefresh();
+        const ws = dpcWs();
+        const pinnedCards = dpcCardsOf(ws).filter((c) => dpcPinned(c.id, ws) && c.left);
+        const anyClosed = pinnedCards.some((c) => !leftBar.open[c.left]);
+        if (typeof setAllLeftSections === "function") setAllLeftSections(anyClosed);
       }
       function dpcRenderInsBar() {
         const bar = document.getElementById("dpcInsBar");
         if (!bar) return;
         const ws = dpcWs();
-        const tabs = DPC_INS_TABS[ws] || DPC_INS_TABS.display;
-        const curTab = tabs.some((t) => t.id === dpcLayout[ws].insTab) ? dpcLayout[ws].insTab : tabs[0].id;
-        const tabbed = document.body.classList.contains("dp-mouse") && !dpcLayout.insAll && dpcDockShown();
-        document.body.classList.toggle("dpc-ins-tabbed", tabbed);
-        const activeObj = tabs.find((t) => t.id === curTab) || tabs[0];
-        const activeCards = new Set(activeObj.cards);
+        // MARVIN 1.5: never hide pinned sections behind B1 single-tab mode.
+        document.body.classList.remove("dpc-ins-tabbed");
         for (const c of DPC_CARDS) {
           const sec = document.getElementById(c.sec);
-          if (sec) sec.classList.toggle("dpc-tab-active", !tabbed || c.id === "cross" || activeCards.has(c.id));
+          if (sec) sec.classList.add("dpc-tab-active");
         }
-        const html = `<div class="dpc-ins-top">
+        const pinnedCards = dpcCardsOf(ws).filter((c) => dpcPinned(c.id, ws) && c.left);
+        const allClosed = pinnedCards.length > 0 && pinnedCards.every((c) => !leftBar.open[c.left]);
+        const allOpen = pinnedCards.length > 0 && pinnedCards.every((c) => !!leftBar.open[c.left]);
+        const hideTitle = `Hide inspector (${typeof keyHint === "function" ? keyHint("layout.dock") || "\\" : "\\"})`;
+        if (!bar.querySelector("[data-ins-collapse-all]")) {
+          bar.innerHTML = `<div class="dpc-ins-top">
             <span class="dpc-ins-title">Inspector</span>
-            <button type="button" class="dpc-ins-act${dpcLayout.insAll ? " dp-on" : ""}" data-ins-all aria-pressed="${!!dpcLayout.insAll}" title="Show all pinned sections stacked vs one tab at a time">All</button>
-            <button type="button" class="dpc-ins-hide" data-ins-hide title="Hide inspector (${escapeHtml(typeof keyHint === "function" ? keyHint("layout.dock") || "\\" : "\\")})" aria-label="Hide inspector">${DPC_ICO_HIDE}</button>
-          </div>
-          <div class="dpc-ins-tabs" role="tablist" aria-label="Inspector sections">
-            ${tabs
-              .map((t) => {
-                const on = !dpcLayout.insAll && curTab === t.id;
-                return `<button type="button" role="tab" aria-selected="${on}" class="dpc-ins-tab${on ? " dp-on" : ""}" data-ins-tab="${t.id}">${escapeHtml(t.label)}</button>`;
-              })
-              .join("")}
+            <button type="button" class="dpc-ins-act" data-ins-collapse-all title="Collapse all dropdown sections in the right menu">Collapse all</button>
+            <button type="button" class="dpc-ins-act" data-ins-expand-all title="Show (expand) all dropdown sections in the right menu">Show all</button>
+            <button type="button" class="dpc-ins-hide" data-ins-hide aria-label="Hide inspector">${DPC_ICO_HIDE}</button>
           </div>`;
-        if (bar.dataset.html !== html) {
-          bar.dataset.html = html;
-          bar.innerHTML = html;
         }
+        const colBtn = bar.querySelector("[data-ins-collapse-all]");
+        const expBtn = bar.querySelector("[data-ins-expand-all]");
+        const hideBtn = bar.querySelector("[data-ins-hide]");
+        if (colBtn) {
+          colBtn.classList.toggle("dp-on", allClosed);
+          colBtn.setAttribute("aria-pressed", String(allClosed));
+        }
+        if (expBtn) {
+          expBtn.classList.toggle("dp-on", allOpen);
+          expBtn.setAttribute("aria-pressed", String(allOpen));
+        }
+        if (hideBtn && hideBtn.title !== hideTitle) hideBtn.title = hideTitle;
       }
       // the key "\" (action layout.dock): hides or shows the whole dock; the pins are kept
       function dpcToggleDock() {
@@ -270,6 +281,7 @@
           if (!sec) continue;
           const pinned = c.ws.includes(ws) && dpcPinned(c.id, ws);
           sec.classList.toggle("dpc-unpinned", !pinned && dpc.pop !== c.id);
+          sec.classList.toggle("dpc-sec-pinned", pinned);
           const pin = sec.querySelector(":scope > .dpc-pin");
           if (pin) {
             pin.classList.toggle("dpc-on", pinned);
@@ -716,6 +728,14 @@
         const insBar = document.getElementById("dpcInsBar");
         if (insBar)
           insBar.addEventListener("click", (e) => {
+            if (e.target.closest("[data-ins-collapse-all]")) {
+              if (typeof setAllLeftSections === "function") setAllLeftSections(false);
+              return;
+            }
+            if (e.target.closest("[data-ins-expand-all]")) {
+              if (typeof setAllLeftSections === "function") setAllLeftSections(true);
+              return;
+            }
             const tab = e.target.closest("[data-ins-tab]");
             if (tab) return dpcSelectInsTab(tab.dataset.insTab);
             if (e.target.closest("[data-ins-all]")) return dpcToggleInsAll();

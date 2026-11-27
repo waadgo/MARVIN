@@ -64,8 +64,10 @@
         flickerTimer: 0,
         flickerPhase: 0,
         flickerIdx: 0, // MARVIN 1.4: cycles 0..N-1 through all enabled Merged volumes
-        mix: {}, // MARVIN 1.4: { [layerId]: { enabled: boolean, weight: number (0..100) } }
-        mixCustomized: false, // false = auto Target/Moving; true = explicit user mix selection
+        mix: {}, // MARVIN 1.4 / 1.5: { [layerId]: { enabled: boolean, weight: number (0..100) } }
+        mixCustomized: false, // false = auto Target/Moving; true = explicit user mix or Files opacity selection
+        mixExplicit: false, // true when user explicitly used Mix… / All (N) (not cleared by sliding Files opacity back to 100%)
+        mixBlendMode: "weighted", // "weighted" (normalized % sum) | "opacity" (true per-volume 0..100% alpha overlay)
         checkerTile: 20, // MARVIN 1.4: checkerboard tile size in slice px (supports 2, 3, 4+ volumes)
         mixPop: null, // open Mix… popover { el }
         spaces: new Map(), // layer id -> space of its column
@@ -413,6 +415,125 @@
         }
         if (L.opacity > 0) drawLabelLayer(L, out, W, H, off, su, sv, axis, s, REG_FAST);
       }
+      // =========================================================================
+      // MARVIN 1.5: MOVED VOLUME COLUMN VIEW (live moved/warped preview in column)
+      // =========================================================================
+      // Returns true when volume `L` currently carries a non-identity linear transform or active TPS warp.
+      function regLayerIsMoved(L) {
+        if (!L || L.kind !== "volume") return false;
+        const linMoved = !!(L.T && !m4IsIdentity(L.T, 1e-6));
+        const warped = typeof layerWarp === "function" && !!layerWarp(L);
+        return linMoved || warped;
+      }
+      // Returns true when volume `L`'s own Register column should display `L` in its MOVED/WARPED
+      // position rather than its static native voxel grid (`L.regColView === "native"` overrides).
+      function regColShowsMoved(L) {
+        return regLayerIsMoved(L) && L.regColView !== "native";
+      }
+      // Choose the fixed display frame `{ dims, P }` of volume `L`'s column when `regColShowsMoved(L)` is true:
+      //   - Prefer `L`'s own fixed world box `(L.dims, L.A)` whenever `L`'s moved centre stays reasonably inside it,
+      //     so dragging/rotating/warping visibly moves the brain right inside its native slice box.
+      //   - Fall back to Target `t`'s grid `(t.dims, T_t · A_t)` if a large transform moved `L`'s centre outside `L.A`
+      //     (or for a TPS warp whose target differs in FOV), so the moved brain never vanishes off-frame!
+      function regColDisplayGrid(L) {
+        if (!regColShowsMoved(L)) {
+          return { dims: L.dims, P: m4Mul(L.T || m4Identity(), L.A), moved: false };
+        }
+        const t = regTarget();
+        const warp = typeof layerWarp === "function" ? layerWarp(L) : null;
+        if (warp) {
+          const wt = warpTarget(warp) || t;
+          if (wt) {
+            // Check whether target center lies comfortably inside L.A; if not, use wt's grid.
+            const wtCenter = m4Apply(m4Mul(wt.T || m4Identity(), wt.A), wt.dims.map((n) => (n - 1) / 2));
+            try {
+              const qOwn = m4Apply(m4Inv(L.A), wtCenter);
+              const insideOwn = qOwn.every((v, a) => v >= L.dims[a] * 0.1 && v <= L.dims[a] * 0.9);
+              if (insideOwn) return { dims: L.dims, P: L.A, moved: true };
+            } catch (err) {}
+            return { dims: wt.dims, P: m4Mul(wt.T || m4Identity(), wt.A), moved: true };
+          }
+          return { dims: L.dims, P: L.A, moved: true };
+        }
+        try {
+          const cMoved = m4Apply(L.T || m4Identity(), m4Apply(L.A, L.dims.map((n) => (n - 1) / 2)));
+          const qOwn = m4Apply(m4Inv(L.A), cMoved);
+          const insideOwn = qOwn.every((v, a) => v >= L.dims[a] * 0.05 && v <= L.dims[a] * 0.95);
+          if (insideOwn || !t || t === L) return { dims: L.dims, P: L.A, moved: true };
+          return { dims: t.dims, P: m4Mul(t.T || m4Identity(), t.A), moved: true };
+        } catch (err) {
+          return { dims: L.dims, P: L.A, moved: true };
+        }
+      }
+      // Convert a fractional voxel `q` in column space `sp` to layer `L`'s NATIVE file world mm.
+      function regSpaceVoxelToNativeWorld(sp, L, q) {
+        if (!sp || !L || !q) return null;
+        if (sp.kind !== "volume" || !regColShowsMoved(L)) return m4Apply(L.A, q);
+        const wDisplay = m4Apply(sp.P, q);
+        const warp = typeof layerWarp === "function" ? layerWarp(L) : null;
+        if (warp) {
+          const wt = warpTarget(warp);
+          const wTarget = wt ? m4Apply(m4Inv(wt.T || m4Identity()), wDisplay) : wDisplay;
+          return lmTpsApply(warp.tps, wTarget);
+        }
+        try {
+          return m4Apply(m4Inv(L.T || m4Identity()), wDisplay);
+        } catch (err) {
+          return null;
+        }
+      }
+      // Convert a native file-world mm point `wFile` of layer `L` back into fractional voxel coordinates of `sp`.
+      function regNativeWorldToSpaceVoxel(sp, L, wFile) {
+        if (!sp || !L || !wFile) return null;
+        if (sp.kind !== "volume" || !regColShowsMoved(L)) {
+          try {
+            return m4Apply(m4Inv(L.A), wFile);
+          } catch (err) {
+            return null;
+          }
+        }
+        const warp = typeof layerWarp === "function" ? layerWarp(L) : null;
+        let wDisplay = null;
+        if (warp) {
+          const xT = warpInverseAt(warp, wFile);
+          if (!xT) return null;
+          const wt = warpTarget(warp);
+          wDisplay = wt ? m4Apply(wt.T || m4Identity(), xT) : xT;
+        } else {
+          wDisplay = m4Apply(L.T || m4Identity(), wFile);
+        }
+        try {
+          return m4Apply(m4Inv(sp.P), wDisplay);
+        } catch (err) {
+          return null;
+        }
+      }
+      // Map a voxel coordinate `q` in column space `sp` to layer `L`'s native integer voxel index for readouts.
+      function regSpaceSampleNativeIjk(sp, L, q) {
+        if (!sp || !L || !q) return null;
+        if (sp.kind !== "volume" || !regColShowsMoved(L)) return q.map(Math.round);
+        const wNative = regSpaceVoxelToNativeWorld(sp, L, q);
+        if (!wNative) return null;
+        try {
+          return m4Apply(m4Inv(L.A), wNative).map(Math.round);
+        } catch (err) {
+          return null;
+        }
+      }
+      function regToggleColView(L) {
+        if (!L || L.kind !== "volume") return;
+        L.regColView = L.regColView === "native" ? "moved" : "native";
+        const sp = regUI.spaces.get(L.id);
+        if (sp) {
+          sp.cursor = regClampCursor(sp, sp.cursor);
+          regMarkSpace(sp, true);
+        }
+        regRefreshHeads();
+        regRefreshReadouts();
+        scheduleRender();
+        showToast(`${fileTag(L)} column: showing ${L.regColView === "native" ? "original native voxels" : "moved / warped position"}`);
+      }
+
       function regSpaceOf(L) {
         let sp = regUI.spaces.get(L.id);
         if (sp && sp.layer === L) return sp;
@@ -454,15 +575,39 @@
           kind: "volume",
           layer: L,
           get dims() {
-            return L.dims;
+            return regColDisplayGrid(L).dims;
           },
           get P() {
-            return m4Mul(L.T || m4Identity(), L.A);
+            return regColDisplayGrid(L).P;
           },
           cursor: L.dims.map((n) => Math.floor(n / 2)),
-          // v5.0d (WP1b, plan rules 2 and 3): the column also draws the label files that sit on L
-          // when their optional Overlay-on-host toggle is ON (default OFF in MARVIN 1.3)
-          geom: (X) => (X === L ? REG_FAST : regLabelGeomOn(X, L)),
+          // MARVIN 1.5: when volume L has a transform or TPS warp (and isn't toggled to Native),
+          // its own column renders L (and any overlaid labels on L) visibly moved/warped in real time!
+          geom(X) {
+            const movedMode = regColShowsMoved(L);
+            if (!movedMode) return X === L ? REG_FAST : regLabelGeomOn(X, L);
+            const curP = this.P;
+            const curDims = this.dims;
+            const owner = X.kind === "labels" ? labelHost(X) : X;
+            const warp = owner === L && typeof layerWarp === "function" ? layerWarp(L) : null;
+            if (warp) {
+              try {
+                const wt = warpTarget(warp);
+                const pre = m4Mul(m4Inv((wt && wt.T) || m4Identity()), curP);
+                return { M: m4Identity(), fast: false, warpMap: warpMap(warp, pre, m4Inv(X.A)) };
+              } catch (err) {
+                return null;
+              }
+            }
+            const T = X === L || (X.kind === "labels" && labelHost(X) === L) ? L.T || m4Identity() : X.T || m4Identity();
+            let M;
+            try {
+              M = m4Mul(m4Inv(X.A), m4Inv(T), curP);
+            } catch (err) {
+              return null;
+            }
+            return { M, fast: X.dims.every((n, a) => n === curDims[a]) && m4IsIdentity(M, 1e-6) };
+          },
           drawList: () => [L, ...regLabelsOn(L)],
           dispOf: (X) => ({ ...layerDisp(X), opacity: 1, checker: false }),
           ignoreOpacity: true,
@@ -630,6 +775,7 @@
         if (!L) return;
         regEnsureMix();
         regUI.mixCustomized = true;
+        regUI.mixExplicit = true;
         const cur = regUI.mix[L.id] || { enabled: false, weight: 0 };
         cur.enabled = !!enabled;
         if (L.kind === "volume" && cur.enabled && cur.weight <= 0) {
@@ -643,22 +789,118 @@
         regRenderMixPop();
       }
 
-      // Explicitly set percentage weight (0..100) for volume `L` in the Merged view.
+      // Explicitly set percentage weight/opacity (0..100) for volume `L` in the Merged view.
       function regMixSetWeight(L, pct) {
         if (!L) return;
         regEnsureMix();
         regUI.mixCustomized = true;
+        regUI.mixExplicit = true;
         const w = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
         regUI.mix[L.id] = { enabled: w > 0, weight: w };
+        if (regUI.mixBlendMode === "opacity") {
+          L.opacity = w / 100;
+          if (typeof renderLayersPanelSoon === "function") renderLayersPanelSoon();
+        }
         regMarkSpace(regMergedSpace(), true);
         regRefreshMergedHead();
         regRenderMixPop();
+      }
+
+      // MARVIN 1.5: Overlay ALL open volumes simultaneously in Merged, each with its own independent
+      // 0..100% opacity (seeded from each volume's opacity slider in Files; bottom layer at 100%,
+      // upper layers at 50% if still at default 100% so every scan is immediately visible together!).
+      function regMixShowAll() {
+        regEnsureMix();
+        const vols = regVolumes();
+        if (!vols.length) return;
+        regUI.mixCustomized = true;
+        regUI.mixExplicit = true;
+        regUI.mixBlendMode = "opacity";
+        for (let i = 0; i < vols.length; i++) {
+          const V = vols[i];
+          let pct = Math.round(Math.max(0, Math.min(1, Number(V.opacity ?? 1))) * 100);
+          if (i > 0 && pct === 100) {
+            pct = 50;
+            V.opacity = 0.5;
+          }
+          if (pct <= 0) {
+            pct = i === 0 ? 100 : 50;
+            V.opacity = pct / 100;
+          }
+          regUI.mix[V.id] = { enabled: true, weight: pct };
+        }
+        regUI.flickerIdx = 0;
+        regMarkSpace(regMergedSpace(), true);
+        regRefreshMergedHead();
+        regRenderMixPop();
+        if (typeof renderLayersPanelSoon === "function") renderLayersPanelSoon();
+        showToast(`Merged now overlays all ${vols.length} open volumes (adjust per-file opacity in Files or Mix…)`);
+      }
+
+      // MARVIN 1.5: Sync a file opacity slider edit from the right Inspector `Files` menu directly
+      // into Register (Merged N-volume opacity overlay + label column & host overlay sliders!).
+      function regOpacityChangedFromFiles(L, pct) {
+        if (!L) return;
+        const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+        if (L.kind === "labels") {
+          const lsp = regUI.spaces.get(L.id);
+          if (lsp) regMarkSpace(lsp, true);
+          const host = labelHost(L);
+          const hsp = host ? regUI.spaces.get(host.id) : null;
+          if (hsp) regMarkSpace(hsp, true);
+          const box = document.getElementById("regCols");
+          if (box) {
+            const sl = box.querySelector(`[data-reg-labopa="${L.id}"]`);
+            if (sl && document.activeElement !== sl) sl.value = String(clamped);
+            const cl = box.querySelector(`[data-card-labopa="${L.id}"]`);
+            if (cl && document.activeElement !== cl) cl.value = String(clamped);
+          }
+          if (regUI.merged_sp) regMarkSpace(regUI.merged_sp, true);
+          return;
+        }
+        if (L.kind === "volume" && regActive()) {
+          regEnsureMix();
+          const vols = regVolumes();
+          // If the user has not explicitly opened a custom N-volume Mix / All (N) view and every
+          // volume is back at 100% default opacity, cleanly return Merged to default Blend mode.
+          if (!regUI.mixExplicit && vols.every((V) => Math.round(Math.max(0, Math.min(1, Number(V.opacity ?? 1))) * 100) >= 100)) {
+            regUI.mixCustomized = false;
+            regUI.mixBlendMode = "weighted";
+            regEnsureMix();
+            if (regUI.merged_sp) regMarkSpace(regUI.merged_sp, true);
+            regRefreshMergedHead();
+            regRenderMixPop();
+            return;
+          }
+          const wasCustom = regUI.mixCustomized;
+          regUI.mixCustomized = true;
+          regUI.mixBlendMode = "opacity";
+          if (!wasCustom) {
+            // Seed currently visible Target/Moving volumes from their current opacities (keeping Target visible).
+            const t = regTarget();
+            const m = regMoving();
+            for (const V of vols) {
+              const vp = Math.round(Math.max(0, Math.min(1, Number(V.opacity ?? 1))) * 100);
+              if (V === L) regUI.mix[V.id] = { enabled: clamped > 0, weight: clamped };
+              else if (V === t) regUI.mix[V.id] = { enabled: vp > 0, weight: vp };
+              else if (V === m) regUI.mix[V.id] = { enabled: vp > 0, weight: Math.min(vp, Math.round(regUI.blend * 100) || 50) };
+              else if (regUI.mix[V.id] && regUI.mix[V.id].enabled) regUI.mix[V.id] = { enabled: vp > 0, weight: vp };
+            }
+          } else {
+            regUI.mix[L.id] = { enabled: clamped > 0, weight: clamped };
+          }
+          if (regUI.merged_sp) regMarkSpace(regUI.merged_sp, true);
+          regRefreshMergedHead();
+          regRenderMixPop();
+        }
       }
 
       // Distribute 100% equally across all enabled intensity volumes in Merged.
       function regMixEqualize() {
         regEnsureMix();
         regUI.mixCustomized = true;
+        regUI.mixExplicit = true;
+        regUI.mixBlendMode = "weighted";
         const en = regMixEnabledVolumes();
         if (!en.length) return;
         const base = Math.floor(100 / en.length);
@@ -677,6 +919,8 @@
       function regMixNormalize() {
         regEnsureMix();
         regUI.mixCustomized = true;
+        regUI.mixExplicit = true;
+        regUI.mixBlendMode = "weighted";
         const en = regMixEnabledVolumes();
         if (!en.length) return;
         const sum = en.reduce((a, x) => a + x.weight, 0);
@@ -695,11 +939,22 @@
       // Reset Merged Mix back to automatic Target + Moving pairing.
       function regMixResetDefault() {
         regUI.mixCustomized = false;
+        regUI.mixExplicit = false;
+        regUI.mixBlendMode = "weighted";
         regEnsureMix();
         regUI.flickerIdx = 0;
         regMarkSpace(regMergedSpace(), true);
         regRefreshMergedHead();
         regRenderMixPop();
+      }
+
+      // Clear Merged mix state completely whenever a new workspace replaces the open files.
+      function regResetMix() {
+        regUI.mix = {};
+        regUI.mixCustomized = false;
+        regUI.mixExplicit = false;
+        regUI.mixBlendMode = "weighted";
+        regUI.flickerIdx = 0;
       }
 
       // Manually step to the next (or previous) enabled volume in Toggle/Flicker mode.
@@ -725,6 +980,9 @@
         if (regUI.merged === "two") {
           return en.length >= 2 ? `Two: #${layerSlot(en[0].L)} + #${layerSlot(en[1].L)}` : "Two colours";
         }
+        if (regUI.mixBlendMode === "opacity") {
+          return en.map((x) => `#${layerSlot(x.L)} ${Math.round(x.weight)}%`).join(" + ");
+        }
         const sum = en.reduce((a, x) => a + x.weight, 0) || 1;
         return en.map((x) => `${Math.round((x.weight / sum) * 100)}% #${layerSlot(x.L)}`).join(" + ");
       }
@@ -746,6 +1004,10 @@
           const a = en[0] ? en[0].L.fileName || en[0].L.name : "—";
           const b = en[1] ? en[1].L.fileName || en[1].L.name : "—";
           return `Two colours (magenta: ${a}, green: ${b})${labNote}`;
+        }
+        if (regUI.mixBlendMode === "opacity") {
+          const parts = en.map((x) => `${Math.round(x.weight)}% ${x.L.fileName || x.L.name}`);
+          return `Overlay (${parts.join(" + ")})${labNote}`;
         }
         const sum = en.reduce((a, x) => a + x.weight, 0) || 1;
         const parts = en.map((x) => `${Math.round((x.weight / sum) * 100)}% ${x.L.fileName || x.L.name}`);
@@ -870,10 +1132,19 @@
           return;
         }
 
-        // Default: true N-volume weighted RGB Blend across all enabled intensity volumes.
+        // Default: N-volume Blend — either per-volume independent opacity overlay (MARVIN 1.5)
+        // or normalized weighted RGB average (MARVIN 1.4 Equal % / Normalize 100%).
         const active = en.filter((x) => x.weight > 0);
         if (!active.length) {
           out.fill(BG_PIXEL, 0, nPix);
+        } else if (regUI.mixBlendMode === "opacity") {
+          out.fill(BG_PIXEL, 0, nPix);
+          for (let k = 0; k < active.length; k++) {
+            const g = sp.geom(active[k].L);
+            if (!g) continue;
+            const alpha = Math.max(0, Math.min(1, active[k].weight / 100));
+            drawVolumeLayer(active[k].L, out, W, H, off, su, sv, axis, s, k === 0, g, { ...layerDisp(active[k].L), opacity: alpha, checker: false });
+          }
         } else if (active.length === 1) {
           out.fill(BG_PIXEL, 0, nPix);
           const g = sp.geom(active[0].L);
@@ -1058,11 +1329,34 @@
         }
       }
 
-      // ---------- overlays: crosshair, landmarks, column frame ----------
+      // ---------- overlays: crosshair, landmarks, active-moving badge, column frame ----------
       function regDrawOverlays(v, ctx, m) {
         const sp = v.space;
         drawCrosshairLines(v, ctx, m, sp.cursor);
         if (typeof lmDrawOverlays === "function") lmDrawOverlays(v, ctx, m);
+        // MARVIN 1.5: show an unmistakable on-canvas pill in Merged while Move/Rotate/Landmark is active
+        // so there is zero ambiguity about which volume moves when 3+ volumes are overlaid together.
+        if (sp.kind === "merged" && (alignDragEnabled() || (typeof lmToolOn === "function" && lmToolOn()))) {
+          const mv = regMoving();
+          if (mv && v.cssW > 110) {
+            const text = `Moving: #${layerSlot(mv)} ${mv.name}`;
+            ctx.save();
+            ctx.font = "600 10.5px Inter, system-ui, sans-serif";
+            const maxW = Math.max(60, v.cssW - 18);
+            const tw = Math.min(maxW - 14, ctx.measureText(text).width);
+            ctx.fillStyle = "rgba(180, 83, 9, 0.88)";
+            ctx.strokeStyle = "rgba(251, 191, 36, 0.95)";
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            ctx.roundRect(6, 6, tw + 14, 19, 5);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#fffbeb";
+            ctx.textBaseline = "middle";
+            ctx.fillText(text, 13, 15.5, maxW - 14);
+            ctx.restore();
+          }
+        }
         if (regUI.activeView === v) {
           ctx.save();
           ctx.strokeStyle = "rgba(56, 189, 248, 0.55)";
@@ -1174,7 +1468,12 @@
             isLab = sp.kind === "label";
           let head;
           if (merged) {
-            head = `<div class="dp-reg-title"><span class="dp-reg-name">Merged</span><span class="dp-reg-sub" data-reg-merged-sub>${escapeHtml(regMergedMixShort())}</span><button type="button" class="dp-reg-lchip" data-reg-mixpop title="Choose which volumes/labels are included in Merged, their % weights, and checkerboard tile size">Mix…</button><button type="button" class="dp-reg-lchip${regUI.merged === "flicker" ? "" : " hidden"}" data-reg-flicker-next title="Step to the next enabled volume in Toggle/Flicker">Next ▸</button>${modeSelHtml}</div>
+            const pairBanner =
+              t && mv
+                ? `<div class="dp-reg-active-pair" data-reg-active-pair title="Edits in Merged (Move, Rotate, Landmarks) act ONLY on the highlighted Moving volume"><span>Editing:</span> <b class="dp-reg-pair-m">#${layerSlot(mv)} ${escapeHtml(mv.name)}</b> <span aria-hidden="true">→</span> <b class="dp-reg-pair-t">#${layerSlot(t)} ${escapeHtml(t.name)}</b></div>`
+                : "";
+            head = `<div class="dp-reg-title"><span class="dp-reg-name">Merged</span><span class="dp-reg-sub" data-reg-merged-sub>${escapeHtml(regMergedMixShort())}</span><button type="button" class="dp-reg-lchip" data-reg-mixpop title="Choose which volumes/labels are included in Merged, their opacity/% weights, and checkerboard tile size">Mix…</button>${vols.length > 2 ? `<button type="button" class="dp-reg-lchip" data-reg-showall title="Overlay all ${vols.length} open volumes simultaneously in Merged, each with its own opacity">All (${vols.length})</button>` : ""}<button type="button" class="dp-reg-lchip${regUI.merged === "flicker" ? "" : " hidden"}" data-reg-flicker-next title="Step to the next enabled volume in Toggle/Flicker">Next ▸</button>${modeSelHtml}</div>
+               ${pairBanner}
                <div class="dp-reg-mode dp-dup" role="radiogroup" aria-label="How Merged shows the two volumes">${REG_MERGED_MODES.map(([k, n]) => `<button type="button" role="radio" data-reg-mode="${k}" aria-checked="${regUI.merged === k}" class="${regUI.merged === k ? "dp-on" : ""}">${n}</button>`).join("")}</div>
                <div class="dp-reg-mrow">${vols.length > 2 ? `<label>moving <select data-reg-moving class="dp-reg-select">${vols
                  .filter((x) => x !== t)
@@ -1196,7 +1495,17 @@
                </div>
                <div class="dp-reg-read" data-reg-read="${L.id}"></div>`;
           } else {
-            head = `<div class="dp-reg-title"><span class="dp-grip dp-reg-grip" data-reg-grip="${L.id}" aria-hidden="true" title="Drag sideways: move this column (the Files list follows). Right-click the head: Move left / Move right">⠿</span><button type="button" class="dp-reg-name" data-reg-target="${L.id}" title="${L === t ? "The target: the other volumes are moved onto it" : "Click: make this volume the target"}">${fileTagHtml(L)}</button>${L === t ? `<span class="dp-reg-badge" title="The other volumes are registered to this one">TARGET</span>` : `<span class="dp-reg-sub">moving</span>`}${tmHtml(L)}</div>
+            const isMov = L === mv;
+            const isMoved = regLayerIsMoved(L);
+            const showMoved = regColShowsMoved(L);
+            const rolePill =
+              L === t
+                ? `<span class="dp-reg-rolepill dp-reg-role-target dpc-only" title="The target: the moving volume is registered onto this one">TARGET</span>`
+                : isMov
+                  ? `<span class="dp-reg-rolepill dp-reg-role-moving dpc-only" data-reg-active-moving="${L.id}" title="ACTIVE MOVING: drags, nudges, and landmark fits in Merged move THIS volume">MOVING</span>`
+                  : `<button type="button" class="dp-reg-setmov dpc-only" data-reg-m="${L.id}" title="Make #${layerSlot(L)} the active moving volume">Set moving</button>`;
+            const viewToggle = `<button type="button" class="dp-reg-lchip${showMoved ? " dp-on" : ""}${isMoved ? "" : " hidden"}" data-reg-colview="${L.id}" title="${showMoved ? "Showing moved/warped volume; click to view original native grid" : "Showing native voxels; click to view moved/warped position"}">${showMoved ? "Moved" : "Native"}</button>`;
+            head = `<div class="dp-reg-title"><span class="dp-grip dp-reg-grip" data-reg-grip="${L.id}" aria-hidden="true" title="Drag sideways: move this column (the Files list follows). Right-click the head: Move left / Move right">⠿</span><button type="button" class="dp-reg-name" data-reg-target="${L.id}" title="${L === t ? "The target: the other volumes are moved onto it" : "Click: make this volume the target"}">${fileTagHtml(L)}</button>${L === t ? `<span class="dp-reg-badge" title="The other volumes are registered to this one">TARGET</span>` : isMov ? `<span class="dp-reg-sub">moving</span>` : ""}${rolePill}${viewToggle}${tmHtml(L)}</div>
                <button type="button" class="dp-reg-cbar" data-reg-cbar="${L.id}" title="Colour map, Mmin and Mmax of this column (click for the histogram)"><span class="dpc-lut dpc-only" data-reg-lut="${L.id}"></span><canvas data-reg-cbar-canvas="${L.id}"></canvas><span class="dp-reg-cbar-lo" data-reg-lo="${L.id}"></span><span class="dp-reg-cbar-hi" data-reg-hi="${L.id}"></span><span class="dpc-chev dpc-only" aria-hidden="true">▾</span></button>
                <div class="dp-reg-read" data-reg-read="${L.id}"></div>${labLines(L)}${regCardPinned(L) ? regCardHtml(L, true) : ""}`;
           }
@@ -1204,7 +1513,7 @@
             .map((a) => `<div class="dp-reg-cell" data-reg-cell="${sp.id}:${a}"><canvas class="dp-reg-canvas" data-reg-canvas="${sp.id}:${a}" aria-label="${REG_PLANE[a]} of ${merged ? "Merged" : escapeHtml(fileTag(L))}"></canvas><span class="dp-reg-plane">${REG_PLANE[a]}</span></div>`)
             .join("");
           const prof = regUI.profileRow ? `<div class="dp-reg-cell dp-reg-prof"><canvas class="dp-reg-pcanvas" data-reg-prof="${sp.id}"></canvas></div>` : "";
-          return `<section class="dp-reg-col${L === t ? " dp-reg-target" : ""}${merged ? " dp-reg-merged" : ""}${isLab ? " dp-reg-labcol" : ""}" data-reg-col="${sp.id}"><header class="dp-reg-head">${head}</header>${cells}${prof}</section>`;
+          return `<section class="dp-reg-col${L === t ? " dp-reg-target" : ""}${L === mv ? " dp-reg-moving-active" : ""}${merged ? " dp-reg-merged" : ""}${isLab ? " dp-reg-labcol" : ""}" data-reg-col="${sp.id}"><header class="dp-reg-head">${head}</header>${cells}${prof}</section>`;
         };
         const spaces = regSpaces();
         box.innerHTML = spaces.map(colHtml).join("");
@@ -1251,6 +1560,16 @@
         const box = document.getElementById("regCols");
         if (!box || !regActive()) return;
         for (const L of regVolumes()) {
+          const cv = box.querySelector(`[data-reg-colview="${L.id}"]`);
+          if (cv) {
+            const isMoved = regLayerIsMoved(L);
+            const showMoved = regColShowsMoved(L);
+            cv.classList.toggle("hidden", !isMoved);
+            cv.classList.toggle("dp-on", showMoved);
+            const txt = showMoved ? "Moved" : "Native";
+            if (cv.textContent !== txt) cv.textContent = txt;
+            cv.title = showMoved ? "Showing moved/warped volume; click to view original native grid" : "Showing native voxels; click to view moved/warped position";
+          }
           const c = box.querySelector(`[data-reg-cbar-canvas="${L.id}"]`);
           if (!c) continue;
           const d = layerDisp(L);
@@ -1341,17 +1660,21 @@
           if (!el) continue;
           const sp = regSpaceOf(L);
           const w = regCursorWorld(sp).map((x) => `${x >= 0 ? "+" : ""}${x.toFixed(1)}`);
-          const crossVal = L.kind === "labels" ? labelValueText(L, regValueAt(L, sp.cursor) === null ? null : Math.round(regValueAt(L, sp.cursor))) : layerRealText(L, regValueAt(L, sp.cursor));
-          const crossLine = `<span class="dp-file-num">#${layerSlot(L)}</span> <span class="dp-reg-val" data-reg-val="${L.id}">${escapeHtml(crossVal)}</span> <span class="dp-reg-pos">[${sp.cursor.join(", ")}] (${w.join(", ")}) mm</span>`;
+          const crossNativeIjk = regSpaceSampleNativeIjk(sp, L, sp.cursor);
+          const rawCrossV = crossNativeIjk ? regValueAt(L, crossNativeIjk) : null;
+          const crossVal = L.kind === "labels" ? labelValueText(L, rawCrossV === null ? null : Math.round(rawCrossV)) : layerRealText(L, rawCrossV);
+          const crossDispIjk = crossNativeIjk || sp.cursor;
+          const crossLine = `<span class="dp-file-num">#${layerSlot(L)}</span> <span class="dp-reg-val" data-reg-val="${L.id}">${escapeHtml(crossVal)}</span> <span class="dp-reg-pos">[${crossDispIjk.join(", ")}] (${w.join(", ")}) mm</span>`;
           let ptrLine = `<span class="dp-reg-pos">&nbsp;</span>`;
           if (ptr) {
             const pInfo = regSpacePointerIjk(sp, ptr);
             if (pInfo && pInfo.unlinked) {
               ptrLine = `<span class="dp-reg-pos">ptr —</span>`;
             } else if (pInfo && pInfo.ijk) {
-              const rawPv = regValueAt(L, pInfo.ijk);
+              const pNatIjk = regSpaceSampleNativeIjk(sp, L, pInfo.ijk);
+              const rawPv = pNatIjk ? regValueAt(L, pNatIjk) : null;
               const pvText = L.kind === "labels" ? labelValueText(L, rawPv === null ? null : Math.round(rawPv)) : layerRealText(L, rawPv);
-              ptrLine = `<span class="dp-reg-pos">ptr ${escapeHtml(pvText)} [${pInfo.ijk.join(", ")}]</span>`;
+              ptrLine = `<span class="dp-reg-pos">ptr ${escapeHtml(pvText)} [${(pNatIjk || pInfo.ijk).join(", ")}]</span>`;
             }
           }
           let t;
@@ -1360,10 +1683,11 @@
           } else if (mode === "pointer" && ptr) {
             const pInfo = regSpacePointerIjk(sp, ptr);
             if (pInfo && !pInfo.unlinked && pInfo.ijk) {
-              const rawPv = regValueAt(L, pInfo.ijk);
+              const pNatIjk = regSpaceSampleNativeIjk(sp, L, pInfo.ijk);
+              const rawPv = pNatIjk ? regValueAt(L, pNatIjk) : null;
               const pvText = L.kind === "labels" ? labelValueText(L, rawPv === null ? null : Math.round(rawPv)) : layerRealText(L, rawPv);
               const pw = ptr.world.map((x) => `${x >= 0 ? "+" : ""}${x.toFixed(1)}`);
-              t = `<span class="dp-file-num">#${layerSlot(L)}</span> <span class="dp-reg-val" data-reg-val="${L.id}">${escapeHtml(pvText)}</span> <span class="dp-reg-pos">ptr [${pInfo.ijk.join(", ")}] (${pw.join(", ")}) mm</span>`;
+              t = `<span class="dp-file-num">#${layerSlot(L)}</span> <span class="dp-reg-val" data-reg-val="${L.id}">${escapeHtml(pvText)}</span> <span class="dp-reg-pos">ptr [${(pNatIjk || pInfo.ijk).join(", ")}] (${pw.join(", ")}) mm</span>`;
             } else {
               t = `<span class="dp-file-num">#${layerSlot(L)}</span> <span class="dp-reg-val" data-reg-val="${L.id}">—</span> <span class="dp-reg-pos">ptr (unlinked)</span>`;
             }
@@ -1491,8 +1815,9 @@
           if (L.kind === "volume") {
             if (!cols.includes(L)) continue;
             const sp = regSpaceOf(L);
-            const cIjk = sp.cursor.map(Math.round);
-            const crossText = layerRealText(L, regValueAt(L, cIjk));
+            const cNat = regSpaceSampleNativeIjk(sp, L, sp.cursor);
+            const cIjk = cNat || sp.cursor.map(Math.round);
+            const crossText = layerRealText(L, cNat ? regValueAt(L, cNat) : null);
             let ptrText = null,
               ptrIjk = null,
               ptrUnlinked = false;
@@ -1502,8 +1827,9 @@
                 ptrText = "—";
                 ptrUnlinked = true;
               } else {
-                ptrIjk = pInfo.ijk;
-                ptrText = layerRealText(L, regValueAt(L, ptrIjk));
+                const pNat = regSpaceSampleNativeIjk(sp, L, pInfo.ijk);
+                ptrIjk = pNat || pInfo.ijk;
+                ptrText = layerRealText(L, pNat ? regValueAt(L, pNat) : null);
               }
             }
             rows.push({
@@ -1596,15 +1922,16 @@
         const sp = regSpaceOf(L);
         const ijk = ptr && ptr.sp === sp ? ptr.ijk : sp.cursor;
         const w = m4Apply(sp.P, ijk);
+        const natIjk = regSpaceSampleNativeIjk(sp, L, ijk);
         const fmt = (n) => (n >= 0 ? `+${n.toFixed(1)}` : n.toFixed(1));
         const set = (id, text) => {
           const el = document.getElementById(id);
           if (el && el.textContent !== text) el.textContent = text;
         };
         set("hudWorldXYZ", `(${fmt(w[0])}, ${fmt(w[1])}, ${fmt(w[2])})mm`);
-        set("hudVoxelIJK", `[${ijk.join(", ")}]`);
+        set("hudVoxelIJK", `[${(natIjk || ijk).join(", ")}]`);
         set("hudValueTag", `#${layerSlot(L)}`);
-        const rawV = regValueAt(L, ijk);
+        const rawV = natIjk ? regValueAt(L, natIjk) : null;
         set("hudIntensityT1", L.kind === "labels" ? labelValueText(L, rawV === null ? null : Math.round(rawV)) : layerRealText(L, rawV));
         const lblElem = document.getElementById("hudLabelVal");
         if (lblElem && labelVolume) {
@@ -1873,9 +2200,15 @@
           <div class="text-fs10 text-slate-400">${escapeHtml(regMergedMixDescription())}</div>
           <div class="space-y-1">${rowsHtml}${labHtml}</div>
           <div class="flex flex-wrap items-center gap-1 pt-1 border-t border-slate-800">
+            <button type="button" class="dp-btn dp-btn-primary" data-mix-act="showall" title="Overlay every open volume at once using independent opacities">Show all</button>
             <button type="button" class="dp-btn" data-mix-act="equal">Equal %</button>
             <button type="button" class="dp-btn" data-mix-act="norm">Normalize 100%</button>
             <button type="button" class="dp-btn" data-mix-act="reset">Target + Moving</button>
+          </div>
+          <div class="flex items-center gap-2 text-fs10 text-slate-300 pt-1">
+            <span>Mode</span>
+            <button type="button" class="dp-reg-lchip${regUI.mixBlendMode === "opacity" ? " dp-on" : ""}" data-mix-act="mode-opacity" title="Each enabled volume composites with its own independent 0–100% opacity (synced with Inspector Files sliders)">Opacity overlay</button>
+            <button type="button" class="dp-reg-lchip${regUI.mixBlendMode !== "opacity" ? " dp-on" : ""}" data-mix-act="mode-weighted" title="Normalized weighted average summing to 100%">Weighted %</button>
           </div>
           <div class="flex items-center gap-2 text-fs10 text-slate-300 pt-1">
             <span>Checker tile</span>
@@ -1905,6 +2238,20 @@
           if (!b) return;
           const act = b.dataset.mixAct;
           if (act === "close") regCloseMixPop();
+          else if (act === "showall") regMixShowAll();
+          else if (act === "mode-opacity") {
+            regUI.mixCustomized = true;
+            regUI.mixBlendMode = "opacity";
+            regMarkSpace(regMergedSpace(), true);
+            regRefreshMergedHead();
+            regRenderMixPop();
+          } else if (act === "mode-weighted") {
+            regUI.mixCustomized = true;
+            regUI.mixBlendMode = "weighted";
+            regMarkSpace(regMergedSpace(), true);
+            regRefreshMergedHead();
+            regRenderMixPop();
+          }
           else if (act === "equal") regMixEqualize();
           else if (act === "norm") regMixNormalize();
           else if (act === "reset") regMixResetDefault();
@@ -1957,7 +2304,11 @@
           const lsp = regUI.spaces.get(lab.id);
           if (lsp) regMarkSpace(lsp, true);
         }
-        if (regUI.merged_sp && (L === regTarget() || L === regMoving())) regMarkSpace(regUI.merged_sp, true);
+        // MARVIN 1.5 fix (Bug 23): refresh Merged whenever L is ANY volume enabled in Merged Mix (not only Target/Moving)!
+        if (regUI.merged_sp) {
+          const inMix = regMixEnabledVolumes().some((x) => x.L === L);
+          if (inMix || L === regTarget() || L === regMoving()) regMarkSpace(regUI.merged_sp, true);
+        }
         for (const v of views) v.baseDirty = true;
         regRefreshHeads();
         renderFlags.profile = true;
@@ -2826,10 +3177,21 @@
             e.preventDefault();
             return;
           }
-          // MARVIN 1.4: Merged Mix… popover and manual Flicker Next step button
+          // MARVIN 1.4 / 1.5: Merged Mix… popover, Show-all toggle, Moved/Native column toggle, and manual Flicker Next step
           const mixBtn = t.closest("[data-reg-mixpop]");
           if (mixBtn) {
             regOpenMixPop(mixBtn);
+            return;
+          }
+          const showAllBtn = t.closest("[data-reg-showall]");
+          if (showAllBtn) {
+            regMixShowAll();
+            return;
+          }
+          const colViewBtn = t.closest("[data-reg-colview]");
+          if (colViewBtn) {
+            const L = layers.find((x) => String(x.id) === colViewBtn.dataset.regColview);
+            if (L) regToggleColView(L);
             return;
           }
           const fNext = t.closest("[data-reg-flicker-next]");

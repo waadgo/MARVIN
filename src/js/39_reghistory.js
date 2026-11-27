@@ -75,11 +75,24 @@
       }
 
       // Build the on-disk registration history directory name for `(movingLayer, targetLayer)`.
-      // Matches `HISTORY_FOLDER_SUFFIXES = ("_marvin_reg", "_seg")` enforced by `marvin_open.py`.
+      // Matches `HISTORY_FOLDER_SUFFIXES = ("_marvin_reg", "_marvin_tags", "_seg")` enforced by `marvin_open.py`.
       // OUTPUT: string such as `"volume_ukbb_mnc_to_volume_target_nii_gz_marvin_reg"`.
       function regHistoryFolderName(movingLayer, targetLayer) {
         return `${regPairBaseName(movingLayer, targetLayer)}_marvin_reg`;
       }
+
+      // MARVIN 1.5: canonical Display tag-points history directory name for a scan layer.
+      // OUTPUT: string such as `"volume_ukbb_mnc_marvin_tags"`.
+      function dispTagHistoryFolderName(scanLayer) {
+        const raw = scanLayer ? scanLayer.fileName || scanLayer.name || "scan" : (state.volumeMeta && state.volumeMeta.filename) || "scan";
+        return `${regSanitizeFilePart(raw)}_marvin_tags`;
+      }
+
+      // MARVIN 1.5: canonical auto-saved filenames inside history folders so Display tags and
+      // Register landmarks are clearly distinct everywhere on disk.
+      const DISP_TAG_FILENAME = "Tags_for_MarvinDisplay.tag";
+      const REG_LM_FILENAME = "Landmarks_for_MarvinRegister.tag";
+      const REG_LM_LEGACY_FILENAME = "landmarks.tag";
 
       // =========================================================================
       // SECTION 2. Copyable Paths & Recent Saved Paths Ledger
@@ -367,7 +380,52 @@
         newPairOpen: false,
         syncing: false,
         writeChains: new Map(),
+        inFlight: 0,
       };
+
+      // MARVIN 1.5: automatic disk-backed Display Tag Points history (`<scan>_marvin_tags/`).
+      // Stores `Tags_for_MarvinDisplay.tag` (Volumes = 1), `tags.json` (with full tag metadata +
+      // Undo history), and append-only checksummed `steps.jsonl`.
+      const dispTagUI = {
+        scanId: null,
+        scanName: "",
+        scanFp: "",
+        folderName: "",
+        baseDir: "",
+        dirHandle: null,
+        diskState: "uninitialized", // uninitialized | ok | readonly | unsupported
+        diskError: "",
+        stepCount: 0,
+        unsavedSteps: 0,
+        lastSavedAt: 0,
+        discovered: [],
+        writeChain: Promise.resolve(),
+        inFlight: 0,
+      };
+
+      // Reset all in-memory Registration and Display-tag session objects when replacing the workspace.
+      function regObjResetAll() {
+        regObjUI.list = [];
+        regObjUI.activeId = null;
+        regObjUI.discovered = [];
+        regObjUI.newPairOpen = false;
+        regObjUI.writeChains.clear();
+        dispTagUI.scanId = null;
+        dispTagUI.scanName = "";
+        dispTagUI.scanFp = "";
+        dispTagUI.folderName = "";
+        dispTagUI.baseDir = "";
+        dispTagUI.dirHandle = null;
+        dispTagUI.diskState = "uninitialized";
+        dispTagUI.diskError = "";
+        dispTagUI.stepCount = 0;
+        dispTagUI.unsavedSteps = 0;
+        dispTagUI.lastSavedAt = 0;
+        dispTagUI.discovered = [];
+        if (typeof historyWarnClear === "function") historyWarnClear();
+        if (typeof renderRegObjectsPanel === "function") renderRegObjectsPanel();
+        if (typeof renderSessionResumeBar === "function") renderSessionResumeBar();
+      }
 
       // Deep-clone a landmarks array (`[{ id, name, on, pts: { [layerId]: [x, y, z] } }]`)
       // so each Registration object owns an independent copy of its landmarks (N2 A).
@@ -396,6 +454,68 @@
           source: L.xfm.source || "",
           warp: typeof warpCopy === "function" ? warpCopy(L.warp) : null,
         };
+      }
+
+      // Fresh identity transform snapshot for a brand-new Draft registration card (MARVIN 1.5 fix:
+      // prevents a Draft pair from silently inheriting another sibling pair's live transform).
+      function regObjIdentityXfm(L) {
+        if (!L) return null;
+        const center = L.A && L.dims ? m4Apply(L.A, L.dims.map((n) => (n - 1) / 2)) : [0, 0, 0];
+        return {
+          T: m4Identity(),
+          T0: m4Identity(),
+          p: xfmParamsIdentity(),
+          c: center,
+          source: "",
+          warp: null,
+        };
+      }
+
+      // Compute the effective moving -> target 4x4 matrix owned by Registration object `reg`:
+      //   - When `reg.applied` is true: read live `inv(target.T) * moving.T`.
+      //   - When `reg.applied` is false (Draft): read `reg.xfm`'s own stored matrix so Draft cards
+      //     never display or export a competing pair's transform.
+      function regObjEffectiveMatrix(reg) {
+        const { moving, target } = regObjLayers(reg);
+        const tT = target && target.T ? target.T : m4Identity();
+        if (reg && !reg.applied && reg.xfm) {
+          const mT = reg.xfm.T || layerTransform({ xfm: reg.xfm });
+          return m4Mul(m4Inv(tT), mT);
+        }
+        if (moving && target) return m4Mul(m4Inv(tT), moving.T || m4Identity());
+        return moving ? m4Copy(moving.T || m4Identity()) : m4Identity();
+      }
+
+      // Propagate a parent volume's transform change down any applied registration chain
+      // (e.g. `#3 -> #2 -> #1`: moving `#2` carries `#3` rigidly along so `#3 -> #2` stays preserved,
+      // and `Ctrl+Z` on `#2` applies the exact inverse delta so `#3` moves right back!).
+      function regObjPropagateChain(parentLayer, prevParentT, visited = new Set()) {
+        if (!parentLayer || !prevParentT || !parentLayer.T || visited.has(parentLayer.id)) return false;
+        if (m4Close(prevParentT, parentLayer.T, 1e-12)) return false;
+        let delta;
+        try {
+          delta = m4Mul(parentLayer.T, m4Inv(prevParentT));
+        } catch (err) {
+          return false;
+        }
+        if (m4IsIdentity(delta, 1e-12)) return false;
+        visited.add(parentLayer.id);
+        let movedAny = false;
+        for (const r of regObjUI.list) {
+          if (!r || !r.applied || r.targetId !== parentLayer.id) continue;
+          if (visited.has(r.movingId)) continue;
+          const child = typeof findLayer === "function" ? findLayer(r.movingId) : null;
+          if (!child || !child.xfm || child.warp) continue;
+          const prevChildT = m4Copy(child.T || m4Identity());
+          child.xfm.T0 = m4Mul(delta, prevChildT);
+          child.xfm.p = xfmParamsIdentity();
+          child.T = layerTransform(child);
+          r.xfm = regObjCloneXfm(child);
+          movedAny = true;
+          regObjPropagateChain(child, prevChildT, visited);
+        }
+        if (movedAny) updateLayerMatrices();
+        return movedAny;
       }
 
       // Compute a lightweight FNV-1a 32-bit hex checksum of a UTF-8 string for `steps.jsonl`
@@ -522,21 +642,28 @@
       // OUTPUT: the Registration object.
       function regObjCreate(movingLayer, targetLayer, opts = {}) {
         if (!movingLayer || !targetLayer || movingLayer === targetLayer) return null;
+        // MARVIN 1.5 fix: only intensity volume layers can form a Registration pair card.
+        if (movingLayer.kind !== "volume" || targetLayer.kind !== "volume") return null;
         const existing = regObjFindPair(movingLayer.id, targetLayer.id);
         if (existing) {
+          // MARVIN 1.5 fix: update baseDir / folderName / diskState when Continue reuses an existing card.
+          if (opts.baseDir !== undefined) existing.baseDir = opts.baseDir;
+          if (opts.folderName) existing.folderName = opts.folderName;
+          if (opts.diskState) existing.diskState = opts.diskState;
+          if (opts.dirHandle !== undefined) existing.dirHandle = opts.dirHandle;
           if (opts.activate) regObjActivate(existing.id, { skipPairUiSync: !!opts.skipPairUiSync });
+          else renderRegObjectsPanel();
           return existing;
         }
         // Check if another registration already owns `movingLayer` as its moving volume.
         const hasSiblingApplied = regObjUI.list.some((r) => r.movingId === movingLayer.id && r.applied);
         // Decide initial landmarks for the new pair:
         // Under locked decision N2 A, each pair owns its own isolated landmark list by default.
-        // Only when auto-initializing the first/matching pair while `lmUI.list` ALREADY holds
-        // landmarks for BOTH `movingLayer` and `targetLayer` (e.g. legacy scripts/tests that
-        // pre-populated `lmUI.list`) do we inherit those matching points cleanly.
+        // MARVIN 1.5 fix: require points in BOTH `movingLayer` AND `targetLayer` before inheriting
+        // legacy pre-populated landmarks so a new pair never steals single-volume points from another pair.
         let initLandmarks = { list: [], seq: 0, active: null, kind: (typeof lmUI === "object" && lmUI.kind) || "rigid" };
         if (opts.inheritMatchingLandmarks && typeof lmUI === "object" && Array.isArray(lmUI.list) && lmUI.list.length) {
-          const matching = lmUI.list.filter((x) => x && x.pts && (x.pts[movingLayer.id] || x.pts[targetLayer.id]));
+          const matching = lmUI.list.filter((x) => x && x.pts && x.pts[movingLayer.id] && x.pts[targetLayer.id]);
           if (matching.length) {
             initLandmarks = {
               list: regObjCloneLandmarks(matching),
@@ -552,6 +679,25 @@
               (typeof launcherUI === "object" && launcherUI.roots && launcherUI.roots[0]) ||
               ""
             : "";
+        let folderName = opts.folderName || regHistoryFolderName(movingLayer, targetLayer);
+        // MARVIN 1.5 fix: never silently overwrite an unresumed discovered session on disk!
+        // If the user starts editing a fresh pair while a discovered session occupies the same folder,
+        // bump the new session's folder name to `_session2_marvin_reg` (or `_session3_marvin_reg`, ...).
+        if (!opts.isRestoring && regObjUI.discovered.length) {
+          const baseDirNow = opts.baseDir !== undefined ? opts.baseDir : preferredBaseDir;
+          const collides = (cand) =>
+            regObjUI.discovered.some((d) => {
+              const df = (d && d.sess && (d.sess.folder || d.sess.folder_name)) || "";
+              const db = (d && d.sess && d.sess.base_dir) || "";
+              return df === cand && (!baseDirNow || !db || db === baseDirNow);
+            });
+          if (collides(folderName)) {
+            const stem = folderName.replace(/_marvin_reg$/, "");
+            let n = 2;
+            while (collides(`${stem}_session${n}_marvin_reg`)) n += 1;
+            folderName = `${stem}_session${n}_marvin_reg`;
+          }
+        }
         const reg = {
           id: opts.id || `reg_${++regObjUI.seq}`,
           movingId: movingLayer.id,
@@ -561,7 +707,7 @@
           movingFp: movingLayer.fingerprint || "",
           targetFp: targetLayer.fingerprint || "",
           pairKey: `${movingLayer.id}->${targetLayer.id}`,
-          folderName: regHistoryFolderName(movingLayer, targetLayer),
+          folderName,
           baseDir: opts.baseDir !== undefined ? opts.baseDir : preferredBaseDir,
           dirHandle: opts.dirHandle || null,
           diskState: opts.diskState || "uninitialized", // uninitialized | probing | ok | readonly | unsupported | error
@@ -571,7 +717,8 @@
           unsavedSteps: 0,
           collapsed: false,
           applied: !hasSiblingApplied,
-          xfm: regObjCloneXfm(movingLayer),
+          // MARVIN 1.5 fix: a Draft pair (`hasSiblingApplied === true`) starts at Identity, not copying the sibling's transform!
+          xfm: hasSiblingApplied ? regObjIdentityXfm(movingLayer) : regObjCloneXfm(movingLayer),
           landmarks: initLandmarks,
           stepsLog: [],
         };
@@ -589,7 +736,7 @@
       }
 
       // Switch the active Registration card to `id`:
-      //   1. Saves live landmarks & transform snapshot into the previously active card.
+      //   1. Flushes any pending slider/drag edit and saves live landmarks & transform snapshot into the previously active card.
       //   2. Marks `id` active and expands its collapsible card.
       //   3. Restores `id`'s pair-scoped landmarks into `lmUI` (N2 A).
       //   4. Synchronizes Register's Target & Moving pair (`alignUI.ref`, `alignUI.layer`).
@@ -597,6 +744,7 @@
         const next = regObjFind(id);
         if (!next) return null;
         if (regObjUI.syncing) return next;
+        if (!opts.skipFlush && typeof recFlushPending === "function") recFlushPending();
         regObjUI.syncing = true;
         try {
           const prev = regObjActive();
@@ -606,12 +754,8 @@
           }
           regObjUI.activeId = next.id;
           next.collapsed = false;
-          // Load this registration's pair-scoped landmarks into `lmUI` (unless freshly inheriting).
-          if (!opts.isFresh) {
-            regObjApplyLandmarksToLive(next);
-          } else {
-            regObjApplyLandmarksToLive(next);
-          }
+          // Load this registration's pair-scoped landmarks into `lmUI`.
+          regObjApplyLandmarksToLive(next);
           // Synchronize Register target/moving selectors unless called from inside `regSetTarget`/`regSetMoving`.
           const { moving, target } = regObjLayers(next);
           if (!opts.skipPairUiSync && moving && target) {
@@ -751,15 +895,178 @@
         return copied;
       }
 
-      // Build the serializable `registration.json` manifest for Registration object `reg`.
-      function regObjManifestJson(reg) {
+      // Serialize pair-scoped landmarks using canonical `"moving"` / `"target"` point keys so
+      // restoring in a new session (where numeric layer IDs may differ) preserves unpaired points,
+      // disabled (`on: false`) flags, names, and transform type losslessly.
+      function regObjSerializeLandmarks(reg) {
+        const lm = (reg && reg.landmarks) || { list: [], seq: 0, active: null, kind: "rigid" };
+        const mId = reg ? reg.movingId : null;
+        const tId = reg ? reg.targetId : null;
+        return {
+          seq: lm.seq || 0,
+          active: lm.active || null,
+          kind: lm.kind || "rigid",
+          list: (Array.isArray(lm.list) ? lm.list : []).map((item) => {
+            const movingPt = item && item.pts && mId !== null && item.pts[mId] ? item.pts[mId].slice() : null;
+            const targetPt = item && item.pts && tId !== null && item.pts[tId] ? item.pts[tId].slice() : null;
+            return {
+              id: item.id,
+              name: item.name,
+              on: item.on !== false,
+              moving: movingPt,
+              target: targetPt,
+            };
+          }),
+        };
+      }
+
+      // Rehydrate a serialized `landmarks_state` back into live layer-ID keyed landmarks for `(moving, target)`.
+      function regObjDeserializeLandmarks(doc, moving, target) {
+        if (!doc || !Array.isArray(doc.list) || !moving || !target) return null;
+        const list = [];
+        for (const item of doc.list) {
+          if (!item) continue;
+          const pts = {};
+          if (Array.isArray(item.moving) && item.moving.length === 3) pts[moving.id] = item.moving.slice();
+          if (Array.isArray(item.target) && item.target.length === 3) pts[target.id] = item.target.slice();
+          if (!Object.keys(pts).length) continue;
+          list.push({
+            id: Number(item.id) || list.length + 1,
+            name: String(item.name || `L${list.length + 1}`),
+            on: item.on !== false,
+            pts,
+          });
+        }
+        return {
+          list,
+          seq: Number(doc.seq) || list.length,
+          active: doc.active ?? null,
+          kind: doc.kind || "rigid",
+        };
+      }
+
+      // Serialize recent Undo/Redo steps belonging to Registration object `reg` so `Ctrl+Z` works
+      // seamlessly even after closing MARVIN, reopening the volumes, and clicking Continue.
+      function regObjSerializeUndoHistory(reg) {
+        if (!reg || typeof recUI !== "object" || !Array.isArray(recUI.steps)) return null;
         const { moving, target } = regObjLayers(reg);
-        const M = moving && target ? m4Mul(m4Inv(target.T || m4Identity()), moving.T || m4Identity()) : m4Identity();
+        if (!moving || !target) return null;
+        const mId = moving.id;
+        const tId = target.id;
+        const encodeLmSnap = (snapStr) => {
+          if (!snapStr) return null;
+          try {
+            const o = JSON.parse(snapStr);
+            return regObjSerializeLandmarks({ movingId: mId, targetId: tId, landmarks: o });
+          } catch (err) {
+            return null;
+          }
+        };
+        const encodeXfmSnap = (snap) => {
+          if (!snap) return null;
+          return {
+            T0: m4Copy(snap.T0),
+            p: { ...snap.p },
+            c: snap.c.slice(),
+            source: snap.source || "",
+            warp: snap.warp && typeof warpSerialize === "function" ? warpSerialize(snap.warp) : null,
+          };
+        };
+        const matched = [];
+        let relPos = 0;
+        for (let i = 0; i < recUI.steps.length; i++) {
+          const s = recUI.steps[i];
+          if (!s || (s.area !== "xfm" && s.area !== "lm")) continue;
+          const belongs = s.regId === reg.id || (s.area === "xfm" && s.L === moving && reg.applied);
+          if (!belongs) continue;
+          const encBefore = s.area === "xfm" ? encodeXfmSnap(s.before) : encodeLmSnap(s.before);
+          const encAfter = s.area === "xfm" ? encodeXfmSnap(s.after) : encodeLmSnap(s.after);
+          if (!encBefore) continue;
+          matched.push({
+            area: s.area,
+            what: s.what,
+            time: s.time,
+            before: encBefore,
+            after: encAfter,
+          });
+          if (i < recUI.pos) relPos = matched.length;
+        }
+        // Keep the latest 100 steps for compact manifests while preserving full recent undo depth.
+        if (matched.length > 100) {
+          const drop = matched.length - 100;
+          matched.splice(0, drop);
+          relPos = Math.max(0, relPos - drop);
+        }
+        return { pos: relPos, steps: matched };
+      }
+
+      // Rehydrate saved `undo_history` back into `recUI.steps` on Continue.
+      function regObjRestoreUndoHistory(hist, reg, moving, target) {
+        if (!hist || !Array.isArray(hist.steps) || !hist.steps.length || !moving || !target) return;
+        const decodeXfm = (snap) => {
+          if (!snap || !snap.T0 || !snap.p || !snap.c) return null;
+          return {
+            T0: m4Copy(snap.T0),
+            p: { ...snap.p },
+            c: snap.c.slice(),
+            source: snap.source || "",
+            warp: snap.warp && typeof warpDeserialize === "function" ? warpDeserialize(snap.warp, target) : null,
+          };
+        };
+        const decodeLm = (snap) => {
+          if (!snap) return null;
+          const d = regObjDeserializeLandmarks(snap, moving, target);
+          return d ? JSON.stringify(d) : null;
+        };
+        const restored = [];
+        const baseAt = performance.now() - hist.steps.length * 10;
+        for (let i = 0; i < hist.steps.length; i++) {
+          const s = hist.steps[i];
+          if (!s || (s.area !== "xfm" && s.area !== "lm")) continue;
+          const before = s.area === "xfm" ? decodeXfm(s.before) : decodeLm(s.before);
+          const after = s.after ? (s.area === "xfm" ? decodeXfm(s.after) : decodeLm(s.after)) : null;
+          if (!before) continue;
+          restored.push({
+            id: ++recUI.seq,
+            at: baseAt + i * 10,
+            time: Number(s.time) || Date.now(),
+            area: s.area,
+            L: s.area === "xfm" ? moving : null,
+            file: s.area === "xfm" ? moving.name : "",
+            what: String(s.what || s.area),
+            before,
+            after,
+            regId: reg.id,
+            movingId: moving.id,
+            targetId: target.id,
+            _pending: false,
+            _committedToDisk: true,
+          });
+        }
+        if (!restored.length) return;
+        // Truncate any undone tail of existing steps, append restored done steps (and undone tail if present).
+        const keepPos = Math.max(0, Math.min(restored.length, Number(hist.pos ?? restored.length)));
+        recUI.steps.length = recUI.pos;
+        const startIdx = recUI.steps.length;
+        for (const item of restored) recUI.steps.push(item);
+        recUI.pos = startIdx + keepPos;
+        if (typeof recChanged === "function") recChanged();
+      }
+
+      // Build the serializable `registration.json` manifest for Registration object `reg`.
+      // MARVIN 1.5: accepts explicit `stepCountOverride` so `step_count` is NEVER off by one,
+      // and persists full `xfm_state`, `warp_state`, `landmarks_state`, and `undo_history`.
+      function regObjManifestJson(reg, stepCountOverride = null) {
+        const { moving, target } = regObjLayers(reg);
+        const M = regObjEffectiveMatrix(reg);
+        const srcXfm = reg.applied && moving ? regObjCloneXfm(moving) : reg.xfm;
+        const warpObj = reg.applied && moving ? moving.warp : reg.xfm && reg.xfm.warp;
+        const stepCountNow = stepCountOverride !== null ? stepCountOverride : reg.stepCount;
         return JSON.stringify(
           {
             app: "MARVIN",
             appVersion: APP_VERSION,
-            schema: "marvin-registration-v1",
+            schema: "marvin-registration-v2",
             id: reg.id,
             folderName: reg.folderName,
             moving: {
@@ -777,10 +1084,22 @@
             applied: !!reg.applied,
             transform_type: (reg.landmarks && reg.landmarks.kind) || "rigid",
             matrix_moving_to_target: M,
-            xfm_source: moving && moving.xfm ? moving.xfm.source || "" : "",
-            xfm_params: moving && moving.xfm ? { ...moving.xfm.p, centre_mm: moving.xfm.c.slice() } : null,
+            xfm_source: srcXfm ? srcXfm.source || "" : "",
+            xfm_params: srcXfm ? { ...srcXfm.p, centre_mm: srcXfm.c.slice() } : null,
+            xfm_state: srcXfm
+              ? {
+                  T0: m4Copy(srcXfm.T0),
+                  p: { ...srcXfm.p },
+                  c: srcXfm.c.slice(),
+                  source: srcXfm.source || "",
+                }
+              : null,
+            warp_state: warpObj && typeof warpSerialize === "function" ? warpSerialize(warpObj) : null,
+            landmarks_file: REG_LM_FILENAME,
+            landmarks_state: regObjSerializeLandmarks(reg),
             landmark_count: (reg.landmarks && reg.landmarks.list && reg.landmarks.list.length) || 0,
-            step_count: reg.stepCount,
+            undo_history: regObjSerializeUndoHistory(reg),
+            step_count: stepCountNow,
             updated: new Date().toISOString(),
           },
           null,
@@ -788,19 +1107,25 @@
         ) + "\n";
       }
 
-      // Build the current MNI `.xfm` text for `reg` (supports both affine and thin-plate spline).
+      // Build the current MNI `.xfm` text for `reg` (supports both affine and thin-plate spline,
+      // and uses `reg.xfm` when `reg` is a Draft so Drafts never export another pair's transform).
       function regObjXfmText(reg) {
         const { moving, target } = regObjLayers(reg);
         if (!moving) return "";
+        if (!reg.applied && reg.xfm) {
+          if (reg.xfm.warp && reg.xfm.warp.tps && typeof lmWriteTpsXfm === "function") {
+            return lmWriteTpsXfm(reg.xfm.warp.tps, [`${reg.movingName} -> ${reg.targetName}`, `thin-plate spline: ${reg.xfm.warp.source || ""}`]);
+          }
+          return writeXfmText(regObjEffectiveMatrix(reg), `${reg.movingName} -> ${reg.targetName}`);
+        }
         try {
           return alignTransformText(moving, target, "xfm");
         } catch (err) {
-          const M = target ? m4Mul(m4Inv(target.T || m4Identity()), moving.T || m4Identity()) : moving.T || m4Identity();
-          return writeXfmText(M, `${reg.movingName} -> ${reg.targetName}`);
+          return writeXfmText(regObjEffectiveMatrix(reg), `${reg.movingName} -> ${reg.targetName}`);
         }
       }
 
-      // Build the current MNI two-volume `.tag` text for `reg` (or `""` if no paired landmarks).
+      // Build the current MNI two-volume `.tag` text for `reg` (or `""` if no enabled paired landmarks).
       function regObjTagText(reg) {
         const { moving, target } = regObjLayers(reg);
         if (!moving || !target || !reg.landmarks || !Array.isArray(reg.landmarks.list)) return "";
@@ -808,7 +1133,7 @@
         const Q = [];
         const labels = [];
         for (const lm of reg.landmarks.list) {
-          if (!lm || !lm.pts) continue;
+          if (!lm || !lm.pts || lm.on === false) continue;
           const p = lm.pts[moving.id];
           const q = lm.pts[target.id];
           if (p && q) {
@@ -819,8 +1144,21 @@
         }
         if (!P.length || typeof lmTagFromPairs !== "function" || typeof lmWriteTag !== "function") return "";
         const tag = lmTagFromPairs(P, Q, labels);
-        tag.comment = `MARVIN ${APP_VERSION}: registration ${reg.movingName} -> ${reg.targetName}\n${tag.comment}`;
+        tag.comment = `MARVIN ${APP_VERSION}: Register landmarks ${reg.movingName} -> ${reg.targetName}\n${tag.comment}`;
         return lmWriteTag(tag);
+      }
+
+      // Remove one file inside a File System Access history folder when no longer valid (e.g. cleared .tag).
+      async function regObjFsaDeleteFile(dirHandle, folderName, relPath) {
+        try {
+          let dir = await dirHandle.getDirectoryHandle(folderName, { create: false });
+          const parts = relPath.split("/").filter(Boolean);
+          const fileName = parts.pop();
+          for (const sub of parts) dir = await dir.getDirectoryHandle(sub, { create: false });
+          await dir.removeEntry(fileName);
+        } catch (err) {
+          /* already absent */
+        }
       }
 
       // Write one file inside `reg`'s File System Access directory handle (Tier 2).
@@ -900,136 +1238,178 @@
 
       // Queue and execute a verified on-disk checkpoint for Registration object `reg`.
       // Writes: `registration.json`, append-only checksummed `steps.jsonl`, `latest.xfm`,
-      // `landmarks.tag` (when landmarks exist), and `checkpoints/step_NNNN.json`.
+      // `Landmarks_for_MarvinRegister.tag` (or deletes it cleanly when 0 paired landmarks remain!),
+      // and `checkpoints/step_NNNN.json` (including full xfm/warp/landmarks state).
       // On ANY failure, fires `historyWarnPush` so the yellow bar visibly reminds the user
       // every single time a checkpoint fails (Locked Decision 2A).
       function regObjCheckpoint(reg, reasonText = "step", stepMeta = null) {
         if (!reg || isDemo) return Promise.resolve(false);
         const prevChain = regObjUI.writeChains.get(reg.id) || Promise.resolve();
+        regObjUI.inFlight += 1;
         const task = prevChain.then(async () => {
-          // Capture live state if this registration is the active one.
-          if (reg === regObjActive()) regObjCaptureLive(reg);
-          const { moving, target } = regObjLayers(reg);
-          const stepNum = reg.stepCount + 1;
-          const stepPad = String(stepNum).padStart(4, "0");
-          const stepPayload = {
-            seq: stepNum,
-            time: new Date().toISOString(),
-            reason: String(reasonText || "step"),
-            area: (stepMeta && stepMeta.area) || "xfm",
-            what: (stepMeta && stepMeta.what) || reasonText,
-            moving: reg.movingName,
-            target: reg.targetName,
-            matrix: moving && target ? m4Mul(m4Inv(target.T || m4Identity()), moving.T || m4Identity()) : m4Identity(),
-            landmarks: regObjCloneLandmarks((reg.landmarks && reg.landmarks.list) || []),
-          };
-          const payloadStr = JSON.stringify(stepPayload);
-          const lineObj = { ...stepPayload, fnv32: regObjChecksum(payloadStr) };
-          const jsonlLine = JSON.stringify(lineObj) + "\n";
-          const manifestText = regObjManifestJson(reg);
-          const xfmText = regObjXfmText(reg);
-          const tagText = regObjTagText(reg);
-
-          const failNow = (errMsg) => {
-            reg.diskState = errMsg && /browser\/mode cannot/i.test(errMsg) ? "unsupported" : "readonly";
-            reg.diskError = String(errMsg || "Could not write checkpoint to disk.");
-            reg.unsavedSteps += 1;
-            const livePairTitle = () => {
-              const pair = regObjLayers(reg);
-              return pair.moving && pair.target
-                ? `Register (${fileTag(pair.moving)} → ${fileTag(pair.target)})`
-                : `Register (${reg.movingName} → ${reg.targetName})`;
-            };
-            historyWarnPush({
-              key: `reg:${reg.id}`,
-              scope: "register",
-              title: livePairTitle(),
-              titleFn: livePairTitle,
-              reason: reg.diskError,
-              onChooseFolder: () => regObjChooseFolder(reg.id),
-              onManualSave: () => regObjManualSave(reg.id),
-            });
-            renderRegObjectsPanel();
-            return false;
-          };
-
-          // Always verify write access before the first write or after a previous error (R1 A).
-          let tier = reg.diskState === "ok" ? (reg.dirHandle ? "fsa" : "launcher") : "probe";
-          if (tier === "probe") {
-            const p = await regObjProbeDisk(reg);
-            if (!p.ok) return failNow(p.reason);
-            tier = p.tier;
-          }
-
           try {
-            if (tier === "launcher") {
-              const r1 = await launcherHistoryWrite(reg.baseDir, reg.folderName, "registration.json", manifestText, "replace");
-              if (!r1.ok) return failNow(r1.text || "Failed writing registration.json");
-              const r2 = await launcherHistoryWrite(reg.baseDir, reg.folderName, "steps.jsonl", jsonlLine, "append");
-              if (!r2.ok) return failNow(r2.text || "Failed appending steps.jsonl");
-              if (xfmText) {
-                const r3 = await launcherHistoryWrite(reg.baseDir, reg.folderName, "latest.xfm", xfmText, "replace");
-                if (!r3.ok) return failNow(r3.text || "Failed writing latest.xfm");
+            // Capture live state if this registration is the active one.
+            if (reg === regObjActive()) regObjCaptureLive(reg);
+            // MARVIN 1.5 guard: if an untouched placeholder card begins saving while an unresumed
+            // discovered session occupies the same folder, bump to `_session2_marvin_reg` so we
+            // never overwrite an earlier saved session on disk.
+            if (reg.stepCount === 0 && reg.diskState !== "ok" && regObjUI.discovered.length) {
+              const baseDirNow = reg.baseDir || (typeof launcherUI === "object" && launcherUI.roots && launcherUI.roots[0]) || "";
+              const collides = (cand) =>
+                regObjUI.discovered.some((d) => {
+                  const df = (d && d.sess && (d.sess.folder || d.sess.folder_name)) || "";
+                  const db = (d && d.sess && d.sess.base_dir) || "";
+                  return df === cand && (!baseDirNow || !db || db === baseDirNow);
+                });
+              if (collides(reg.folderName)) {
+                const stem = reg.folderName.replace(/_marvin_reg$/, "");
+                let n = 2;
+                while (collides(`${stem}_session${n}_marvin_reg`)) n += 1;
+                reg.folderName = `${stem}_session${n}_marvin_reg`;
               }
-              if (tagText) {
-                const r4 = await launcherHistoryWrite(reg.baseDir, reg.folderName, "landmarks.tag", tagText, "replace");
-                if (!r4.ok) return failNow(r4.text || "Failed writing landmarks.tag");
-              }
-              const r5 = await launcherHistoryWrite(
-                reg.baseDir,
-                reg.folderName,
-                `checkpoints/step_${stepPad}.json`,
-                JSON.stringify(lineObj, null, 2) + "\n",
-                "replace",
-              );
-              if (!r5.ok) return failNow(r5.text || `Failed writing checkpoints/step_${stepPad}.json`);
-            } else if (tier === "fsa" && reg.dirHandle) {
-              await regObjFsaWriteFile(reg.dirHandle, reg.folderName, "registration.json", manifestText, false);
-              await regObjFsaWriteFile(reg.dirHandle, reg.folderName, "steps.jsonl", jsonlLine, true);
-              if (xfmText) await regObjFsaWriteFile(reg.dirHandle, reg.folderName, "latest.xfm", xfmText, false);
-              if (tagText) await regObjFsaWriteFile(reg.dirHandle, reg.folderName, "landmarks.tag", tagText, false);
-              await regObjFsaWriteFile(
-                reg.dirHandle,
-                reg.folderName,
-                `checkpoints/step_${stepPad}.json`,
-                JSON.stringify(lineObj, null, 2) + "\n",
-                false,
-              );
-            } else {
-              return failNow("No writable history backend connected.");
             }
-          } catch (err) {
-            return failNow((err && err.message) || String(err));
-          }
+            const { moving, target } = regObjLayers(reg);
+            const stepNum = reg.stepCount + 1;
+            const stepPad = String(stepNum).padStart(4, "0");
+            const srcXfm = reg.applied && moving ? regObjCloneXfm(moving) : reg.xfm;
+            const warpObj = reg.applied && moving ? moving.warp : reg.xfm && reg.xfm.warp;
+            const stepPayload = {
+              seq: stepNum,
+              time: new Date().toISOString(),
+              reason: String(reasonText || "step"),
+              area: (stepMeta && stepMeta.area) || "xfm",
+              what: (stepMeta && stepMeta.what) || reasonText,
+              moving: reg.movingName,
+              target: reg.targetName,
+              transform_type: (reg.landmarks && reg.landmarks.kind) || "rigid",
+              matrix: regObjEffectiveMatrix(reg),
+              xfm_state: srcXfm ? { T0: m4Copy(srcXfm.T0), p: { ...srcXfm.p }, c: srcXfm.c.slice(), source: srcXfm.source || "" } : null,
+              warp_state: warpObj && typeof warpSerialize === "function" ? warpSerialize(warpObj) : null,
+              landmarks: regObjCloneLandmarks((reg.landmarks && reg.landmarks.list) || []),
+              landmarks_state: regObjSerializeLandmarks(reg),
+            };
+            const payloadStr = JSON.stringify(stepPayload);
+            const lineObj = { ...stepPayload, fnv32: regObjChecksum(payloadStr) };
+            const jsonlLine = JSON.stringify(lineObj) + "\n";
+            // MARVIN 1.5 fix: pass `stepNum` so `registration.json`'s `step_count` is NEVER off-by-one!
+            const manifestText = regObjManifestJson(reg, stepNum);
+            const xfmText = regObjXfmText(reg);
+            const tagText = regObjTagText(reg);
 
-          // Verified on-disk checkpoint succeeded!
-          reg.stepCount = stepNum;
-          reg.unsavedSteps = 0;
-          reg.diskState = "ok";
-          reg.diskError = "";
-          reg.lastSavedAt = Date.now();
-          reg.stepsLog.push({ seq: stepNum, time: lineObj.time, reason: reasonText });
-          const fullDir = regObjFolderPath(reg);
-          if (fullDir) recordSavedPath(fullDir, `Register history (${reg.movingName} → ${reg.targetName})`);
-          historyWarnClear(`reg:${reg.id}`);
-          renderRegObjectsPanel();
-          return true;
+            const failNow = (errMsg) => {
+              reg.diskState = errMsg && /browser\/mode cannot/i.test(errMsg) ? "unsupported" : "readonly";
+              reg.diskError = String(errMsg || "Could not write checkpoint to disk.");
+              reg.unsavedSteps += 1;
+              const livePairTitle = () => {
+                const pair = regObjLayers(reg);
+                return pair.moving && pair.target
+                  ? `Register (${fileTag(pair.moving)} → ${fileTag(pair.target)})`
+                  : `Register (${reg.movingName} → ${reg.targetName})`;
+              };
+              historyWarnPush({
+                key: `reg:${reg.id}`,
+                scope: "register",
+                title: livePairTitle(),
+                titleFn: livePairTitle,
+                reason: reg.diskError,
+                onChooseFolder: () => regObjChooseFolder(reg.id),
+                onManualSave: () => regObjManualSave(reg.id),
+              });
+              renderRegObjectsPanel();
+              return false;
+            };
+
+            // Always verify write access before the first write or after a previous error (R1 A).
+            let tier = reg.diskState === "ok" ? (reg.dirHandle ? "fsa" : "launcher") : "probe";
+            if (tier === "probe") {
+              const p = await regObjProbeDisk(reg);
+              if (!p.ok) return failNow(p.reason);
+              tier = p.tier;
+            }
+
+            try {
+              if (tier === "launcher") {
+                const r1 = await launcherHistoryWrite(reg.baseDir, reg.folderName, "registration.json", manifestText, "replace");
+                if (!r1.ok) return failNow(r1.text || "Failed writing registration.json");
+                const r2 = await launcherHistoryWrite(reg.baseDir, reg.folderName, "steps.jsonl", jsonlLine, "append");
+                if (!r2.ok) return failNow(r2.text || "Failed appending steps.jsonl");
+                if (xfmText) {
+                  const r3 = await launcherHistoryWrite(reg.baseDir, reg.folderName, "latest.xfm", xfmText, "replace");
+                  if (!r3.ok) return failNow(r3.text || "Failed writing latest.xfm");
+                }
+                if (tagText) {
+                  const r4 = await launcherHistoryWrite(reg.baseDir, reg.folderName, REG_LM_FILENAME, tagText, "replace");
+                  if (!r4.ok) return failNow(r4.text || `Failed writing ${REG_LM_FILENAME}`);
+                } else {
+                  // MARVIN 1.5 fix: delete stale .tag file when landmarks are cleared/undone to 0 pairs!
+                  await launcherHistoryWrite(reg.baseDir, reg.folderName, REG_LM_FILENAME, "", "delete");
+                  await launcherHistoryWrite(reg.baseDir, reg.folderName, REG_LM_LEGACY_FILENAME, "", "delete");
+                }
+                const r5 = await launcherHistoryWrite(
+                  reg.baseDir,
+                  reg.folderName,
+                  `checkpoints/step_${stepPad}.json`,
+                  JSON.stringify(lineObj, null, 2) + "\n",
+                  "replace",
+                );
+                if (!r5.ok) return failNow(r5.text || `Failed writing checkpoints/step_${stepPad}.json`);
+              } else if (tier === "fsa" && reg.dirHandle) {
+                await regObjFsaWriteFile(reg.dirHandle, reg.folderName, "registration.json", manifestText, false);
+                await regObjFsaWriteFile(reg.dirHandle, reg.folderName, "steps.jsonl", jsonlLine, true);
+                if (xfmText) await regObjFsaWriteFile(reg.dirHandle, reg.folderName, "latest.xfm", xfmText, false);
+                if (tagText) await regObjFsaWriteFile(reg.dirHandle, reg.folderName, REG_LM_FILENAME, tagText, false);
+                else {
+                  await regObjFsaDeleteFile(reg.dirHandle, reg.folderName, REG_LM_FILENAME);
+                  await regObjFsaDeleteFile(reg.dirHandle, reg.folderName, REG_LM_LEGACY_FILENAME);
+                }
+                await regObjFsaWriteFile(
+                  reg.dirHandle,
+                  reg.folderName,
+                  `checkpoints/step_${stepPad}.json`,
+                  JSON.stringify(lineObj, null, 2) + "\n",
+                  false,
+                );
+              } else {
+                return failNow("No writable history backend connected.");
+              }
+            } catch (err) {
+              return failNow((err && err.message) || String(err));
+            }
+
+            // Verified on-disk checkpoint succeeded!
+            reg.stepCount = stepNum;
+            reg.unsavedSteps = 0;
+            reg.diskState = "ok";
+            reg.diskError = "";
+            reg.lastSavedAt = Date.now();
+            reg.stepsLog.push({ seq: stepNum, time: lineObj.time, reason: reasonText });
+            const fullDir = regObjFolderPath(reg);
+            if (fullDir) recordSavedPath(fullDir, `Register history (${reg.movingName} → ${reg.targetName})`);
+            historyWarnClear(`reg:${reg.id}`);
+            renderRegObjectsPanel();
+            return true;
+          } finally {
+            regObjUI.inFlight = Math.max(0, regObjUI.inFlight - 1);
+          }
         });
         regObjUI.writeChains.set(reg.id, task.catch(() => false));
         return task;
       }
 
-      // Hook called from `27_record.js` (`recPush`, `recUndo`, `recRedo`) so every Register
-      // transform / landmark step automatically checkpoints to disk (or pops the yellow bar).
+      // Hook called from `27_record.js` (`recCommitStep`, `recUndo`, `recRedo`, `recCancel`) so every
+      // Register transform / landmark step automatically checkpoints its exact final state to disk.
       function regObjRecordStep(stepObj, how = "done") {
         if (isDemo || !stepObj) return;
         if (stepObj.area !== "xfm" && stepObj.area !== "lm") return;
-        const t = typeof regTarget === "function" ? regTarget() : alignUI.ref;
-        const m = stepObj.L && stepObj.L !== t ? stepObj.L : typeof regMoving === "function" ? regMoving() : alignUI.layer;
-        if (!t || !m || t === m) return;
-        let reg = regObjFindPair(m.id, t.id) || regObjActive();
+        let reg = stepObj.regId ? regObjFind(stepObj.regId) : null;
         if (!reg) {
-          reg = regObjCreate(m, t, { activate: true, skipPairUiSync: true, inheritMatchingLandmarks: true });
+          const t = typeof regTarget === "function" ? regTarget() : alignUI.ref;
+          const m = stepObj.L && stepObj.L !== t ? stepObj.L : typeof regMoving === "function" ? regMoving() : alignUI.layer;
+          if (!t || !m || t === m || m.kind !== "volume" || t.kind !== "volume") return;
+          reg = regObjFindPair(m.id, t.id) || regObjActive();
+          if (!reg) {
+            reg = regObjCreate(m, t, { activate: true, skipPairUiSync: true, inheritMatchingLandmarks: true });
+          }
         }
         if (!reg) return;
         regObjCheckpoint(reg, `${how}: ${stepObj.what || stepObj.area}`, stepObj);
@@ -1113,7 +1493,7 @@
         ];
         const tagText = regObjTagText(reg);
         if (tagText) {
-          extraFiles.push({ name: `${pairBase}.tag`, blob: new Blob([tagText], { type: "text/plain" }) });
+          extraFiles.push({ name: `${pairBase}_Landmarks_for_MarvinRegister.tag`, blob: new Blob([tagText], { type: "text/plain" }) });
         }
         const defaultDir = typeof safeSaveParentDir === "function" ? safeSaveParentDir(moving.givenPath || "") : "";
         const res = await safeSaveFile(xfmBlob, xfmName, {
@@ -1127,23 +1507,345 @@
       }
 
       // =========================================================================
-      // SECTION 5. Auto-Discovery & Restoration on Re-Open
+      // SECTION 4B. MARVIN 1.5 Automatic Display Tag Points History (`*_marvin_tags/`)
+      // =========================================================================
+      // Automatically saves every Display tag placement, move/drag, rename, removal, import,
+      // Undo, and Redo to `<scan>_marvin_tags/Tags_for_MarvinDisplay.tag` + `tags.json` +
+      // `steps.jsonl`, and offers one-click Continue on reopen (same verified disk pipeline).
+
+      function dispTagAnchor() {
+        return anchorLayer && !isDemo && anchorLayer.kind === "volume" ? anchorLayer : null;
+      }
+
+      function dispTagEnsureSession() {
+        const scan = dispTagAnchor();
+        if (!scan) return null;
+        if (dispTagUI.scanId !== scan.id) {
+          dispTagUI.scanId = scan.id;
+          dispTagUI.scanName = scan.fileName || scan.name || "scan";
+          dispTagUI.scanFp = scan.fingerprint || "";
+          dispTagUI.folderName = dispTagHistoryFolderName(scan);
+          dispTagUI.baseDir =
+            typeof safeSaveParentDir === "function"
+              ? safeSaveParentDir(scan.givenPath || "") || (typeof launcherUI === "object" && launcherUI.roots && launcherUI.roots[0]) || ""
+              : "";
+          dispTagUI.dirHandle = null;
+          dispTagUI.diskState = "uninitialized";
+          dispTagUI.diskError = "";
+          dispTagUI.stepCount = 0;
+          dispTagUI.unsavedSteps = 0;
+        }
+        return scan;
+      }
+
+      function dispTagFolderPath() {
+        if (dispTagUI.baseDir && dispTagUI.folderName) {
+          const sep = dispTagUI.baseDir.includes("\\") && !dispTagUI.baseDir.includes("/") ? "\\" : "/";
+          return `${dispTagUI.baseDir.replace(/[\\/]+$/, "")}${sep}${dispTagUI.folderName}`;
+        }
+        if (dispTagUI.dirHandle && dispTagUI.folderName) return `${dispTagUI.dirHandle.name}/${dispTagUI.folderName}`;
+        return "";
+      }
+
+      function dispTagSerializeTagText() {
+        if (!Array.isArray(state.tagMarkers) || !state.tagMarkers.length) return "";
+        const scan = dispTagAnchor();
+        const points = state.tagMarkers.map((m) => ({
+          a: voxelToWorldMM(m.ijk[0], m.ijk[1], m.ijk[2]),
+          label: m.name,
+        }));
+        return lmWriteTag({
+          volumes: 1,
+          comment: `MARVIN ${APP_VERSION}: Display tag points for ${scan ? scan.fileName || scan.name : "scan"}`,
+          points,
+        });
+      }
+
+      function dispTagSerializeUndoHistory() {
+        if (typeof recUI !== "object" || !Array.isArray(recUI.steps)) return null;
+        const matched = [];
+        let relPos = 0;
+        for (let i = 0; i < recUI.steps.length; i++) {
+          const s = recUI.steps[i];
+          if (!s || s.area !== "tags") continue;
+          matched.push({ what: s.what, time: s.time, before: s.before, after: s.after });
+          if (i < recUI.pos) relPos = matched.length;
+        }
+        if (matched.length > 100) {
+          const drop = matched.length - 100;
+          matched.splice(0, drop);
+          relPos = Math.max(0, relPos - drop);
+        }
+        return { pos: relPos, steps: matched };
+      }
+
+      function dispTagManifestJson(scan, stepNum) {
+        return (
+          JSON.stringify(
+            {
+              app: "MARVIN",
+              appVersion: APP_VERSION,
+              schema: "marvin-display-tags-v1",
+              folderName: dispTagUI.folderName,
+              tags_file: DISP_TAG_FILENAME,
+              scan: {
+                name: scan ? scan.fileName || scan.name : dispTagUI.scanName,
+                path: scan ? scan.givenPath || scan.fullPath || "" : "",
+                fingerprint: scan ? scan.fingerprint || "" : dispTagUI.scanFp,
+                dims: scan ? scan.dims.slice() : null,
+              },
+              tag_count: state.tagMarkers.length,
+              tags: state.tagMarkers.map((m) => ({
+                id: m.id,
+                name: m.name,
+                ijk: m.ijk.slice(),
+                world_mm: voxelToWorldMM(m.ijk[0], m.ijk[1], m.ijk[2]),
+                color: m.color || "#e879f9",
+              })),
+              active_index: state.activeMarkerIdx,
+              undo_history: dispTagSerializeUndoHistory(),
+              step_count: stepNum,
+              updated: new Date().toISOString(),
+            },
+            null,
+            2,
+          ) + "\n"
+        );
+      }
+
+      async function dispTagChooseFolder() {
+        const scan = dispTagEnsureSession();
+        if (!scan) return false;
+        if (typeof launcherUI === "object" && launcherUI.state === "on" && launcherUI.history) {
+          const defDir = dispTagUI.baseDir || (launcherUI.roots && launcherUI.roots[0]) || "";
+          const chosen = window.prompt(`Enter a writable workstation folder for "${dispTagUI.folderName}":`, defDir);
+          if (chosen === null || !chosen.trim()) return false;
+          const probe = await launcherHistoryProbe(chosen.trim());
+          if (!probe || !probe.ok || !probe.writable) {
+            showToast(`Cannot use folder: ${(probe && probe.reason) || chosen.trim()}`);
+            return false;
+          }
+          dispTagUI.baseDir = probe.dir || chosen.trim();
+          dispTagUI.diskState = "ok";
+          dispTagUI.diskError = "";
+          const ok = await dispTagCheckpoint("folder selected");
+          if (ok) showToast(`Display tag history saving to ${dispTagFolderPath()}`);
+          return ok;
+        }
+        if (typeof window.showDirectoryPicker === "function" && window.isSecureContext !== false) {
+          try {
+            const handle = await window.showDirectoryPicker({ id: "marvin-tag-history", mode: "readwrite" });
+            dispTagUI.dirHandle = handle;
+            dispTagUI.baseDir = "";
+            dispTagUI.diskState = "ok";
+            dispTagUI.diskError = "";
+            const ok = await dispTagCheckpoint("folder selected");
+            if (ok) showToast(`Display tag history saving to ${dispTagFolderPath()}`);
+            return ok;
+          } catch (err) {
+            return false;
+          }
+        }
+        showToast("Use File I/O → Export .tag or launch via marvin_open.py for automatic Display tag saving.");
+        return false;
+      }
+
+      function dispTagCheckpoint(reasonText = "step") {
+        const scan = dispTagEnsureSession();
+        if (!scan || isDemo) return Promise.resolve(false);
+        dispTagUI.inFlight += 1;
+        const task = dispTagUI.writeChain.then(async () => {
+          try {
+            const stepNum = dispTagUI.stepCount + 1;
+            const manifestText = dispTagManifestJson(scan, stepNum);
+            const tagText = dispTagSerializeTagText();
+            const stepPayload = {
+              seq: stepNum,
+              time: new Date().toISOString(),
+              reason: String(reasonText || "step"),
+              tag_count: state.tagMarkers.length,
+              tags: state.tagMarkers.map((m) => ({ name: m.name, ijk: m.ijk.slice(), color: m.color })),
+            };
+            const lineObj = { ...stepPayload, fnv32: regObjChecksum(JSON.stringify(stepPayload)) };
+            const jsonlLine = JSON.stringify(lineObj) + "\n";
+
+            const failNow = (errMsg) => {
+              dispTagUI.diskState = errMsg && /browser\/mode cannot/i.test(errMsg) ? "unsupported" : "readonly";
+              dispTagUI.diskError = String(errMsg || "Could not write Display tags to disk.");
+              dispTagUI.unsavedSteps += 1;
+              historyWarnPush({
+                key: `tags:${scan.id}`,
+                scope: "display",
+                title: `Display tags (${fileTag(scan)})`,
+                reason: dispTagUI.diskError,
+                onChooseFolder: () => dispTagChooseFolder(),
+                onManualSave: () => typeof exportMniTagFile === "function" && exportMniTagFile(),
+              });
+              return false;
+            };
+
+            let tier = dispTagUI.diskState === "ok" ? (dispTagUI.dirHandle ? "fsa" : "launcher") : "probe";
+            if (tier === "probe") {
+              if (typeof launcherUI === "object" && launcherUI.state === "on" && launcherUI.history) {
+                const dir = dispTagUI.baseDir || (launcherUI.roots && launcherUI.roots[0]) || "";
+                if (!dir) return failNow("No allowed launcher folder found; pass --root <folder> or click Choose folder….");
+                const probe = await launcherHistoryProbe(dir);
+                if (!probe || !probe.ok || !probe.writable) return failNow((probe && probe.reason) || `Folder is not writable: ${dir}`);
+                dispTagUI.baseDir = probe.dir || dir;
+                tier = "launcher";
+              } else if (dispTagUI.dirHandle) {
+                tier = "fsa";
+              } else {
+                // Without launcher or FSA handle, keep browser project storage quietly unless user had disk active.
+                return false;
+              }
+            }
+
+            try {
+              if (tier === "launcher") {
+                const r1 = await launcherHistoryWrite(dispTagUI.baseDir, dispTagUI.folderName, "tags.json", manifestText, "replace");
+                if (!r1.ok) return failNow(r1.text || "Failed writing tags.json");
+                const r2 = await launcherHistoryWrite(dispTagUI.baseDir, dispTagUI.folderName, "steps.jsonl", jsonlLine, "append");
+                if (!r2.ok) return failNow(r2.text || "Failed appending steps.jsonl");
+                if (tagText) {
+                  const r3 = await launcherHistoryWrite(dispTagUI.baseDir, dispTagUI.folderName, DISP_TAG_FILENAME, tagText, "replace");
+                  if (!r3.ok) return failNow(r3.text || `Failed writing ${DISP_TAG_FILENAME}`);
+                } else {
+                  await launcherHistoryWrite(dispTagUI.baseDir, dispTagUI.folderName, DISP_TAG_FILENAME, "", "delete");
+                }
+              } else if (tier === "fsa" && dispTagUI.dirHandle) {
+                await regObjFsaWriteFile(dispTagUI.dirHandle, dispTagUI.folderName, "tags.json", manifestText, false);
+                await regObjFsaWriteFile(dispTagUI.dirHandle, dispTagUI.folderName, "steps.jsonl", jsonlLine, true);
+                if (tagText) await regObjFsaWriteFile(dispTagUI.dirHandle, dispTagUI.folderName, DISP_TAG_FILENAME, tagText, false);
+                else await regObjFsaDeleteFile(dispTagUI.dirHandle, dispTagUI.folderName, DISP_TAG_FILENAME);
+              }
+            } catch (err) {
+              return failNow((err && err.message) || String(err));
+            }
+
+            dispTagUI.stepCount = stepNum;
+            dispTagUI.unsavedSteps = 0;
+            dispTagUI.diskState = "ok";
+            dispTagUI.diskError = "";
+            dispTagUI.lastSavedAt = Date.now();
+            const fullDir = dispTagFolderPath();
+            if (fullDir) recordSavedPath(fullDir, `Display tags (${dispTagUI.scanName})`);
+            historyWarnClear(`tags:${scan.id}`);
+            return true;
+          } finally {
+            dispTagUI.inFlight = Math.max(0, dispTagUI.inFlight - 1);
+          }
+        });
+        dispTagUI.writeChain = task.catch(() => false);
+        return task;
+      }
+
+      function dispTagRecordStep(stepObj, how = "done") {
+        if (isDemo || !stepObj || stepObj.area !== "tags") return;
+        dispTagCheckpoint(`${how}: ${stepObj.what || "tags"}`);
+      }
+
+      async function dispTagRestoreDiscovered(idx) {
+        const entry = dispTagUI.discovered[idx];
+        if (!entry) return false;
+        const { sess, scan } = entry;
+        const mf = sess.tags || {};
+        const sessionDir = sess.session_dir;
+        const parentDir = typeof safeSaveParentDir === "function" ? safeSaveParentDir(sessionDir) : "";
+        const prevSuppress = recUI.suppressDisk;
+        recUI.suppressDisk = true;
+        try {
+          dispTagUI.scanId = scan.id;
+          dispTagUI.scanName = scan.fileName || scan.name || "scan";
+          dispTagUI.scanFp = scan.fingerprint || "";
+          dispTagUI.folderName = sess.folder || dispTagHistoryFolderName(scan);
+          dispTagUI.baseDir = parentDir;
+          dispTagUI.diskState = "ok";
+          dispTagUI.stepCount = Number(mf.step_count || 0);
+          if (Array.isArray(mf.tags)) {
+            state.tagMarkers = mf.tags.map((m, i) => {
+              let ijk = Array.isArray(m.ijk) && m.ijk.length === 3 ? m.ijk.slice() : null;
+              if ((!ijk || !inBounds(...ijk)) && Array.isArray(m.world_mm) && m.world_mm.length === 3) {
+                ijk = worldMMToVoxel(...m.world_mm);
+              }
+              return {
+                id: Number(m.id) || i + 1,
+                name: String(m.name || `Tag_${i + 1}`),
+                ijk: ijk || [0, 0, 0],
+                color: m.color || "#e879f9",
+              };
+            });
+            state.activeMarkerIdx = state.tagMarkers.length
+              ? Math.max(0, Math.min(Number(mf.active_index ?? 0), state.tagMarkers.length - 1))
+              : -1;
+          } else {
+            const got = await launcherHistoryRead(sessionDir, DISP_TAG_FILENAME);
+            if (got && got.ok && got.blob) {
+              importTagText(await got.blob.text(), { replace: true, skipUndo: true, silent: true });
+            }
+          }
+          // Rehydrate Display tag Undo history so Ctrl+Z works immediately after Continue.
+          if (mf.undo_history && Array.isArray(mf.undo_history.steps) && mf.undo_history.steps.length) {
+            const baseAt = performance.now() - mf.undo_history.steps.length * 10;
+            const startIdx = recUI.steps.length;
+            recUI.steps.length = recUI.pos;
+            for (let i = 0; i < mf.undo_history.steps.length; i++) {
+              const s = mf.undo_history.steps[i];
+              if (!s || !s.before) continue;
+              recUI.steps.push({
+                id: ++recUI.seq,
+                at: baseAt + i * 10,
+                time: Number(s.time) || Date.now(),
+                area: "tags",
+                L: null,
+                file: "",
+                what: String(s.what || "tag step"),
+                before: s.before,
+                after: s.after || null,
+                _pending: false,
+                _committedToDisk: true,
+              });
+            }
+            const keepPos = Math.max(0, Math.min(mf.undo_history.steps.length, Number(mf.undo_history.pos ?? mf.undo_history.steps.length)));
+            recUI.pos = startIdx + keepPos;
+            recChanged();
+          }
+          tagsChanged();
+          dispTagUI.discovered.splice(idx, 1);
+          renderSessionResumeBar();
+          showToast(`Restored ${state.tagMarkers.length} Display tag point${state.tagMarkers.length === 1 ? "" : "s"} from ${sessionDir}`);
+          recordSavedPath(sessionDir, `Restored Display tags (${dispTagUI.scanName})`);
+          return true;
+        } finally {
+          recUI.suppressDisk = prevSuppress;
+        }
+      }
+
+      // =========================================================================
+      // SECTION 5. Auto-Discovery, Top-Level Resume Bar & Lossless Restoration
       // =========================================================================
 
       // Match a discovered `*_marvin_reg` session's moving & target descriptors against the
-      // currently open `layers` (by content fingerprint first, then by basename).
+      // currently open `layers`.
+      // MARVIN 1.5 fix: strict fingerprint matching — when a saved manifest carries a fingerprint,
+      // NEVER fall back to basename across a different brain with the same filename (e.g. `t1.nii.gz`)!
       function regObjMatchDiscoveredSession(sess) {
         const mf = sess && (sess.registration || sess.manifest);
         if (!mf || !Array.isArray(layers) || layers.length < 2) return null;
         const findMatch = (info) => {
           if (!info) return null;
           if (info.fingerprint) {
-            const byFp = layers.find((L) => L && L.fingerprint && L.fingerprint === info.fingerprint);
-            if (byFp) return byFp;
+            return layers.find((L) => L && L.kind === "volume" && L.fingerprint && L.fingerprint === info.fingerprint) || null;
+          }
+          if (info.path) {
+            const byPath = layers.find((L) => L && L.kind === "volume" && (L.givenPath === info.path || L.fullPath === info.path));
+            if (byPath) return byPath;
           }
           if (info.name) {
             const wanted = String(info.name).toLowerCase();
-            const byName = layers.find((L) => L && ((L.fileName || "").toLowerCase() === wanted || (L.name || "").toLowerCase() === wanted));
+            const byName = layers.find(
+              (L) => L && L.kind === "volume" && ((L.fileName || "").toLowerCase() === wanted || (L.name || "").toLowerCase() === wanted),
+            );
             if (byName) return byName;
           }
           return null;
@@ -1154,82 +1856,262 @@
         return { moving, target };
       }
 
+      // Match a discovered `*_marvin_tags` session against the currently open anchor scan (strict fingerprint).
+      function dispTagMatchDiscoveredSession(sess) {
+        const mf = sess && sess.tags;
+        const scan = dispTagAnchor();
+        if (!mf || !mf.scan || !scan) return null;
+        if (mf.scan.fingerprint) {
+          return scan.fingerprint && scan.fingerprint === mf.scan.fingerprint ? scan : null;
+        }
+        if (mf.scan.path && (scan.givenPath === mf.scan.path || scan.fullPath === mf.scan.path)) return scan;
+        if (mf.scan.name && (scan.fileName === mf.scan.name || scan.name === mf.scan.name)) return scan;
+        return null;
+      }
+
+      // Top-level non-overlapping Resume Bar (`#sessionResumeBar`) visible in BOTH Display and Register
+      // regardless of whether the right Inspector dock is open or closed (MARVIN 1.5 fix: Continue is
+      // never hidden behind a closed tab).
+      function renderSessionResumeBar() {
+        const bar = document.getElementById("sessionResumeBar");
+        if (!bar) return;
+        const regItems = regObjUI.discovered || [];
+        const tagItems = dispTagUI.discovered || [];
+        const hasAny = regItems.length > 0 || tagItems.length > 0;
+        bar.classList.toggle("hidden", !hasAny);
+        document.body.classList.toggle("dp-resume-shown", hasAny);
+        if (!hasAny) {
+          bar.innerHTML = "";
+          return;
+        }
+        let html = "";
+        for (let i = 0; i < regItems.length; i++) {
+          const d = regItems[i];
+          const mf = (d.sess && (d.sess.registration || d.sess.manifest)) || {};
+          const steps = Number(mf.step_count || (d.sess && d.sess.step_count) || 0);
+          const lms = Number(mf.landmark_count || 0);
+          html += `<div class="dp-resume-row" data-resume-kind="reg" data-idx="${i}">
+            <span class="dp-resume-ico" aria-hidden="true">↺</span>
+            <span class="dp-resume-text"><b>Saved registration found:</b> ${escapeHtml(fileTag(d.moving))} → ${escapeHtml(fileTag(d.target))} (${steps} step${steps === 1 ? "" : "s"}${lms ? `, ${lms} landmark${lms === 1 ? "" : "s"}` : ""}) — <span class="font-mono-tech dp-copyable-path">${escapeHtml(d.sess.session_dir || "")}</span></span>
+            <span class="dp-resume-acts">
+              <button type="button" class="dp-resume-btn dp-resume-btn-strong" data-resume-act="reg-continue" data-idx="${i}">Continue</button>
+              <button type="button" class="dp-resume-btn" data-resume-act="reg-dismiss" data-idx="${i}">Start fresh</button>
+            </span>
+          </div>`;
+        }
+        for (let i = 0; i < tagItems.length; i++) {
+          const d = tagItems[i];
+          const mf = (d.sess && d.sess.tags) || {};
+          const nTags = Number(mf.tag_count || (Array.isArray(mf.tags) ? mf.tags.length : 0));
+          html += `<div class="dp-resume-row" data-resume-kind="tags" data-idx="${i}">
+            <span class="dp-resume-ico" aria-hidden="true">⚑</span>
+            <span class="dp-resume-text"><b>Saved Display tags found:</b> ${escapeHtml(fileTag(d.scan))} (${nTags} tag${nTags === 1 ? "" : "s"}) — <span class="font-mono-tech dp-copyable-path">${escapeHtml(d.sess.session_dir || "")}</span></span>
+            <span class="dp-resume-acts">
+              <button type="button" class="dp-resume-btn dp-resume-btn-strong" data-resume-act="tag-continue" data-idx="${i}">Continue</button>
+              <button type="button" class="dp-resume-btn" data-resume-act="tag-dismiss" data-idx="${i}">Dismiss</button>
+            </span>
+          </div>`;
+        }
+        bar.innerHTML = html;
+      }
+
+      function bindSessionResumeBar() {
+        const bar = document.getElementById("sessionResumeBar");
+        if (!bar || bar.dataset.bound) return;
+        bar.dataset.bound = "1";
+        bar.addEventListener("click", (e) => {
+          const btn = e.target.closest("[data-resume-act]");
+          if (!btn) return;
+          const act = btn.dataset.resumeAct;
+          const idx = Number(btn.dataset.idx);
+          if (act === "reg-continue") regObjRestoreDiscovered(idx);
+          else if (act === "reg-dismiss") {
+            regObjUI.discovered.splice(idx, 1);
+            renderRegObjectsPanel();
+            renderSessionResumeBar();
+          } else if (act === "tag-continue") dispTagRestoreDiscovered(idx);
+          else if (act === "tag-dismiss") {
+            dispTagUI.discovered.splice(idx, 1);
+            renderSessionResumeBar();
+          }
+        });
+      }
+
       // Query `GET /api/history_discover` after files open via the launcher and list any
-      // matching saved `*_marvin_reg` sessions so the user can restore in one click.
+      // matching saved `*_marvin_reg` and `*_marvin_tags` sessions so the user can restore in one click.
       async function regObjDiscoverSavedSessions() {
         if (isDemo || typeof launcherUI !== "object" || launcherUI.state !== "on" || !launcherUI.history) return [];
         const res = await launcherHistoryDiscover();
-        if (!res || !res.ok || !Array.isArray(res.sessions)) return [];
+        if (!res || !res.ok) return [];
         const matched = [];
-        for (const sess of res.sessions) {
-          const pair = regObjMatchDiscoveredSession(sess);
-          if (!pair) continue;
-          // Skip if already loaded & active from the same folder.
-          const already = regObjUI.list.find((r) => regObjFolderPath(r) === sess.session_dir);
-          if (already) continue;
-          matched.push({ sess, moving: pair.moving, target: pair.target });
+        if (Array.isArray(res.sessions)) {
+          for (const sess of res.sessions) {
+            const pair = regObjMatchDiscoveredSession(sess);
+            if (!pair) continue;
+            // Skip only if a Registration card has ALREADY actively loaded or saved to this folder.
+            // Untouched placeholder cards (`diskState !== "ok" && stepCount === 0`) created on switching
+            // into Register mode must NOT hide a saved session from the Resume bar!
+            const already = regObjUI.list.find(
+              (r) => regObjFolderPath(r) === sess.session_dir && (r.diskState === "ok" || r.stepCount > 0),
+            );
+            if (already) continue;
+            matched.push({ sess, moving: pair.moving, target: pair.target });
+          }
         }
         regObjUI.discovered = matched;
+
+        const tagMatched = [];
+        if (Array.isArray(res.tag_sessions)) {
+          for (const sess of res.tag_sessions) {
+            const scan = dispTagMatchDiscoveredSession(sess);
+            if (!scan) continue;
+            if (dispTagFolderPath() === sess.session_dir && dispTagUI.diskState === "ok") continue;
+            tagMatched.push({ sess, scan });
+          }
+        }
+        dispTagUI.discovered = tagMatched;
         renderRegObjectsPanel();
+        renderSessionResumeBar();
         return matched;
       }
 
       // Restore a discovered `*_marvin_reg` session (`idx` in `regObjUI.discovered`) into a live
-      // Registration card: reloads `latest.xfm`, `landmarks.tag`, links its existing disk folder,
-      // and applies its saved transform onto the moving volume.
+      // Registration card without triggering spurious checkpoints, preserving TPS `follow: true`,
+      // unpaired / disabled landmarks, transform type, and persisted Undo history.
       async function regObjRestoreDiscovered(idx) {
         const entry = regObjUI.discovered[idx];
         if (!entry) return false;
         const { sess, moving, target } = entry;
         const sessionDir = sess.session_dir;
         const parentDir = typeof safeSaveParentDir === "function" ? safeSaveParentDir(sessionDir) : "";
-        const reg = regObjCreate(moving, target, {
-          activate: true,
-          baseDir: parentDir,
-          diskState: "ok",
-        });
-        if (!reg) return false;
         const mf = sess.registration || sess.manifest || {};
-        reg.folderName = sess.folder || sess.folder_name || reg.folderName;
-        reg.stepCount = Number(mf.step_count || sess.step_count || 0);
-        // Restore saved transform (`latest.xfm`) when present.
-        const xfmGot = await launcherHistoryRead(sessionDir, "latest.xfm");
-        if (xfmGot && xfmGot.ok && xfmGot.blob) {
-          try {
-            const xfmText = await xfmGot.blob.text();
-            if (typeof warpIsTpsXfmText === "function" && warpIsTpsXfmText(xfmText)) {
-              warpLoadXfmText(xfmText, "latest.xfm", moving, target);
-            } else {
-              const M = parseXfmText(xfmText).M;
-              if (m4Valid(M)) {
+        const prevSuppress = recUI.suppressDisk;
+        recUI.suppressDisk = true;
+        try {
+          const reg = regObjCreate(moving, target, {
+            activate: true,
+            baseDir: parentDir,
+            folderName: sess.folder || sess.folder_name || regHistoryFolderName(moving, target),
+            diskState: "ok",
+            isRestoring: true,
+          });
+          if (!reg) return false;
+          reg.folderName = sess.folder || sess.folder_name || reg.folderName;
+          reg.baseDir = parentDir;
+          reg.stepCount = Number(mf.step_count || sess.step_count || 0);
+
+          // 1. Restore full landmarks state (including unpaired points, `on: false`, and `lmUI.kind`),
+          //    falling back to `Landmarks_for_MarvinRegister.tag` then legacy `landmarks.tag`.
+          let restoredLandmarks = false;
+          if (mf.landmarks_state && Array.isArray(mf.landmarks_state.list)) {
+            const dec = regObjDeserializeLandmarks(mf.landmarks_state, moving, target);
+            if (dec) {
+              reg.landmarks = dec;
+              regObjApplyLandmarksToLive(reg);
+              restoredLandmarks = true;
+            }
+          }
+          if (!restoredLandmarks) {
+            let tagGot = await launcherHistoryRead(sessionDir, REG_LM_FILENAME);
+            let tagFileUsed = REG_LM_FILENAME;
+            if (!tagGot || !tagGot.ok || !tagGot.blob) {
+              tagGot = await launcherHistoryRead(sessionDir, REG_LM_LEGACY_FILENAME);
+              tagFileUsed = REG_LM_LEGACY_FILENAME;
+            }
+            if (tagGot && tagGot.ok && tagGot.blob) {
+              try {
+                const tagText = await tagGot.blob.text();
                 alignUI.layer = moving;
                 alignUI.ref = target;
-                alignSetMatrix(moving, M, `restored from ${reg.folderName}/latest.xfm`, `restored ${reg.folderName}`);
+                lmLoadTagText(tagText, tagFileUsed, { replace: true, silent: true, skipUndo: true });
+                if (mf.transform_type && (Object.prototype.hasOwnProperty.call(LM_KINDS, mf.transform_type) || mf.transform_type === "tps")) {
+                  lmUI.kind = mf.transform_type;
+                }
+                regObjCaptureLive(reg);
+                restoredLandmarks = true;
+              } catch (err) {
+                console.warn("Could not restore landmarks .tag:", err);
+              }
+            } else {
+              // No .tag on disk: ensure clean empty landmarks & restore transform_type.
+              lmUI.list = [];
+              lmUI.seq = 0;
+              lmUI.active = null;
+              if (mf.transform_type && (Object.prototype.hasOwnProperty.call(LM_KINDS, mf.transform_type) || mf.transform_type === "tps")) {
+                lmUI.kind = mf.transform_type;
+              }
+              regObjCaptureLive(reg);
+            }
+          }
+
+          // 2. Restore exact transform (`xfm_state` + `warp_state`, preserving TPS `follow: true`)
+          //    falling back to `latest.xfm` for legacy MARVIN 1.4 folders.
+          let restoredXfm = false;
+          alignUI.layer = moving;
+          alignUI.ref = target;
+          if (mf.xfm_state && mf.xfm_state.T0 && mf.xfm_state.p && mf.xfm_state.c) {
+            moving.xfm.T0 = m4Copy(mf.xfm_state.T0);
+            moving.xfm.p = { ...mf.xfm_state.p };
+            moving.xfm.c = mf.xfm_state.c.slice();
+            moving.xfm.source = mf.xfm_state.source || `restored from ${reg.folderName}`;
+            moving.xfm.lastWhat = null;
+            moving.warp = mf.warp_state && typeof warpDeserialize === "function" ? warpDeserialize(mf.warp_state, target) : null;
+            updateLayerMatrices();
+            restoredXfm = true;
+          }
+          if (!restoredXfm) {
+            const xfmGot = await launcherHistoryRead(sessionDir, "latest.xfm");
+            if (xfmGot && xfmGot.ok && xfmGot.blob) {
+              try {
+                const xfmText = await xfmGot.blob.text();
+                if (typeof warpIsTpsXfmText === "function" && warpIsTpsXfmText(xfmText)) {
+                  const tps = lmParseTpsXfm(xfmText);
+                  if (tps && tps.ok) {
+                    const follow = mf.transform_type === "tps" && restoredLandmarks;
+                    moving.warp = warpNew(tps, target, follow, `restored from ${reg.folderName}/latest.xfm`);
+                    updateLayerMatrices();
+                  }
+                } else {
+                  const M = parseXfmText(xfmText).M;
+                  if (m4Valid(M)) {
+                    moving.xfm.T0 = target ? m4Mul(target.T || m4Identity(), M) : m4Copy(M);
+                    moving.xfm.p = xfmParamsIdentity();
+                    moving.xfm.source = `restored from ${reg.folderName}/latest.xfm`;
+                    moving.xfm.lastWhat = null;
+                    moving.warp = null;
+                    updateLayerMatrices();
+                  }
+                }
+                restoredXfm = true;
+              } catch (err) {
+                console.warn("Could not restore latest.xfm:", err);
               }
             }
-          } catch (err) {
-            console.warn("Could not restore latest.xfm:", err);
           }
-        }
-        // Restore saved landmarks (`landmarks.tag`) when present.
-        const tagGot = await launcherHistoryRead(sessionDir, "landmarks.tag");
-        if (tagGot && tagGot.ok && tagGot.blob) {
-          try {
-            const tagText = await tagGot.blob.text();
-            lmLoadTagText(tagText, "landmarks.tag");
-            regObjCaptureLive(reg);
-          } catch (err) {
-            console.warn("Could not restore landmarks.tag:", err);
+
+          // 3. Rehydrate saved Undo history so Ctrl+Z works immediately across restored steps.
+          if (mf.undo_history) {
+            regObjRestoreUndoHistory(mf.undo_history, reg, moving, target);
           }
+
+          regObjCaptureLive(reg);
+          regObjUI.discovered.splice(idx, 1);
+          reg.diskState = "ok";
+          reg.unsavedSteps = 0;
+          reg.lastSavedAt = Date.now();
+          historyWarnClear(`reg:${reg.id}`);
+          markViewsDirty();
+          if (typeof renderLayersPanelSoon === "function") renderLayersPanelSoon();
+          if (alignUI.open && typeof renderAlignPanel === "function") renderAlignPanel();
+          if (typeof renderLandmarkPanel === "function") renderLandmarkPanel();
+          renderRegObjectsPanel();
+          renderSessionResumeBar();
+          showToast(`Restored registration ${fileTag(moving)} → ${fileTag(target)} from ${sessionDir}`);
+          recordSavedPath(sessionDir, `Restored registration (${reg.movingName} → ${reg.targetName})`);
+          return true;
+        } finally {
+          recUI.suppressDisk = prevSuppress;
         }
-        regObjUI.discovered.splice(idx, 1);
-        reg.diskState = "ok";
-        reg.lastSavedAt = Date.now();
-        historyWarnClear(`reg:${reg.id}`);
-        renderRegObjectsPanel();
-        showToast(`Restored registration ${fileTag(moving)} → ${fileTag(target)} from ${sessionDir}`);
-        recordSavedPath(sessionDir, `Restored registration (${reg.movingName} → ${reg.targetName})`);
-        return true;
       }
 
       // =========================================================================
@@ -1321,7 +2203,7 @@
           const siblings = regObjSharedMovingSiblings(reg);
           const folderPath = regObjFolderPath(reg);
           const otherWithLm = regObjUI.list.filter((o) => o !== reg && ((o === regObjActive() ? (lmUI && lmUI.list.length) : (o.landmarks && o.landmarks.list && o.landmarks.list.length)) || 0) > 0);
-          const xfmDesc = moving && target ? m4Describe(m4Mul(m4Inv(target.T || m4Identity()), moving.T || m4Identity())).text : "identity";
+          const xfmDesc = moving && target ? m4Describe(regObjEffectiveMatrix(reg)).text : "identity";
 
           html += `<div class="dp-regobj-card${isActive ? " dp-regobj-active" : ""}${reg.collapsed ? " dp-regobj-collapsed" : ""}" data-regobj-card="${escapeHtml(reg.id)}">
             <div class="dp-regobj-cardhead">
@@ -1418,6 +2300,7 @@
           } else if (act === "drop-disc") {
             regObjUI.discovered.splice(Number(btn.dataset.idx), 1);
             renderRegObjectsPanel();
+            renderSessionResumeBar();
           }
         });
         host.addEventListener("change", (e) => {
@@ -1430,13 +2313,16 @@
         });
       }
 
-      // Initialize MARVIN 1.4 warning bar, registration cards panel, and beforeunload guard.
+      // Initialize MARVIN 1.4 / 1.5 warning bar, top-level resume bar, registration cards panel, and beforeunload guard.
       function bindRegHistoryV14() {
         bindHistoryWarnBar();
+        bindSessionResumeBar();
         bindRegObjectsPanel();
         window.addEventListener("beforeunload", (e) => {
+          if (typeof recFlushPending === "function") recFlushPending();
           const unsavedReg = regObjUI.list.some((r) => r.unsavedSteps > 0);
-          if (unsavedReg || historyWarnHasUnresolved()) {
+          const inFlight = regObjUI.inFlight > 0 || dispTagUI.inFlight > 0;
+          if (unsavedReg || dispTagUI.unsavedSteps > 0 || inFlight || historyWarnHasUnresolved()) {
             e.preventDefault();
             e.returnValue = "";
           }

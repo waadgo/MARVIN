@@ -348,18 +348,34 @@
         // v5.0c: outlines of the open surface files (js/33_surfaces.js; main-grid views only)
         if (typeof surfDrawOutlines === "function") surfDrawOutlines(v, ctx, m);
 
+        // MARVIN 1.5: render Display tag markers with visible text labels on 2D slices so tags from
+        // `Tags_for_MarvinDisplay.tag` or tool P are always immediately readable (matching Register landmarks).
         state.tagMarkers.forEach((mk, idx) => {
           const d = Math.abs(mk.ijk[axis] - sliceIdx);
           if (d > 2) return;
           const [mu, mv] = voxelToSliceUV(axis, mk.ijk[0], mk.ijk[1], mk.ijk[2]);
+          const sx = px(mu + 0.5);
+          const sy = py(mv + 0.5);
+          const isActive = idx === state.activeMarkerIdx;
+          const onSlice = d === 0;
           ctx.save();
-          ctx.fillStyle = mk.color;
-          ctx.strokeStyle = "#ffffff";
-          ctx.lineWidth = idx === state.activeMarkerIdx ? 2 : 1;
+          ctx.globalAlpha = onSlice ? 1 : 0.45;
+          ctx.fillStyle = mk.color || "#e879f9";
+          ctx.strokeStyle = isActive ? "#fef08a" : "#ffffff";
+          ctx.lineWidth = isActive ? 2.2 : 1.2;
           ctx.beginPath();
-          ctx.arc(px(mu + 0.5), py(mv + 0.5), d === 0 ? 5 : 3, 0, Math.PI * 2);
+          ctx.arc(sx, sy, onSlice ? (isActive ? 6 : 5) : 3.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
+          if (mk.name) {
+            ctx.font = `${isActive ? "700" : "600"} 11px Inter, system-ui, sans-serif`;
+            ctx.textBaseline = "bottom";
+            ctx.fillStyle = mk.color || "#f0abfc";
+            ctx.shadowColor = "rgba(0, 0, 0, 0.92)";
+            ctx.shadowBlur = 3;
+            ctx.fillText(String(mk.name), sx + 8, sy - 4);
+            ctx.shadowBlur = 0;
+          }
           ctx.restore();
         });
 

@@ -195,11 +195,12 @@
       const xfmName = alignFileName(B, A, "xfm");
       const resName = movedOutName({ L: B, ref: A, mode: "ref", format: "nii.gz" });
       const tagName = lmTagName(A, B);
+      // Updated for MARVIN 1.5: Register landmark exports default to *_Landmarks_for_MarvinRegister.tag.
       expect(
         xfmName === "rB_nii_gz_to_rA_nii_gz.xfm" &&
           resName === "rB_nii_gz_to_rA_nii_gz_resampled.nii.gz" &&
-          tagName === "rB_nii_gz_to_rA_nii_gz.tag",
-        `[1.4 N1 A] Transform/resample/tag filenames: ${xfmName} | ${resName} | ${tagName}`,
+          tagName === "rB_nii_gz_to_rA_nii_gz_Landmarks_for_MarvinRegister.tag",
+        `[1.4 N1 A / 1.5] Transform/resample/tag filenames: ${xfmName} | ${resName} | ${tagName}`,
       );
     }
 
@@ -743,13 +744,20 @@
     const foundDisc = disc && Array.isArray(disc.sessions) && disc.sessions.find((s) => s.folder === "rB_nii_gz_to_rA_nii_gz_marvin_reg");
     expect(!!foundDisc, `[1.4 launcher] /api/history_discover found saved session (${foundDisc && foundDisc.folder})`);
 
-    // Simulate a clean page reload: wipe in-memory landmarks, transform, and reg objects, then
-    // rediscover & restore from disk!
-    lmUI.list = [];
-    lmChanged();
-    alignReset(B);
-    regObjUI.list = [];
-    regObjUI.activeId = null;
+    // Simulate a clean page reload: wipe in-memory landmarks, transform, and reg objects (with disk
+    // writes suppressed so the simulated reload does not overwrite the saved folder), then rediscover & restore!
+    const prevSup = recUI.suppressDisk;
+    recUI.suppressDisk = true;
+    try {
+      regObjUI.list = [];
+      regObjUI.activeId = null;
+      lmUI.list = [];
+      lmChanged();
+      alignReset(B);
+      recResetAll();
+    } finally {
+      recUI.suppressDisk = prevSup;
+    }
     await regObjDiscoverSavedSessions();
     const matchIdx = regObjUI.discovered.findIndex((d) => d && d.sess && d.sess.folder === "rB_nii_gz_to_rA_nii_gz_marvin_reg");
     const restoredOk = matchIdx >= 0 ? await regObjRestoreDiscovered(matchIdx) : false;

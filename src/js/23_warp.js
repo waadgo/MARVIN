@@ -292,18 +292,32 @@
         renderLayersPanelSoon();
         showToast(`${fileTag(L)}: its warp was replaced by this change of its transform (Undo brings the warp back)`);
       }
-      // Live (plan WP5: "Display and Register, live while points change"): every warp made by Apply
-      // from landmarks (follow = true) is fitted again from the present landmarks of its pair (the
-      // warp's target and layer, the rows switched on), whichever pair Register shows now. When the
-      // landmarks cannot make a spline any more (too few, one plane …), the last spline stays and
-      // warp.stale holds the reason (the Landmarks panel says so). Called first in lmChanged.
+      // Live (plan WP5 + MARVIN 1.5 multi-pair fix): every warp made by Apply from landmarks
+      // (`follow = true`) is fitted again from the landmarks belonging to its OWN pair `(L, t)` —
+      // using live `lmUI.list` when `(L, t)` is the active pair, or that pair's stored Registration
+      // card landmarks when another pair is active, so switching pairs never breaks an existing warp.
       function warpFollowLandmarks() {
         let changed = false;
+        const activeReg = typeof regObjActive === "function" ? regObjActive() : null;
         for (const L of layers) {
           const w = layerWarp(L);
           if (!w || !w.follow) continue;
           const t = warpTarget(w);
-          const rows = lmRows(t, L).filter((r) => r.lm.on);
+          if (!t) continue;
+          let lmList = lmUI.list;
+          if (typeof regObjFindPair === "function") {
+            const pairReg = regObjFindPair(L.id, t.id);
+            if (pairReg && pairReg !== activeReg && pairReg.landmarks && Array.isArray(pairReg.landmarks.list)) {
+              lmList = pairReg.landmarks.list;
+            }
+          }
+          const rows = [];
+          for (const lm of lmList) {
+            if (!lm || !lm.on || !lm.pts) continue;
+            const p = lm.pts[L.id],
+              q = lm.pts[t.id];
+            if (p && q) rows.push({ lm, p, q });
+          }
           const need = lmMinPoints("tps");
           const tps = rows.length >= need ? lmFitTps(rows.map((r) => r.q), rows.map((r) => r.p)) : { ok: false, reason: `needs ${need} pairs, there are ${rows.length}` };
           if (!tps.ok) {
@@ -325,6 +339,33 @@
           renderLayersPanelSoon();
         }
         return changed;
+      }
+      // MARVIN 1.5: serialize / deserialize a thin-plate spline warp for disk history manifests & undo snapshots.
+      function warpSerialize(w) {
+        if (!w || !w.tps) return null;
+        const t = warpTarget(w);
+        return {
+          targetId: w.targetId,
+          targetName: t ? t.fileName || t.name : "",
+          follow: !!w.follow,
+          source: w.source || "",
+          stale: w.stale || "",
+          tps: {
+            n: w.tps.n,
+            points: w.tps.points.map((p) => p.slice()),
+            weights: w.tps.weights.map((row) => row.slice()),
+          },
+        };
+      }
+      function warpDeserialize(doc, targetLayer) {
+        if (!doc || !doc.tps || !targetLayer) return null;
+        const pts = Array.isArray(doc.tps.points) ? doc.tps.points.map((p) => p.slice()) : [];
+        const wts = Array.isArray(doc.tps.weights) ? doc.tps.weights.map((row) => row.slice()) : [];
+        if (!pts.length || wts.length !== pts.length + 4) return null;
+        const tps = { ok: true, n: pts.length, points: pts, weights: wts };
+        const w = warpNew(tps, targetLayer, !!doc.follow, doc.source || `thin-plate spline (${pts.length} points)`);
+        if (doc.stale) w.stale = String(doc.stale);
+        return w;
       }
       // A spline .xfm file (Transform_Type = Thin_Plate_Spline_Transform, read by lmParseTpsXfm of
       // 22_lm_math.js) on layer L, relative to reference R: its Points are R's file world, so R

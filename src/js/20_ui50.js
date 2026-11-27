@@ -38,6 +38,8 @@
 
       // ---------- workspaces ----------
       function setWorkspaceMode(ws, opts = {}) {
+        // MARVIN 1.5: flush any in-progress drag or debounced slider step before switching workspaces.
+        if (typeof recFlushPending === "function") recFlushPending();
         ws = ws === "register" ? "register" : "display";
         const was = ui50.ws;
         if (was === "display" && ws === "register") ui50.displayTool = currentTool();

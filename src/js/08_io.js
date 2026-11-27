@@ -1246,30 +1246,63 @@
 
       // Memory for a new workspace; frees the current scan first when both would not fit
 
-      function importTagText(text) {
+      function importTagText(text, opts = {}) {
         let count = 0;
-        // a step of the step record (27_record.js, v5.0c): Undo takes the imported points away again
-        const step = recPush("tags", "imported tag points");
-        for (const line of text.split(/\r?\n/)) {
-          const m = line.trim().match(/^([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)(.*)$/);
-          if (!m) continue;
-          const xyz = m.slice(1, 4).map(Number);
-          if (!xyz.every(Number.isFinite)) continue;
-          const ijk = worldMMToVoxel(...xyz);
-          if (!inBounds(...ijk)) continue;
-          state.tagMarkers.push({
-            id: state.tagMarkers.length + 1,
-            name: ((m[4].match(/"((?:[^"\\]|\\.)*)"/) || [])[1] || `Tag_${count + 1}`).replace(/\\"/g, '"'),
-            ijk,
-            color: "#e879f9",
-          });
-          count++;
+        const step = opts.skipUndo ? null : recPush("tags", "imported Display tag points");
+        if (opts.replace) {
+          state.tagMarkers = [];
+          state.activeMarkerIdx = -1;
         }
-        // nothing read: no step in the record
-        if (!count) recCancel(step);
-        else recDescribe(step, `imported ${count} tag points`);
+        let usedParser = false;
+        if (typeof lmParseTag === "function") {
+          try {
+            const parsed = lmParseTag(text);
+            if (parsed && Array.isArray(parsed.points) && parsed.points.length) {
+              usedParser = true;
+              for (let idx = 0; idx < parsed.points.length; idx++) {
+                const p = parsed.points[idx];
+                const xyz = p && Array.isArray(p.a) ? p.a : null;
+                if (!xyz || !xyz.every(Number.isFinite)) continue;
+                const ijk = worldMMToVoxel(xyz[0], xyz[1], xyz[2]);
+                if (!inBounds(...ijk)) continue;
+                state.tagMarkers.push({
+                  id: state.tagMarkers.length + 1,
+                  name: String(p.label || `Tag_${state.tagMarkers.length + 1}`).trim() || `Tag_${state.tagMarkers.length + 1}`,
+                  ijk,
+                  color: "#e879f9",
+                });
+                count++;
+              }
+            }
+          } catch (err) {
+            usedParser = false;
+          }
+        }
+        if (!usedParser) {
+          for (const line of String(text || "").split(/\r?\n/)) {
+            const m = line.trim().match(/^([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)\s+([+-]?[\d.eE+-]+)(.*)$/);
+            if (!m) continue;
+            const xyz = m.slice(1, 4).map(Number);
+            if (!xyz.every(Number.isFinite)) continue;
+            const ijk = worldMMToVoxel(...xyz);
+            if (!inBounds(...ijk)) continue;
+            state.tagMarkers.push({
+              id: state.tagMarkers.length + 1,
+              name: ((m[4].match(/"((?:[^"\\]|\\.)*)"/) || [])[1] || `Tag_${count + 1}`).replace(/\\"/g, '"'),
+              ijk,
+              color: "#e879f9",
+            });
+            count++;
+          }
+        }
+        if (state.tagMarkers.length && state.activeMarkerIdx < 0) state.activeMarkerIdx = state.tagMarkers.length - 1;
+        if (step) {
+          if (!count) recCancel(step);
+          else recDescribe(step, `imported ${count} Display tag point${count === 1 ? "" : "s"}`);
+        }
         tagsChanged();
-        showToast(`Imported ${count} landmarks`);
+        if (!opts.silent) showToast(`Imported ${count} Display tag point${count === 1 ? "" : "s"}`);
+        return count;
       }
 
       function restoreDemoAfterFailedLoad() {
@@ -1291,8 +1324,10 @@
         if (input && input.files) input.value = "";
         if (!file) return;
         // "volume-add" (File I/O dialog): the file gets the next slot, like Open files
-        if (role === "volume-add")
-          return openFiles([{ file, role: guessRole(file.name) === "tag" ? "tag" : "volume", mode: openUI.defaultMode }], { replace: !anchorLayer || isDemo });
+        if (role === "volume-add") {
+          const g = guessRole(file.name);
+          return openFiles([{ file, role: /^tag/.test(g) ? g : "volume", mode: openUI.defaultMode }], { replace: !anchorLayer || isDemo });
+        }
         await loadNeuroFile(file, role);
       }
 
@@ -1399,14 +1434,18 @@
       // MINC tools stop on such a line ("input_tag_points(): error reading tag point"); MINC needs
       // all three or none, so none are written (MINC reads them as 0, -1, -1).
       async function exportMniTagFile() {
-        if (!state.tagMarkers.length) return showToast("No tag points to export");
+        if (!state.tagMarkers.length) return showToast("No Display tag points to export");
         const points = state.tagMarkers.map((m) => ({ a: voxelToWorldMM(m.ijk[0], m.ijk[1], m.ijk[2]), label: m.name }));
-        const text = lmWriteTag({ volumes: 1, comment: "Exported from MARVIN", points });
-        const filename = `${exportBaseName("labels")}.tag`;
+        const scanRaw = (anchorLayer && (anchorLayer.fileName || anchorLayer.name)) || (state.volumeMeta && state.volumeMeta.filename) || "scan";
+        const scanStem = typeof regSanitizeFilePart === "function" ? regSanitizeFilePart(scanRaw) : exportBaseName("labels");
+        const text = lmWriteTag({ volumes: 1, comment: `Exported from MARVIN ${APP_VERSION} (Display tag points for ${scanRaw})`, points });
+        const filename = `${scanStem}_Tags_for_MarvinDisplay.tag`;
+        const defaultDir = typeof safeSaveParentDir === "function" && anchorLayer ? safeSaveParentDir(anchorLayer.givenPath || "") : "";
         const res = await safeSaveFile(new Blob([text], { type: "text/plain" }), filename, {
-          title: "Export tag points (.tag)",
+          title: "Export Display tag points (Tags_for_MarvinDisplay.tag)",
+          defaultDir,
         });
         if (res && res.method === "test-stub") {
-          showToast(`Exported ${state.tagMarkers.length} tag points as ${filename} to ${History.DOWNLOADS_PLACE}`);
+          showToast(`Exported ${state.tagMarkers.length} Display tag points as ${filename} to ${History.DOWNLOADS_PLACE}`);
         }
       }

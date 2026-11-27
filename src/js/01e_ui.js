@@ -320,26 +320,48 @@
         //     the ⋯ menu (colours, opacity, placement, remove). The second line says where it is placed.
         if (typeof renderSurfaceRows === "function") renderSurfaceRows(meshContainer);
 
-        // 2. Stereotaxic Tag Markers List
+        // 2. Stereotaxic Display Tag Markers List (MARVIN 1.5: Jump, Rename, Remove — all undoable & auto-saved)
         const tagContainer = document.getElementById("tagMarkerList");
         tagContainer.innerHTML = "";
         state.tagMarkers.forEach((m, idx) => {
           const [wx, wy, wz] = voxelToWorldMM(m.ijk[0], m.ijk[1], m.ijk[2]);
           const item = document.createElement("div");
-          item.className = `p-1.5 rounded-lg border text-fs11 flex items-center justify-between cursor-pointer ${
+          item.className = `p-1.5 rounded-lg border text-fs11 flex items-center justify-between gap-1 cursor-pointer ${
             idx === state.activeMarkerIdx
               ? "bg-fuchsia-500/15 border-fuchsia-500/40 text-fuchsia-200"
               : "bg-slate-900 border-slate-800 text-slate-300"
           }`;
           item.innerHTML = `
-          <div class="truncate">
+          <div class="truncate min-w-0 flex-1">
             <span class="inline-block w-2 h-2 rounded-full mr-1" style="background:${m.color}"></span>
-            <span class="font-medium">${m.name.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])}</span>
-            <div class="font-mono-tech text-fs10 text-slate-400">(${wx.toFixed(0)}, ${wy.toFixed(0)}, ${wz.toFixed(0)})mm</div>
+            <span class="font-medium">${escapeHtml(m.name)}</span>
+            <div class="font-mono-tech text-fs10 text-slate-400">(${wx.toFixed(1)}, ${wy.toFixed(1)}, ${wz.toFixed(1)})mm</div>
           </div>
-          <span class="text-fs10 text-sky-300 ml-1">Jump</span>
+          <span class="flex items-center gap-1 shrink-0">
+            <button type="button" class="dp-view-btn" data-tag-act="rename" title="Rename tag (Undo reverts)" aria-label="Rename tag">✎</button>
+            <button type="button" class="dp-view-btn" data-tag-act="del" title="Remove tag (Undo brings it back)" aria-label="Remove tag">✕</button>
+          </span>
         `;
-          item.onclick = () => {
+          item.onclick = (ev) => {
+            const actBtn = ev.target && ev.target.closest ? ev.target.closest("[data-tag-act]") : null;
+            if (actBtn) {
+              ev.stopPropagation();
+              if (actBtn.dataset.tagAct === "rename") {
+                const nextName = window.prompt("Rename Display tag point:", m.name);
+                if (nextName !== null && nextName.trim() && nextName.trim() !== m.name) {
+                  recPush("tags", `renamed "${m.name}" to "${nextName.trim()}"`);
+                  m.name = nextName.trim();
+                  tagsChanged();
+                }
+              } else if (actBtn.dataset.tagAct === "del") {
+                recPush("tags", `removed "${m.name}"`);
+                state.tagMarkers.splice(idx, 1);
+                state.activeMarkerIdx = Math.max(-1, Math.min(state.activeMarkerIdx, state.tagMarkers.length - 1));
+                tagsChanged();
+                showToast(`Removed tag "${m.name}" (Undo brings it back)`);
+              }
+              return;
+            }
             state.activeMarkerIdx = idx;
             state.cursor = [...m.ijk];
             syncScrubberSliders();

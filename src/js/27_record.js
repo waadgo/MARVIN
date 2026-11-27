@@ -26,7 +26,7 @@
       // the segmentation). recGlobalUndo / recGlobalRedo, used by Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y and the
       // top-bar buttons, take back the most recent step of either list (by the time it was made), so
       // there is one order of Undo for everything on the page.
-      const recUI = { steps: [], pos: 0, seq: 0 };
+      const recUI = { steps: [], pos: 0, seq: 0, pendingCommit: null, suppressDisk: false };
       const REC_MAX = 500; // oldest steps are forgotten beyond this
       const REC_AREA_NAMES = { xfm: "Transform", lm: "Landmarks", tags: "Tag points", colours: "Colours" };
 
@@ -60,9 +60,10 @@
         }
         if (area === "lm") {
           const o = JSON.parse(s);
-          lmUI.list = o.list;
-          lmUI.seq = o.seq;
-          lmUI.active = o.active;
+          lmUI.list = Array.isArray(o.list) ? o.list : [];
+          lmUI.seq = Number.isFinite(o.seq) ? o.seq : lmUI.list.length;
+          lmUI.active = o.active ?? null;
+          if (o.kind && (Object.prototype.hasOwnProperty.call(LM_KINDS, o.kind) || o.kind === "tps")) lmUI.kind = o.kind;
           lmUI.drag = null;
           lmChanged();
           return;
@@ -70,8 +71,8 @@
         if (area === "colours") return dpcColourRestore(s);
         if (area === "tags") {
           const o = JSON.parse(s);
-          state.tagMarkers = o.list;
-          state.activeMarkerIdx = Math.max(0, Math.min(o.active, o.list.length - 1));
+          state.tagMarkers = Array.isArray(o.list) ? o.list : [];
+          state.activeMarkerIdx = state.tagMarkers.length ? Math.max(0, Math.min(o.active ?? 0, state.tagMarkers.length - 1)) : -1;
           tagsChanged();
         }
       }
@@ -83,12 +84,86 @@
         if (typeof History === "object" && History.saveProjectMetaSoon) History.saveProjectMetaSoon();
       }
 
+      // ---------- MARVIN 1.5: post-edit commit pipeline (never checkpoints stale pre-edit state) ----------
+      // Finalize a pending step AFTER the caller's state mutation / drag / slider burst has finished:
+      // captures its post-edit `after` snapshot and triggers automatic verified disk checkpointing.
+      function recCommitStep(step, how = "done") {
+        if (!step || !step._pending) return;
+        step._pending = false;
+        if (recUI.pendingCommit && recUI.pendingCommit.step === step) {
+          clearTimeout(recUI.pendingCommit.timer);
+          recUI.pendingCommit = null;
+        }
+        if (!recUI.steps.includes(step)) return;
+        if (!recStepValid(step)) return;
+        try {
+          step.after = recSnapshot(step.area, step.L);
+        } catch (err) {
+          /* layer may have been closed */
+        }
+        if (!recUI.suppressDisk) {
+          step._committedToDisk = true;
+          if (step.area === "xfm" || step.area === "lm") {
+            if (typeof regObjRecordStep === "function") regObjRecordStep(step, how);
+          } else if (step.area === "tags") {
+            if (typeof dispTagRecordStep === "function") dispTagRecordStep(step, how);
+          }
+        }
+        recChanged();
+      }
+      // Debounce checkpointing for continuous sliders / arrow-key bursts so a burst stays ONE Undo
+      // step and writes ONE verified final checkpoint once the user pauses (or immediately on flush).
+      function recTouchPending(step, delayMs = 350) {
+        if (!step || !recUI.steps.includes(step)) return;
+        if (recUI.pendingCommit && recUI.pendingCommit.step !== step) {
+          recCommitStep(recUI.pendingCommit.step, "done");
+        }
+        step._pending = true;
+        step.at = performance.now();
+        step.time = Date.now();
+        if (recUI.pendingCommit && recUI.pendingCommit.timer) clearTimeout(recUI.pendingCommit.timer);
+        const timer = setTimeout(() => {
+          recCommitStep(step, "done");
+        }, delayMs);
+        recUI.pendingCommit = { step, timer };
+      }
+      // Flush any active in-progress gesture or debounced slider step synchronously before Undo/Redo,
+      // workspace switch, pair switch, or tab unload so ZERO progress is ever lost.
+      function recFlushPending() {
+        if (typeof alignUI === "object" && alignUI.drag && typeof alignDragEnd === "function") alignDragEnd(false);
+        if (typeof lmUI === "object" && lmUI.drag && typeof lmPointerUp === "function") lmPointerUp(lmUI.drag.v, false);
+        if (typeof dispTagFinishDrag === "function") dispTagFinishDrag(false);
+        if (recUI.pendingCommit && recUI.pendingCommit.step) {
+          recCommitStep(recUI.pendingCommit.step, "done");
+        }
+        for (const s of recUI.steps) {
+          if (s && s._pending) recCommitStep(s, "done");
+        }
+      }
+
       // ---------- adding steps ----------
       // Call BEFORE the change. Returns the step (a cancelled drag hands it to recCancel).
-      function recPush(area, what, L = null) {
+      // MARVIN 1.5: disk checkpointing runs AFTER the mutation completes (either explicitly via
+      // `opts.deferCommit` + `recCommitStep`/`recTouchPending`, or on the next microtask for instant edits).
+      function recPush(area, what, L = null, opts = {}) {
+        // Flush any earlier deferred step before starting a new one so no drag/slider edit is lost.
+        if (recUI.pendingCommit && recUI.pendingCommit.step) {
+          recCommitStep(recUI.pendingCommit.step, "done");
+        }
         // undone steps can no longer be redone once something new is done (one line of history)
         recUI.steps.length = recUI.pos;
         if (typeof state === "object" && state.redoStack && state.redoStack.length) state.redoStack = [];
+        const activeReg = typeof regObjActive === "function" ? regObjActive() : null;
+        const tNow = typeof regTarget === "function" ? regTarget() : typeof alignUI === "object" ? alignUI.ref : null;
+        const mNow = L || (typeof regMoving === "function" ? regMoving() : typeof alignUI === "object" ? alignUI.layer : null);
+        let regId = opts.regId || null;
+        if (!regId && (area === "xfm" || area === "lm")) {
+          if (mNow && tNow && typeof regObjFindPair === "function") {
+            const pair = regObjFindPair(mNow.id, tNow.id);
+            if (pair) regId = pair.id;
+          }
+          if (!regId && activeReg) regId = activeReg.id;
+        }
         const step = {
           id: ++recUI.seq,
           at: performance.now(),
@@ -99,6 +174,11 @@
           what,
           before: recSnapshot(area, L),
           after: null,
+          regId,
+          movingId: opts.movingId ?? (mNow ? mNow.id : null),
+          targetId: opts.targetId ?? (tNow ? tNow.id : null),
+          _pending: true,
+          _committedToDisk: false,
         };
         recUI.steps.push(step);
         recUI.pos = recUI.steps.length;
@@ -107,7 +187,13 @@
           recUI.pos--;
         }
         recLog(step, "done");
-        if (typeof regObjRecordStep === "function") regObjRecordStep(step, "done");
+        if (opts.deferCommit) {
+          recUI.pendingCommit = { step, timer: 0 };
+        } else {
+          queueMicrotask(() => {
+            if (step._pending) recCommitStep(step, "done");
+          });
+        }
         recChanged();
         return step;
       }
@@ -125,9 +211,30 @@
       function recCancel(step) {
         const n = recUI.steps.indexOf(step);
         if (n < 0) return;
+        const wasCommitted = !!step._committedToDisk;
+        step._pending = false;
+        if (recUI.pendingCommit && recUI.pendingCommit.step === step) {
+          clearTimeout(recUI.pendingCommit.timer);
+          recUI.pendingCommit = null;
+        }
         recRestore(step.area, step.L, step.before, "cancelled");
         recUI.steps.splice(n, 1);
         recUI.pos = Math.min(recUI.pos, recUI.steps.length);
+        if (wasCommitted && !recUI.suppressDisk) {
+          if (step.area === "xfm" || step.area === "lm") {
+            if (typeof regObjRecordStep === "function") regObjRecordStep(step, "cancelled");
+          } else if (step.area === "tags") {
+            if (typeof dispTagRecordStep === "function") dispTagRecordStep(step, "cancelled");
+          }
+        }
+        recChanged();
+      }
+      // Clear the entire step record when loading a fresh workspace (MARVIN 1.5).
+      function recResetAll() {
+        if (recUI.pendingCommit && recUI.pendingCommit.timer) clearTimeout(recUI.pendingCommit.timer);
+        recUI.pendingCommit = null;
+        recUI.steps.length = 0;
+        recUI.pos = 0;
         recChanged();
       }
       // A label edit is a new step too: the undone record steps can no longer be redone (01_core.js)
@@ -139,6 +246,10 @@
       }
       // The tag points of another scan (a new volume, a restored project): their old steps are dropped
       function recForgetArea(area) {
+        if (recUI.pendingCommit && recUI.pendingCommit.step && recUI.pendingCommit.step.area === area) {
+          clearTimeout(recUI.pendingCommit.timer);
+          recUI.pendingCommit = null;
+        }
         const done = recUI.steps.slice(0, recUI.pos).filter((s) => s.area !== area).length;
         recUI.steps = recUI.steps.filter((s) => s.area !== area);
         recUI.pos = done;
@@ -161,6 +272,10 @@
       }
       // A file was closed (12_layers.js removeLayer): its steps are dropped
       function recForgetLayer(L) {
+        if (recUI.pendingCommit && recUI.pendingCommit.step && recUI.pendingCommit.step.L === L) {
+          clearTimeout(recUI.pendingCommit.timer);
+          recUI.pendingCommit = null;
+        }
         const done = recUI.steps.slice(0, recUI.pos).filter((s) => s.L !== L).length;
         recUI.steps = recUI.steps.filter((s) => s.L !== L);
         recUI.pos = done;
@@ -171,8 +286,20 @@
         return !s.L || layers.includes(s.L);
       }
 
+      // MARVIN 1.5: before undoing/redoing a pair-scoped landmark step, make sure its registration
+      // card is active so Undo/Redo NEVER mutates a different registration pair's landmarks.
+      function recEnsureStepPair(s) {
+        if (!s || s.area !== "lm" || !s.regId) return;
+        if (typeof regObjActive !== "function" || typeof regObjFind !== "function" || typeof regObjActivate !== "function") return;
+        const cur = regObjActive();
+        if (cur && cur.id === s.regId) return;
+        const targetReg = regObjFind(s.regId);
+        if (targetReg) regObjActivate(targetReg.id);
+      }
+
       // ---------- Undo, Redo, go to a step ----------
       function recUndo(opts = {}) {
+        recFlushPending();
         while (recUI.pos > 0 && !recStepValid(recUI.steps[recUI.pos - 1])) {
           recUI.steps.splice(recUI.pos - 1, 1);
           recUI.pos--;
@@ -183,16 +310,24 @@
           return false;
         }
         const s = recUI.steps[recUI.pos - 1];
+        recEnsureStepPair(s);
         s.after = recSnapshot(s.area, s.L);
         recRestore(s.area, s.L, s.before, "undo");
         recUI.pos--;
         recLog(s, "undone");
-        if (typeof regObjRecordStep === "function") regObjRecordStep(s, "undone");
+        if (!recUI.suppressDisk) {
+          if (s.area === "xfm" || s.area === "lm") {
+            if (typeof regObjRecordStep === "function") regObjRecordStep(s, "undone");
+          } else if (s.area === "tags") {
+            if (typeof dispTagRecordStep === "function") dispTagRecordStep(s, "undone");
+          }
+        }
         recChanged();
         if (!opts.quiet) showToast(`Undo: ${recStepText(s)}`);
         return true;
       }
       function recRedo(opts = {}) {
+        recFlushPending();
         while (recUI.pos < recUI.steps.length && !recStepValid(recUI.steps[recUI.pos])) recUI.steps.splice(recUI.pos, 1);
         if (recUI.pos >= recUI.steps.length) {
           if (!opts.quiet) showToast("Nothing to redo in the steps of Transform, Landmarks and tag points");
@@ -200,16 +335,24 @@
           return false;
         }
         const s = recUI.steps[recUI.pos];
+        recEnsureStepPair(s);
         recRestore(s.area, s.L, s.after, "redo");
         recUI.pos++;
         recLog(s, "redone");
-        if (typeof regObjRecordStep === "function") regObjRecordStep(s, "redone");
+        if (!recUI.suppressDisk) {
+          if (s.area === "xfm" || s.area === "lm") {
+            if (typeof regObjRecordStep === "function") regObjRecordStep(s, "redone");
+          } else if (s.area === "tags") {
+            if (typeof dispTagRecordStep === "function") dispTagRecordStep(s, "redone");
+          }
+        }
         recChanged();
         if (!opts.quiet) showToast(`Redo: ${recStepText(s)}`);
         return true;
       }
       // Back or forward to just after step number n of the list (n = 0: before the first step)
       function recGoTo(n) {
+        recFlushPending();
         n = Math.max(0, Math.min(recUI.steps.length, n));
         let guard = REC_MAX + 2;
         while (recUI.pos > n && guard-- > 0) if (!recUndo({ quiet: true })) break;
@@ -222,6 +365,7 @@
       // undone one again (that is the oldest of the two candidates, since Undo goes back in time)
       function recGlobalUndo() {
         if (typeof edit === "object" && edit.active) commitEdit();
+        recFlushPending();
         const lab = state.undoStack[state.undoStack.length - 1];
         const rec = recUI.steps[recUI.pos - 1];
         if (lab && (!rec || (lab.at || 0) > rec.at)) return performUndo();
@@ -230,6 +374,7 @@
       }
       function recGlobalRedo() {
         if (typeof edit === "object" && edit.active) commitEdit();
+        recFlushPending();
         const lab = state.redoStack[state.redoStack.length - 1];
         const rec = recUI.steps[recUI.pos];
         if (lab && (!rec || (lab.at || 0) < rec.at)) return performRedo();

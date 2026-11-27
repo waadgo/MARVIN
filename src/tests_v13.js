@@ -305,24 +305,25 @@
       );
     }
 
-    // ---- 4. Right-Bar Inspector Variant B1 Redesign & All 9 Right-Bar Bugs ----
+    // ---- 4. Right-Bar Inspector Accordion Redesign (updated for MARVIN 1.5) & All 9 Right-Bar Bugs ----
     {
       setWorkspaceMode("display");
       dpcApplyPreset("everything", "both");
       await settle();
-      // Click Colour tab -> enters B1 Tabbed Mode: Readout stays visible on top, Colour visible, Files hidden
-      const visTab = $('#dpcInsBar [data-ins-tab="vis"]');
-      expect(shown($("#dpcInsBar")) && !!visTab, "[1.3 item 4] B1 Inspector tab bar (#dpcInsBar) is visible on #leftBar");
-      if (visTab) visTab.click();
-      await settle();
-      const b1Tabbed =
-        document.body.classList.contains("dpc-ins-tabbed") &&
+      // MARVIN 1.5 replaces single-tab hiding with always-visible pinned accordion headers + sticky Collapse all / Show all.
+      const colAllBtn = $('#dpcInsBar [data-ins-collapse-all]');
+      const showAllBtn = $('#dpcInsBar [data-ins-expand-all]');
+      expect(shown($("#dpcInsBar")) && !!colAllBtn && !!showAllBtn, "[1.3 item 4 / 1.5] Inspector header bar (#dpcInsBar) shows Collapse all and Show all on #leftBar");
+      const allHeadersVisible =
+        !document.body.classList.contains("dpc-ins-tabbed") &&
         shown($("#sec_cross")) &&
         shown($("#sec_vis")) &&
-        !shown($("#sec_files"));
-      expect(b1Tabbed, `[1.3 item 4] B1 Tabbed Mode keeps Readout pinned on top and shows only the active tab (tabbed=${b1Tabbed})`);
+        shown($("#sec_files"));
+      expect(allHeadersVisible, `[1.3 item 4 / 1.5] All pinned dropdown headers remain visible together (allHeadersVisible=${allHeadersVisible})`);
 
       // Bug 6: Mmin/Mmax do not overlap #lutHistogramCanvas
+      setLeftSection("vis", true);
+      await settle();
       const hr = rect($("#lutHistogramCanvas"));
       const minR = rect($("#lblLutMin"));
       const maxR = rect($("#lblLutMax"));
@@ -332,7 +333,7 @@
         `[1.3 item 4, bug 6] Mmin/Mmax sit below #lutHistogramCanvas without overlapping (hist bottom=${hr.bottom.toFixed(0)}, min top=${minR.top.toFixed(0)}, max top=${maxR.top.toFixed(0)})`,
       );
 
-      // No rainbow 3px left borders
+      // No rainbow 3px left borders on <section>
       const secBorderL = parseFloat(getComputedStyle($("#sec_vis")).borderLeftWidth || "0");
       expect(secBorderL === 0, `[1.3 item 4] Flat hairline Inspector: zero 3px rainbow left border (borderLeftWidth=${secBorderL}px)`);
 
@@ -346,14 +347,14 @@
       expect(collapsedOk && unfoldedOk, `[1.3 item 4, bug 1] sec_cross collapses cleanly with aria-expanded (${collapsedOk}) and dpcOpenPop auto-unfolds (${unfoldedOk})`);
 
       // Zero raw emojis in Files rows
-      $('#dpcInsBar [data-ins-tab="files"]').click();
+      setLeftSection("files", true);
       await settle();
       const rowText = $$("#layersPanelBody .dp-layer-row").map((r) => r.textContent).join(" ");
       const noEmojis = !/[👁◌ⓘ▲▼🕘]/.test(rowText) && $$("#layersPanelBody .dp-layer-row svg.dp-ico-svg").length >= 3;
       expect(noEmojis, `[1.3 item 4] Files rows use crisp monochrome SVGs with zero raw emojis (${noEmojis})`);
 
       // Bug 4: Threshold Lock labels show real file units
-      $('#dpcInsBar [data-ins-tab="seg"]').click();
+      setLeftSection("seg", true);
       await settle();
       syncThresholdLabels();
       const wantThrMin = layerRealText(dispLayer || anchorLayer, state.thrMin);
@@ -374,7 +375,7 @@
       setWorkspaceMode("register");
       setRegisterLayout("columns");
       await settle();
-      $('#dpcInsBar [data-ins-tab="xfm"]').click();
+      setLeftSection("xfm", true);
       await settle();
       const bakeBtn = $('#alignPanelBody .dpc-nummore [data-a="bake"]');
       const compareEl = $("#alignPanelBody .dp-reg-col-hide");
