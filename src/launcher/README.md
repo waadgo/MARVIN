@@ -46,6 +46,37 @@ marvin --help                            # all options
 The files go only to your own browser: `marvin` starts a small web server on this computer only
 (127.0.0.1) with a random key, and nothing is uploaded.
 
+## Remote use over SSH
+
+Starting in **MARVIN 1.4**, `marvin` listens on stable loopback port **`18765`** by default (stepping up to
+`18766`, `18767`, … if busy) so you can view files stored on a remote Linux workstation in your local browser:
+
+1. **One-time setup on your local computer** — add `LocalForward` to your `~/.ssh/config`:
+
+   ```sshconfig
+   Host my-workstation
+       HostName my-workstation.example.edu
+       User myuser
+       LocalForward 18765 127.0.0.1:18765
+       LocalForward 18766 127.0.0.1:18766
+   ```
+
+   *(Or pass `-L 18765:127.0.0.1:18765` on the `ssh` command line. Always use the **same** port number on both ends,
+   because `marvin` checks the HTTP `Host` header.)*
+
+2. **On the remote workstation**, run:
+
+   ```bash
+   marvin --no-browser scan1.mnc scan2.nii.gz
+   ```
+
+   *(Tip: add `marvin() { [ -n "$SSH_CONNECTION" ] && command marvin --no-browser "$@" || command marvin "$@"; }`
+   to `~/.bashrc` on the remote machine so plain `marvin` skips the remote browser automatically over SSH.)*
+
+3. Open the printed `http://127.0.0.1:18765/?launcher=<key>` link in your **local** browser (use an **Incognito /
+   Private** window for sensitive participant data so Segmentation `IndexedDB` leaves no local trace while files
+   still save automatically to the remote server with mode `600`). Press `Ctrl+C` in the SSH terminal when done.
+
 ## Updates
 
 A copy made by `install_marvin.sh` looks for a newer MARVIN on GitHub

@@ -48,9 +48,7 @@ makes the same copy (`git clone https://github.com/waadgo/MARVIN.git` first).
 
 - `-v` = a scan, `-l` = a label map, `--lut` = the colour table of the label map before it. `marvin --help` lists
   every option; `--dry-run` checks the files without opening them. Stop it with Ctrl+C.
-- Files on another computer: run `marvin --port 8765 scan.mnc` there (through ssh). It prints an address and an
-  `ssh -L ...` line; run that line on your own computer, then open the address in your browser. The address holds a
-  private key to your files: do not pass it on.
+- **Files on a remote server (SSH):** see [Running MARVIN remotely over SSH](#running-marvin-remotely-over-ssh) below.
 - It needs Python 3.8 or higher (standard library only). When none is found on an x86_64 Linux computer, the
   installer shows the commands that would install one for you only (in `~/.local/share/marvin`) and asks yes/no.
 - Updates: at most once a day, and only when `marvin` runs in a terminal, the copy asks GitHub whether a newer
@@ -68,6 +66,79 @@ makes the same copy (`git clone https://github.com/waadgo/MARVIN.git` first).
 
 Settings, keys, pen choice and layout made with MNI DisplayPad 5.0d in the same browser (same address) are
 copied once to MARVIN at its first start; projects, versions and remembered folders are kept as they were.
+
+## Running MARVIN remotely over SSH
+
+You can keep your neuroimaging files on a remote Linux workstation or cluster and open MARVIN smoothly in your **local** Chrome/Edge browser over an encrypted SSH tunnel. Unlike X11 forwarding (`ssh -X`), MARVIN transfers each compressed scan once into your local browser's RAM so slice scrolling, zooming, contrast adjustment, and registration run at full local speed with zero network lag — while saved transforms, landmarks, PNGs, and history checkpoints are written directly back to the remote server's disk (mode `600`).
+
+Starting in **MARVIN 1.4**, `marvin` listens on a stable default loopback port (**`18765`**, stepping up to `18766`, `18767`, … if busy) so SSH port forwarding works out of the box.
+
+### Option 1: One-time `~/.ssh/config` setup (recommended)
+
+1. **On your local computer**, add `LocalForward` lines to your `~/.ssh/config` (on Windows: `%USERPROFILE%\.ssh\config`; on WSL/Linux/macOS: `~/.ssh/config`):
+
+   ```sshconfig
+   Host my-workstation
+       HostName my-workstation.example.edu
+       User myuser
+       LocalForward 18765 127.0.0.1:18765
+       LocalForward 18766 127.0.0.1:18766
+       LocalForward 18767 127.0.0.1:18767
+   ```
+
+   *(Including `18766` and `18767` lets MARVIN step up automatically if another user or session is already using `18765`. On a busy multi-user server, you can also choose your own dedicated port — for example `LocalForward 18788 127.0.0.1:18788` together with `marvin --port 18788`.)*
+
+2. **On the remote workstation (optional convenience):** add a small shell wrapper to `~/.bashrc` so `marvin` automatically passes `--no-browser` whenever you are connected over SSH (preventing it from trying to launch a browser on the remote display):
+
+   ```bash
+   marvin() {
+     if [ -n "$SSH_CONNECTION" ]; then
+       command marvin --no-browser "$@"
+     else
+       command marvin "$@"
+     fi
+   }
+   ```
+
+3. **Daily workflow:**
+
+   ```bash
+   # On your local computer:
+   ssh my-workstation
+
+   # On the remote workstation:
+   marvin /path/to/scan1.mnc /path/to/scan2.nii.gz
+   # (or run `marvin` with no arguments and use "Browse workstation…" or "Paste paths…")
+   ```
+
+   MARVIN prints a private loopback URL such as:
+
+   ```text
+   Address (keep it private: it gives access to the files above):
+     http://127.0.0.1:18765/?launcher=<random-key>
+   ```
+
+   **Ctrl+Click** (Windows/Linux) or **Cmd+Click** (macOS) that link — or paste it into your local browser — to open MARVIN with the remote files. Press `Ctrl+C` in the SSH terminal when finished to stop the server and invalidate the key.
+
+### Option 2: Ad-hoc SSH tunnel (without editing `~/.ssh/config`)
+
+Forward the port for a single SSH session (the **same port number must be used on both ends**, because MARVIN verifies the HTTP `Host: 127.0.0.1:<port>` header):
+
+```bash
+ssh -L 18765:127.0.0.1:18765 my-workstation
+```
+
+Then run `marvin --no-browser --port 18765 /path/to/scan.nii.gz` on the remote machine and open the printed `http://127.0.0.1:18765/?launcher=...` URL in your local browser.
+
+### Option 3: VS Code / Remote-SSH IDE terminals
+
+Remote-SSH IDEs typically forward `127.0.0.1:18765` automatically when `marvin --no-browser` starts. Just confirm in the IDE's **Ports** view that the local forwarded port matches the remote port (`18765 → 18765`); if the IDE remaps it to a different local port, MARVIN's `Host` check will reject the connection with HTTP `403`.
+
+### Privacy and data-governance notes for remote use
+
+- **Encrypted loopback transport & no HTTP disk cache:** Traffic travels strictly inside your SSH tunnel on `127.0.0.1`, and `marvin` sends `Cache-Control: no-store` on every response so your browser does not cache MRI files to disk. Keep the printed `?launcher=<key>` URL private; stopping `marvin` (`Ctrl+C`) ends access immediately.
+- **Use a private / Incognito browser window for sensitive participant data:** While Display and Register keep MRI volumes only in volatile RAM, **Segmentation mode** also keeps a crash-recovery copy of painted labels and scan metadata in browser `IndexedDB`. Opening the MARVIN URL in an **Incognito / Private** window still auto-saves all Registration and Segmentation files safely onto the **remote server** (mode `600`), while leaving zero `IndexedDB`, `localStorage`, or URL history on your local computer once closed.
+- **Device & DUA/REB compliance:** Always use a computer with full-disk encryption (BitLocker, FileVault, or LUKS). If a study's Data Use Agreement (DUA) or REB protocol prohibits streaming raw 3D scan bytes off an institutional server (even transiently into RAM), run `marvin` and Chrome **directly inside the remote workstation** via an approved remote desktop (such as VNC or NoMachine) instead of SSH port-forwarding.
 
 ## Versions
 
