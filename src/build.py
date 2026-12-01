@@ -28,7 +28,7 @@ import jsfive_patch
 import tailwind_css
 import themes
 
-VERSION = "1.6"
+VERSION = "1.6.1"
 # MARVIN 1.6: Processing Tools workspace tab beside Display and Register (enabled by default only when
 # launched from the terminal launcher), sharing Display's slice views, open layers, and segmentation
 # editor; hybrid on-demand Apptainer/Singularity container catalog (FONDUE v1.6, RAVEN v1.6, GOUHFI,

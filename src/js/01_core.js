@@ -12,7 +12,7 @@
       // The version written into the .xfm, .tag, project and keys files the page makes; change it together
       // with VERSION_DATE in build.py and the date in tests_v42.js (v42about). MARVIN 1.0 is the
       // successor of MNI DisplayPad 5.0d ("5.0 stage D (2026-11-15)"); no code compares version numbers.
-      const APP_VERSION = "1.6 (2026-12-01)"; // MARVIN 1.6
+      const APP_VERSION = "1.6.1 (2026-12-01)"; // MARVIN 1.6.1
       let isDemo = true;
       let workspaceReleased = false; // true while a large load has freed the previous scan
       let loadSequence = 0;

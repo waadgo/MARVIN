@@ -608,6 +608,25 @@ if find_python; then
   echo "install_marvin: Python 3.8 or higher found: $python_found"
 else
   offer_private_python
+  # Re-detect Python in case offer_private_python just installed MARVIN's private Python.
+  find_python || true
+fi
+
+# -----------------------------------------------------------------------------------------------------
+# Step 8b. Optional shared lab containers (`site_tools.json` placed beside this installer by a lab admin).
+# -----------------------------------------------------------------------------------------------------
+# Release archives from GitHub never ship a site_tools.json; only a shared lab install folder may hold
+# one pointing at read-only shared .sif containers. Linking it once into ~/.config/marvin/tools.json
+# persists cleanly across future `marvin --update` runs from GitHub.
+site_tools_file="$source_folder/site_tools.json"
+if [ -f "$site_tools_file" ] && [ -r "$site_tools_file" ]; then
+  if [ "$dry_run" = yes ]; then
+    echo "install_marvin: would link shared site_tools.json ($site_tools_file) into ~/.config/marvin/tools.json"
+  elif [ -n "$python_found" ]; then
+    # Run the newly installed marvin_open.py with --set-site-config (non-fatal if unreadable).
+    $python_found "$install_folder/marvin_open.py" --set-site-config "$site_tools_file" || \
+      echo "install_marvin: note: could not link $site_tools_file (you can run: marvin --set-site-config $site_tools_file)" >&2
+  fi
 fi
 
 # -----------------------------------------------------------------------------------------------------

@@ -336,7 +336,7 @@ APP_NAME = "marvin_open"
 # The MARVIN release this program belongs to (the same number as CITATION.cff; src/make_release.py
 # refuses to build a release when they differ, and src/check_launcher.py checks it). `marvin --version`
 # prints it, and the update check (section 13b) compares it with the newest release.
-MARVIN_VERSION = "1.6"
+MARVIN_VERSION = "1.6.1"
 
 # Section 13b (updates). The newest release's information file. GitHub answers an address of the form
 # .../releases/latest/download/<file name> with a redirection to that file of the newest release, so this
@@ -441,7 +441,8 @@ PER_FILE_OPTIONS = ("--lut", "--colormap", "--opacity")
 # The role flags and the per-file options also take a value; section 5 reads those itself, because they
 # are part of the order it rebuilds.
 OPTIONS_WITH_A_VALUE = (
-    "--page", "--port", "--browser", "--root", "--save-root", "--list", "--view", "--png", "--tools-dir"
+    "--page", "--port", "--browser", "--root", "--save-root", "--list", "--view", "--png",
+    "--tools-dir", "--set-site-config",
 )
 
 # MARVIN 1.1: size limits.
@@ -3682,10 +3683,23 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
         ],
         "download_spec": {
             "kind": "docker",
-            "uri": "docker://mafortin30/gouhfi:latest",
-            "target_filename": "gouhfi.sif",
-            "weights_info": "Download official trained_model weights from https://zenodo.org/records/15255556 into ~/.cache/marvin/weights/gouhfi/trained_model",
-            "notes": "Pulled directly from Marc-Antoine Fortin's official Docker Hub image (mafortin30/gouhfi).",
+            "uri": "docker://mafortin30/gouhfi:2.0.1",
+            "target_filename": "gouhfi_2_0_1.sif",
+            "weights_downloads": [
+                {
+                    "url": "https://huggingface.co/mafortin/GOUHFI2p0/resolve/main/gouhfi_2p0_brain_seg.zip",
+                    "filename": "gouhfi_2p0_brain_seg.zip",
+                    "md5": "ea3a48b59603eb8d902a4463e0db6955",
+                },
+                {
+                    "url": "https://huggingface.co/mafortin/GOUHFI2p0/resolve/main/gouhfi_2p0_parc.zip",
+                    "filename": "gouhfi_2p0_parc.zip",
+                    "md5": "c57abf0378271987f779d68003d47606",
+                },
+            ],
+            "weights_subdir": "gouhfi",
+            "weights_info": "Official GOUHFI 2.0 weights (subcortical + cortical, ~14.9 GB total, MD5-verified against Zenodo 17920473) from https://huggingface.co/mafortin/GOUHFI2p0 unpacked into ~/.cache/marvin/weights/gouhfi",
+            "notes": "Pulled directly from Marc-Antoine Fortin's official Docker Hub image (mafortin30/gouhfi:2.0.1).",
         },
         "params": [
             {
@@ -3747,9 +3761,9 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
         ],
         "download_spec": {
             "kind": "docker",
-            "uri": "docker://deepmi/fastsurfer:gpu-latest",
-            "target_filename": "fastsurfervinn.sif",
-            "notes": "Pulled directly from the official Deep-MI Docker Hub image (deepmi/fastsurfer). MARVIN always passes --seg_only.",
+            "uri": "docker://deepmi/fastsurfer:cu126-v2.6.1",
+            "target_filename": "fastsurfervinn_cu126_v2_6_1.sif",
+            "notes": "Pulled directly from the official Deep-MI Docker Hub image (deepmi/fastsurfer:cu126-v2.6.1, compatible with NVIDIA driver >= 525). MARVIN always passes --seg_only.",
         },
         "params": [
             {
@@ -3828,7 +3842,8 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
             "target_filename": "synthseg_apache.sif",
             "notes": (
                 "Build locally from the Apache-2.0 recipe `recipes/synthseg_apache.def` with "
-                "`apptainer build --fakeroot ~/.cache/marvin/containers/synthseg_apache.sif recipes/synthseg_apache.def`, "
+                "`env -u SINGULARITY_BINDPATH -u APPTAINER_BINDPATH apptainer build --fakeroot --ignore-fakeroot-command "
+                "~/.cache/marvin/containers/synthseg_apache.sif recipes/synthseg_apache.def`, "
                 "or register an existing standalone SynthSeg .sif via `marvin --register-tool synthseg /path/to/synthseg.sif`."
             ),
         },
@@ -3884,7 +3899,7 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
         "citations": [
             {
                 "text": "Dadar M, Collins DL. BISON: Brain tISsue segmentatiON pipeline using T1-weighted magnetic resonance images and a random forest classifier. Magnetic Resonance in Medicine. 2021;85(4):1881-1894.",
-                "doi": "https://doi.org/10.1002/mrm.28547",
+                "doi": "https://doi.org/10.1002/mrm.28502",
                 "bibtex": (
                     "@article{dadar2021bison,\n"
                     "  title={BISON: Brain tISsue segmentatiON pipeline using T1-weighted magnetic resonance images and a random forest classifier},\n"
@@ -3894,7 +3909,7 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
                     "  number={4},\n"
                     "  pages={1881--1894},\n"
                     "  year={2021},\n"
-                    "  doi={10.1002/mrm.28547}\n"
+                    "  doi={10.1002/mrm.28502}\n"
                     "}"
                 ),
             },
@@ -3916,12 +3931,15 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
             },
         ],
         "download_spec": {
-            "kind": "local_or_uri",
+            "kind": "recipe",
             "uri": "",
+            "recipe_rel": os.path.join("recipes", "bison.def"),
             "target_filename": "bison.sif",
             "notes": (
-                "Register your local VANDAlab BISON container via `marvin --register-tool bison /path/to/bison.sif` "
-                "(or set an official container URL in ~/.config/marvin/tools.json once confirmed with VANDAlab)."
+                "Build standalone VANDAlab/BISON locally from `recipes/bison.def` with "
+                "`env -u SINGULARITY_BINDPATH -u APPTAINER_BINDPATH apptainer build --fakeroot --ignore-fakeroot-command "
+                "~/.cache/marvin/containers/bison.sif recipes/bison.def`, "
+                "or register an existing local BISON .sif via `marvin --register-tool bison /path/to/bison.sif`."
             ),
         },
         "params": [
@@ -3986,7 +4004,9 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
             "recipe_rel": os.path.join("recipes", "microsam_minc.def"),
             "target_filename": "microsam_minc.sif",
             "notes": (
-                "Build the public micro-sam + .mnc wrapper container locally from `recipes/microsam_minc.def` "
+                "Build the public micro-sam + .mnc wrapper container locally from `recipes/microsam_minc.def` with "
+                "`env -u SINGULARITY_BINDPATH -u APPTAINER_BINDPATH apptainer build --fakeroot --ignore-fakeroot-command "
+                "~/.cache/marvin/containers/microsam_minc.sif recipes/microsam_minc.def` "
                 "(MIT + Apache-2.0, zero private weights embedded). Select any private/local fine-tuned `.pt` "
                 "checkpoint at runtime without ever uploading it."
             ),
@@ -4168,12 +4188,16 @@ def weights_cache_dir() -> str:
     return os.path.join(os.path.expanduser("~"), DEFAULT_WEIGHTS_CACHE_REL)
 
 
-def load_tools_config() -> Dict[str, Any]:
-    """Read `~/.config/marvin/tools.json`, returning a clean default structure if missing or unreadable."""
-    # Always return fresh copies of nested dicts/lists so callers can mutate safely.
-    default_cfg: Dict[str, Any] = {"version": 1, "search_dirs": [], "tools": {}}
-    cfg_path = tools_config_path()
-    if not os.path.isfile(cfg_path):
+def _parse_tools_config_file(cfg_path: str) -> Dict[str, Any]:
+    """Read one JSON tools config file (user or site), returning normalized keys or clean empty defaults."""
+    default_cfg: Dict[str, Any] = {
+        "version": 1,
+        "site_config": "",
+        "site_config_source": "",
+        "search_dirs": [],
+        "tools": {},
+    }
+    if not cfg_path or not os.path.isfile(cfg_path):
         return default_cfg
     try:
         with open(cfg_path, mode="r", encoding="utf-8") as cfg_file:
@@ -4182,18 +4206,116 @@ def load_tools_config() -> Dict[str, Any]:
         return default_cfg
     if not isinstance(raw, dict):
         return default_cfg
-    search_dirs = [str(p) for p in raw.get("search_dirs", []) if isinstance(p, str) and p.strip()]
+    site_cfg_raw = raw.get("site_config", "")
+    site_cfg = str(site_cfg_raw).strip() if isinstance(site_cfg_raw, str) else ""
+    site_src_raw = raw.get("site_config_source", "")
+    site_src = str(site_src_raw).strip() if isinstance(site_src_raw, str) else ""
+    search_dirs = [str(p).strip() for p in raw.get("search_dirs", []) if isinstance(p, str) and p.strip()]
     tools_map: Dict[str, Dict[str, Any]] = {}
     raw_tools = raw.get("tools", {})
     if isinstance(raw_tools, dict):
         for tool_id, entry in raw_tools.items():
             if isinstance(tool_id, str) and isinstance(entry, dict):
                 tools_map[tool_id] = dict(entry)
-    return {"version": 1, "search_dirs": search_dirs, "tools": tools_map}
+    return {
+        "version": 1,
+        "site_config": site_cfg,
+        "site_config_source": site_src,
+        "search_dirs": search_dirs,
+        "tools": tools_map,
+    }
+
+
+def load_user_tools_config() -> Dict[str, Any]:
+    """Read ONLY the user's own `~/.config/marvin/tools.json` (without site overlay) for safe editing/saving."""
+    return _parse_tools_config_file(tools_config_path())
+
+
+def resolve_site_tools_config_path(user_config: Dict[str, Any]) -> str:
+    """Locate an optional shared lab/site `site_tools.json` without hardcoding any site paths in MARVIN.
+
+    Priority order:
+      1. `MARVIN_SITE_TOOLS_CONFIG` environment variable (useful for HPC modules and isolated tests);
+      2. `"site_config"` saved in `~/.config/marvin/tools.json` (set by `install_marvin.sh` from a shared
+         lab folder or manually via `marvin --set-site-config /path/to/site_tools.json`);
+      3. An optional `site_tools.json` sitting right beside `marvin_open.py`;
+      4. Standard system-wide Linux admin drop-in `/etc/marvin/site_tools.json` (when present).
+    If the resolved JSON file itself is a thin pointer containing `"site_config": "/other/site_tools.json"`,
+    follow one hop to the target shared config file.
+    """
+    candidates: List[str] = []
+    env_override = os.environ.get("MARVIN_SITE_TOOLS_CONFIG", "").strip()
+    if env_override:
+        if env_override.lower() in ("none", "off", "0"):
+            return ""
+        candidates.append(env_override)
+    else:
+        user_site = str(user_config.get("site_config", "")).strip()
+        if user_site:
+            candidates.append(user_site)
+        beside_program = os.path.join(PROGRAM_FOLDER, "site_tools.json")
+        if os.path.isfile(beside_program):
+            candidates.append(beside_program)
+        if os.name == "posix" and os.path.isfile("/etc/marvin/site_tools.json"):
+            candidates.append("/etc/marvin/site_tools.json")
+
+    for raw_cand in candidates:
+        expanded = os.path.realpath(os.path.expanduser(raw_cand))
+        if not os.path.isfile(expanded):
+            continue
+        parsed = _parse_tools_config_file(expanded)
+        pointer = str(parsed.get("site_config", "")).strip()
+        if pointer:
+            target = os.path.realpath(os.path.expanduser(pointer))
+            if os.path.isfile(target):
+                return target
+        return expanded
+    return ""
+
+
+def load_tools_config() -> Dict[str, Any]:
+    """Read `~/.config/marvin/tools.json` overlaid on top of any active read-only `site_tools.json`.
+
+    User overrides always take precedence over shared site defaults, while updates to the shared
+    `site_tools.json` take effect immediately for all lab members without reinstalling MARVIN.
+    """
+    user_cfg = load_user_tools_config()
+    site_path = resolve_site_tools_config_path(user_cfg)
+    if not site_path:
+        result = dict(user_cfg)
+        result["site_config_active"] = ""
+        return result
+
+    site_cfg = _parse_tools_config_file(site_path)
+    merged_dirs: List[str] = []
+    for folder in list(user_cfg.get("search_dirs", [])) + list(site_cfg.get("search_dirs", [])):
+        if folder and folder not in merged_dirs:
+            merged_dirs.append(folder)
+
+    merged_tools: Dict[str, Dict[str, Any]] = {}
+    all_tool_ids = set(site_cfg.get("tools", {}).keys()) | set(user_cfg.get("tools", {}).keys())
+    for tool_id in all_tool_ids:
+        site_entry = dict(site_cfg.get("tools", {}).get(tool_id, {}))
+        user_entry = dict(user_cfg.get("tools", {}).get(tool_id, {}))
+        # User fields override site defaults, ignoring empty strings so site defaults remain active.
+        combined = dict(site_entry)
+        for key, val in user_entry.items():
+            if val not in ("", None, []):
+                combined[key] = val
+        merged_tools[tool_id] = combined
+
+    return {
+        "version": 1,
+        "site_config": user_cfg.get("site_config", ""),
+        "site_config_source": user_cfg.get("site_config_source", ""),
+        "site_config_active": site_path,
+        "search_dirs": merged_dirs,
+        "tools": merged_tools,
+    }
 
 
 def save_tools_config(config: Dict[str, Any]) -> str:
-    """Atomically save `config` to `~/.config/marvin/tools.json` with mode 700/600 privacy permissions."""
+    """Atomically save user config to `~/.config/marvin/tools.json` with mode 700/600 privacy permissions."""
     cfg_path = tools_config_path()
     cfg_dir = os.path.dirname(os.path.abspath(cfg_path))
     os.makedirs(cfg_dir, exist_ok=True)
@@ -4202,9 +4324,21 @@ def save_tools_config(config: Dict[str, Any]) -> str:
             os.chmod(cfg_dir, 0o700)
         except OSError:
             pass
+    # Persist only clean user keys (never transient runtime fields like `site_config_active`).
+    to_save: Dict[str, Any] = {
+        "version": 1,
+        "search_dirs": list(config.get("search_dirs", [])),
+        "tools": dict(config.get("tools", {})),
+    }
+    site_ptr = str(config.get("site_config", "")).strip()
+    if site_ptr:
+        to_save["site_config"] = site_ptr
+    site_src = str(config.get("site_config_source", "")).strip()
+    if site_src:
+        to_save["site_config_source"] = site_src
     tmp_path = f"{cfg_path}.tmp.{os.getpid()}.{threading.get_ident()}"
     with open(tmp_path, mode="w", encoding="utf-8") as out_file:
-        json.dump(config, out_file, indent=2, ensure_ascii=False)
+        json.dump(to_save, out_file, indent=2, ensure_ascii=False)
         out_file.write("\n")
         out_file.flush()
         os.fsync(out_file.fileno())
@@ -4405,9 +4539,16 @@ def resolve_tool_descriptor(tool_spec: Dict[str, Any], config: Dict[str, Any],
         default_ckpt = ""
     weights_dir = str(cfg_entry.get("weights_dir", "")).strip()
     if not weights_dir and tool_id == "gouhfi":
-        candidate_weights = os.path.join(weights_cache_dir(), "gouhfi", "trained_model")
-        if os.path.isdir(candidate_weights):
-            weights_dir = candidate_weights
+        for candidate_weights in (
+            os.path.join(weights_cache_dir(), "gouhfi"),
+            os.path.join(weights_cache_dir(), "gouhfi", "trained_model"),
+        ):
+            if os.path.isdir(candidate_weights) and any(
+                os.path.isdir(os.path.join(candidate_weights, ds))
+                for ds in ("Dataset020_gouhfi_2p0n2", "Dataset014_gouhfi", "trained_model")
+            ):
+                weights_dir = candidate_weights
+                break
     # Optional explicit multi-fold checkpoint list (used by `microsam_neun` when stored in private `tools.json`).
     raw_ckpts = cfg_entry.get("checkpoints", [])
     configured_ckpts: List[str] = []
@@ -4930,7 +5071,9 @@ def build_tool_container_command(
     def _finish(subcommand: str, extra_binds: List[str], inner_args: List[str]) -> Tuple[List[str], Dict[str, Any]]:
         all_binds = deduplicate_bind_mounts(list(binds) + list(extra_binds))
         plan_info["bind_mounts"] = all_binds
-        cmd = list(base_prefix) + [subcommand, "--cleanenv"]
+        # Pass `--env PYTHONNOUSERSITE=1` so a user's host `~/.local/lib/python*/site-packages` never
+        # shadows Python libraries inside the container (e.g. PyTorch in GOUHFI or SynthSeg).
+        cmd = list(base_prefix) + [subcommand, "--cleanenv", "--env", "PYTHONNOUSERSITE=1"]
         if use_gpu:
             cmd.append("--nv")
         for bind_spec in all_binds:
@@ -5029,26 +5172,61 @@ def build_tool_container_command(
         os.makedirs(gouhfi_out, exist_ok=True)
         staged_in = os.path.join(gouhfi_in, "subject_0000.nii.gz")
         shutil.copy2(input_path, staged_in)
-        weights_dir = str(params.get("weights_dir", "")).strip() or os.path.join(weights_cache_dir(), "gouhfi", "trained_model")
+        cfg_gouhfi_weights = str(load_tools_config().get("tools", {}).get("gouhfi", {}).get("weights_dir", "")).strip()
+        weights_dir = (
+            str(params.get("weights_dir", "")).strip()
+            or cfg_gouhfi_weights
+            or os.path.join(weights_cache_dir(), "gouhfi")
+        )
         weights_real = os.path.realpath(os.path.expanduser(weights_dir))
         if not os.path.isdir(weights_real):
-            raise ValueError(
-                f"GOUHFI trained_model folder not found at {weights_real}. "
-                f"Download weights from https://zenodo.org/records/15255556 first."
-            )
+            fallback_tm = os.path.join(weights_cache_dir(), "gouhfi", "trained_model")
+            if os.path.isdir(fallback_tm):
+                weights_real = os.path.realpath(fallback_tm)
+            else:
+                raise ValueError(
+                    f"GOUHFI trained_model folder not found at {weights_real}. "
+                    f"Run `marvin --download-tools gouhfi` or download weights from https://zenodo.org/records/17920473 first."
+                )
+        # If the user selected a parent folder holding a nested `trained_model/` subfolder with Dataset*, bind that subfolder.
+        nested_tm = os.path.join(weights_real, "trained_model")
+        if (
+            os.path.isdir(nested_tm)
+            and not os.path.isdir(os.path.join(weights_real, "Dataset020_gouhfi_2p0n2"))
+            and not os.path.isdir(os.path.join(weights_real, "Dataset014_gouhfi"))
+        ):
+            weights_mount_dir = os.path.realpath(nested_tm)
+        else:
+            weights_mount_dir = weights_real
+
+        has_v2_seg = os.path.isdir(os.path.join(weights_mount_dir, "Dataset020_gouhfi_2p0n2"))
+        has_v2_parc = os.path.isdir(os.path.join(weights_mount_dir, "Dataset024_gouhfi_parc"))
+        has_v1 = os.path.isdir(os.path.join(weights_mount_dir, "Dataset014_gouhfi"))
+
         keras_cache = os.path.join(weights_cache_dir(), "gouhfi", "keras_cache")
         os.makedirs(keras_cache, exist_ok=True)
         extra_binds = [
             f"{gouhfi_in}:/input:ro",
             f"{gouhfi_out}:/output:rw",
-            f"{weights_real}:/opt/gouhfi/trained_model:ro",
+            f"{weights_mount_dir}:/opt/gouhfi/trained_model:ro",
             f"{keras_cache}:/opt/keras-cache:rw",
         ]
         plan_info["staged_output_dir"] = gouhfi_out
         plan_info["staged_output_path"] = ""
-        inner = ["run_gouhfi", "-i", "/input", "-o", "/output"]
+        inner = ["run_gouhfi", "-i", "/input", "-o", "/output", "--reorder_labels"]
+        if not has_v2_seg and has_v1:
+            inner.append("--v1")
+        elif has_v2_seg and not has_v2_parc:
+            inner.append("--skip_parc")
+        elif has_v2_seg and has_v2_parc:
+            out_parent = os.path.dirname(output_path)
+            out_stem, out_ext = split_neuro_stem_and_ext(os.path.basename(output_path))
+            parc_out_path = os.path.join(out_parent, f"{out_stem}_parc{out_ext}")
+            plan_info["staged_parc_dir"] = gouhfi_out
+            plan_info["staged_parc_output_path"] = parc_out_path
+            plan_info["primary_label"] = "Subcortical segmentation"
         if not use_gpu:
-            inner.extend(["--device", "cpu"])
+            inner.append("--cpu")
         return _finish("exec", extra_binds, inner)
 
     if tool_id == "fastsurfervinn":
@@ -5106,6 +5284,8 @@ def build_tool_container_command(
         if mode not in ("t1w", "t1w_wmh"):
             raise ValueError(f"Unsupported BISON mode: {mode!r}")
         inner = ["--in_name", input_path, "--out_name", output_path, "--mode", mode]
+        if overwrite:
+            inner.append("--overwrite")
         if not use_gpu:
             inner.append("--no_cuda")
         return _finish("run", [], inner)
@@ -5181,14 +5361,14 @@ def build_tool_container_command(
         ]
         plan_info["primary_label"] = "AIS watershed"
 
-        # Resolve fold checkpoints from either UI `folds_dir` or private `~/.config/marvin/tools.json`.
+        # Resolve fold checkpoints from explicit UI/API params first, else `~/.config/marvin/tools.json` + site_config.
         extra_binds = []
         folds_dir_raw = str(params.get("folds_dir", "")).strip()
-        cfg_entry = load_tools_config().get("tools", {}).get("microsam_neun", {})
-        if not folds_dir_raw:
-            folds_dir_raw = str(cfg_entry.get("weights_dir", "")).strip()
         explicit_ckpts = params.get("checkpoints")
-        if not explicit_ckpts and not folds_dir_raw:
+        cfg_entry = load_tools_config().get("tools", {}).get("microsam_neun", {})
+        if not folds_dir_raw and not explicit_ckpts:
+            folds_dir_raw = str(cfg_entry.get("weights_dir", "")).strip()
+        if not folds_dir_raw and not explicit_ckpts:
             explicit_ckpts = cfg_entry.get("checkpoints")
 
         inner = [
@@ -5514,17 +5694,72 @@ class ProcessingManager:
             if exit_code != 0:
                 raise RuntimeError(f"{job.tool_name} exited with status {exit_code}. See log for details.")
 
-            # Resolve staged output (e.g. GOUHFI /output/*.nii.gz or FastSurferVINN aparc.DKTatlas+aseg.deep.mgz).
+            # Helper to locate a staged output volume inside preferred subdirectories (e.g. GOUHFI 2.0 outputs_seg_postpro_reo).
+            def _pick_staged_volume(base_dir: str, preferred_subdirs: List[str], allow_recursive: bool = True) -> str:
+                for rel_sub in preferred_subdirs:
+                    cand_dir = os.path.join(base_dir, rel_sub) if rel_sub else base_dir
+                    if not os.path.isdir(cand_dir):
+                        continue
+                    hits = [
+                        os.path.join(cand_dir, f) for f in sorted(os.listdir(cand_dir))
+                        if f.lower().endswith(PROC_ALLOWED_VOLUME_EXTENSIONS) and os.path.isfile(os.path.join(cand_dir, f))
+                    ]
+                    if hits:
+                        return hits[0]
+                if allow_recursive:
+                    for root_walk, _dirs_walk, files_walk in os.walk(base_dir):
+                        hits = [
+                            os.path.join(root_walk, f) for f in sorted(files_walk)
+                            if f.lower().endswith(PROC_ALLOWED_VOLUME_EXTENSIONS)
+                        ]
+                        if hits:
+                            return hits[0]
+                return ""
+
+            # Resolve staged output (e.g. GOUHFI /output/outputs_seg_postpro_reo/*.nii.gz or FastSurferVINN .mgz).
             staged_path = plan_info.get("staged_output_path") or ""
             if not staged_path and plan_info.get("staged_output_dir"):
                 sdir = plan_info["staged_output_dir"]
-                found_candidates = [
-                    os.path.join(sdir, f) for f in sorted(os.listdir(sdir))
-                    if f.lower().endswith(PROC_ALLOWED_VOLUME_EXTENSIONS) and os.path.isfile(os.path.join(sdir, f))
-                ]
-                if not found_candidates:
+                staged_path = _pick_staged_volume(
+                    sdir,
+                    [
+                        "outputs_seg_postpro_reo",
+                        "outputs_seg_postpro",
+                        "outputs_postpro_reo",
+                        "outputs_postpro",
+                        "outputs_seg",
+                        "",
+                    ],
+                    allow_recursive=True,
+                )
+                if not staged_path:
                     raise RuntimeError(f"{job.tool_name} finished with exit 0 but produced no output volume in {sdir}.")
-                staged_path = found_candidates[0]
+
+            # Optional GOUHFI 2.0 companion cortical parcellation volume (`outputs_parc_postpro_reo` -> `_parc`).
+            if plan_info.get("staged_parc_dir") and plan_info.get("staged_parc_output_path"):
+                staged_parc = _pick_staged_volume(
+                    plan_info["staged_parc_dir"],
+                    ["outputs_parc_postpro_reo", "outputs_parc_postpro", "outputs_parc"],
+                    allow_recursive=False,
+                )
+                if staged_parc:
+                    parc_final_path = str(plan_info["staged_parc_output_path"])
+                    if need_out_bridge and bridge_info is not None:
+                        convert_volume_format(
+                            staged_parc,
+                            parc_final_path,
+                            is_label=True,
+                            bridge=bridge_info,
+                            log_cb=emit,
+                        )
+                    else:
+                        shutil.copy2(staged_parc, parc_final_path)
+                    plan_info.setdefault("extra_outputs", []).append({
+                        "path": parc_final_path,
+                        "name": os.path.basename(parc_final_path),
+                        "role": "labels",
+                        "label": "Cortical parcellation",
+                    })
 
             if staged_path and os.path.realpath(staged_path) != os.path.realpath(effective_output):
                 if not os.path.isfile(staged_path):
@@ -6017,7 +6252,7 @@ def proc_register_response(
     if not sif_raw and not ckpt_raw and not weights_raw:
         return json_status_response(400, {"ok": False, "error": "Provide sif_path, checkpoint_path, or weights_dir."})
 
-    config = load_tools_config()
+    config = load_user_tools_config()
     entry = dict(config["tools"].get(tool_id, {}))
 
     if sif_raw:
@@ -6057,8 +6292,9 @@ def proc_register_response(
 
     config["tools"][tool_id] = entry
     save_tools_config(config)
-    search_dirs = collect_tool_search_dirs(state.proc_tools_dirs, config)
-    updated = resolve_tool_descriptor(PROCESSING_TOOLS_BY_ID[tool_id], config, search_dirs)
+    effective_config = load_tools_config()
+    search_dirs = collect_tool_search_dirs(state.proc_tools_dirs, effective_config)
+    updated = resolve_tool_descriptor(PROCESSING_TOOLS_BY_ID[tool_id], effective_config, search_dirs)
     return json_response({"ok": True, "tool": updated})
 
 
@@ -6296,6 +6532,8 @@ def list_tools_command(extra_dirs: Optional[List[str]] = None, output_stream=Non
         gpu_desc = "none detected (CPU fallback)"
     print(f"  GPU               : {gpu_desc}", file=out)
     print(f"  Config file       : {tools_config_path()}", file=out)
+    if config.get("site_config_active"):
+        print(f"  Site config       : {config['site_config_active']} (shared read-only lab routing)", file=out)
     print(f"  Search folders    : {', '.join(search_dirs) if search_dirs else '(none yet; cache: ' + tools_cache_dir() + ')'}", file=out)
     print("", file=out)
     for spec in PROCESSING_TOOLS_CATALOG:
@@ -6304,11 +6542,69 @@ def list_tools_command(extra_dirs: Optional[List[str]] = None, output_stream=Non
         doi = info["citations"][0]["doi"] if info.get("citations") else ""
         print(f"  [{info['id']:<14}] {info['name']} — {info['category']} ({info['modality']}) [{info['estimated_gb']}]", file=out)
         print(f"      Status  : {status_str}", file=out)
+        if info.get("weights_dir"):
+            print(f"      Weights : {info['weights_dir']}", file=out)
+        if info.get("configured_checkpoints"):
+            print(f"      Folds   : {len(info['configured_checkpoints'])} local checkpoint(s) configured", file=out)
         print(f"      License : {info['license']}", file=out)
         if doi:
             print(f"      Cite    : {doi}", file=out)
         if not info["available"]:
             print(f"      Install : {info['download_command']}   OR   {info['register_command']}", file=out)
+    return EXIT_OK
+
+
+def set_site_config_command(
+    site_path_text: str,
+    wsl: bool,
+    working_folder: str,
+    output_stream=None,
+    error_stream=None,
+) -> int:
+    """CLI `marvin --set-site-config FILE`: point `~/.config/marvin/tools.json` at a shared lab `site_tools.json`."""
+    out = output_stream or sys.stdout
+    err = error_stream or sys.stderr
+    raw = site_path_text.strip()
+    user_cfg = load_user_tools_config()
+    if raw == "" or raw.lower() in ("none", "clear", "off"):
+        user_cfg["site_config"] = ""
+        user_cfg["site_config_source"] = ""
+        saved = save_tools_config(user_cfg)
+        print(f"marvin: cleared shared site_config in {saved}", file=out)
+        return EXIT_OK
+    resolved = resolve_path_text(raw, working_folder, wsl)
+    if resolved is None or not os.path.isfile(resolved.real_path):
+        print(f"marvin: site config file not found: {site_path_text}", file=err)
+        return EXIT_INPUT_PROBLEM
+    try:
+        with open(resolved.real_path, mode="r", encoding="utf-8") as fh:
+            parsed = json.load(fh)
+    except (OSError, ValueError) as exc:
+        print(f"marvin: site config is not readable JSON ({exc}): {resolved.real_path}", file=err)
+        return EXIT_INPUT_PROBLEM
+    if not isinstance(parsed, dict):
+        print(f"marvin: site config JSON must be an object: {resolved.real_path}", file=err)
+        return EXIT_INPUT_PROBLEM
+    # Follow a single-hop pointer file (`{"site_config": "/shared/marvin_containers/site_tools.json"}`) cleanly,
+    # keeping `site_config_source` so future `marvin --update` runs automatically follow any updated pointer.
+    target_path = resolved.real_path
+    pointer = str(parsed.get("site_config", "")).strip() if isinstance(parsed.get("site_config", ""), str) else ""
+    if pointer:
+        ptr_real = os.path.realpath(os.path.expanduser(pointer))
+        if not os.path.isfile(ptr_real):
+            print(f"marvin: pointed site config file not found: {ptr_real}", file=err)
+            return EXIT_INPUT_PROBLEM
+        target_path = ptr_real
+        user_cfg["site_config_source"] = resolved.real_path
+    else:
+        user_cfg["site_config_source"] = ""
+    user_cfg["site_config"] = target_path
+    saved = save_tools_config(user_cfg)
+    effective = load_tools_config()
+    sdirs = collect_tool_search_dirs([], effective)
+    ready_count = sum(1 for spec in PROCESSING_TOOLS_CATALOG if resolve_tool_descriptor(spec, effective, sdirs)["available"])
+    print(f"marvin: linked shared site_config -> {target_path}", file=out)
+    print(f"marvin: saved in {saved} ({ready_count}/{len(PROCESSING_TOOLS_CATALOG)} tools ready)", file=out)
     return EXIT_OK
 
 
@@ -6335,7 +6631,7 @@ def register_tool_command(
     if not resolved.real_path.lower().endswith(PROC_ALLOWED_SIF_EXTENSIONS):
         print(f"marvin: container file must end with .sif or .simg: {resolved.real_path}", file=err)
         return EXIT_INPUT_PROBLEM
-    config = load_tools_config()
+    config = load_user_tools_config()
     entry = dict(config["tools"].get(tid, {}))
     entry["sif_path"] = resolved.real_path
     config["tools"][tid] = entry
@@ -6348,10 +6644,89 @@ def register_tool_command(
     return EXIT_OK
 
 
+def _stream_download_verified(
+    url: str,
+    dest_path: str,
+    expected_sha256: str = "",
+    expected_md5: str = "",
+    output_stream=None,
+) -> Tuple[int, str]:
+    """Stream an HTTPS file (e.g. Zenodo API content URL) to `dest_path` atomically with optional hash check.
+
+    Writes to `<dest_path>.part` in 1 MiB chunks, checks SHA-256 or MD5 when provided, and moves it
+    into place via `os.replace` only after full verification succeeds.
+    """
+    out = output_stream or sys.stdout
+    if not url.lower().startswith("https://"):
+        raise ValueError(f"Refusing non-HTTPS download URL: {url!r}")
+    parent = os.path.dirname(os.path.abspath(dest_path))
+    os.makedirs(parent, exist_ok=True)
+    part_path = f"{dest_path}.part.{os.getpid()}"
+    hasher_sha = hashlib.sha256()
+    hasher_md5 = hashlib.md5()
+    downloaded = 0
+    req = urllib.request.Request(url, headers={"User-Agent": f"MARVIN/{MARVIN_VERSION}"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp, open(part_path, mode="wb") as fh:
+            total_hdr = resp.headers.get("Content-Length", "").strip()
+            total_bytes = int(total_hdr) if total_hdr.isdigit() else 0
+            last_report = 0.0
+            while True:
+                chunk = resp.read(CHUNK_SIZE_BYTES)
+                if not chunk:
+                    break
+                fh.write(chunk)
+                hasher_sha.update(chunk)
+                hasher_md5.update(chunk)
+                downloaded += len(chunk)
+                now = time.monotonic()
+                if now - last_report >= 3.0:
+                    last_report = now
+                    if total_bytes > 0:
+                        pct = 100.0 * downloaded / total_bytes
+                        print(f"  ... {downloaded / 1e6:.1f} / {total_bytes / 1e6:.1f} MB ({pct:.1f}%)", file=out, flush=True)
+                    else:
+                        print(f"  ... {downloaded / 1e6:.1f} MB", file=out, flush=True)
+            fh.flush()
+            os.fsync(fh.fileno())
+        got_sha = hasher_sha.hexdigest()
+        got_md5 = hasher_md5.hexdigest()
+        if expected_sha256 and not hmac.compare_digest(got_sha, expected_sha256.lower()):
+            raise RuntimeError(f"SHA-256 mismatch for {os.path.basename(dest_path)}: got {got_sha}, expected {expected_sha256}")
+        if expected_md5 and not hmac.compare_digest(got_md5, expected_md5.lower()):
+            raise RuntimeError(f"MD5 mismatch for {os.path.basename(dest_path)}: got {got_md5}, expected {expected_md5}")
+        os.replace(part_path, dest_path)
+        return downloaded, got_sha
+    except Exception:
+        if os.path.isfile(part_path):
+            try:
+                os.remove(part_path)
+            except OSError:
+                pass
+        raise
+
+
+def _safe_extract_zip(zip_path: str, dest_dir: str) -> None:
+    """Safely unpack `zip_path` inside `dest_dir`, refusing path traversal (`..` or absolute targets)."""
+    import zipfile
+    real_dest = os.path.realpath(dest_dir)
+    os.makedirs(real_dest, exist_ok=True)
+    with zipfile.ZipFile(zip_path, mode="r") as zf:
+        for member in zf.infolist():
+            member_name = member.filename
+            if member_name.startswith("/") or member_name.startswith("\\") or ".." in pathlib.PurePosixPath(member_name).parts:
+                raise RuntimeError(f"Refusing unsafe path inside archive: {member_name!r}")
+            target = os.path.realpath(os.path.join(real_dest, member_name))
+            if target != real_dest and not target.startswith(real_dest + os.sep):
+                raise RuntimeError(f"Refusing zip member escaping destination folder: {member_name!r}")
+        zf.extractall(real_dest)
+
+
 def download_tools_command(
     requested_ids: List[str],
     extra_dirs: Optional[List[str]] = None,
     dry_run: bool = False,
+    overwrite: bool = False,
     input_stream=None,
     output_stream=None,
     error_stream=None,
@@ -6366,18 +6741,21 @@ def download_tools_command(
     runtime = detect_container_runtime()
 
     # If no tool IDs were given, offer a plain numbered checklist in the terminal.
-    selected_ids: List[str] = [t.strip().lower() for t in requested_ids if t.strip()]
-    if not selected_ids:
+    raw_tokens: List[str] = [t.strip().lower() for t in requested_ids if t.strip()]
+    selected_ids: List[str] = []
+    if not raw_tokens:
         print("MARVIN Processing Tools — choose which tools to download/prepare (manual, on-demand):", file=out)
+        if config.get("site_config_active"):
+            print(f"  Active shared site_config: {config['site_config_active']}", file=out)
         for idx, spec in enumerate(PROCESSING_TOOLS_CATALOG, start=1):
             info = resolve_tool_descriptor(spec, config, search_dirs)
-            state_tag = "installed" if info["available"] else "not installed"
+            state_tag = f"ready ({info['sif_source']})" if info["available"] else "not installed"
             dl_kind = spec["download_spec"]["kind"]
             print(f"  {idx}. {spec['id']:<14} {spec['name']:<22} [{spec['estimated_gb']}, {dl_kind}, {state_tag}]", file=out)
         if dry_run:
             print("marvin: dry run — specify tool names (e.g. `marvin --download-tools gouhfi fastsurfervinn --dry-run`).", file=out)
             return EXIT_OK
-        print("Enter numbers or tool IDs separated by spaces (or press Enter to cancel): ", end="", flush=True, file=out)
+        print("Enter numbers, tool IDs, or 'all' separated by spaces (or press Enter to cancel): ", end="", flush=True, file=out)
         answer = inp.readline().strip()
         if not answer:
             print("marvin: cancelled; nothing downloaded.", file=out)
@@ -6386,84 +6764,190 @@ def download_tools_command(
             if token.isdigit():
                 num = int(token)
                 if 1 <= num <= len(PROCESSING_TOOLS_CATALOG):
-                    selected_ids.append(PROCESSING_TOOLS_CATALOG[num - 1]["id"])
+                    raw_tokens.append(PROCESSING_TOOLS_CATALOG[num - 1]["id"])
                 else:
                     print(f"marvin: invalid selection number: {token}", file=err)
                     return EXIT_INPUT_PROBLEM
             else:
-                selected_ids.append(token.lower())
+                raw_tokens.append(token.lower())
+
+    # Expand 'all' to every tool that has a public downloadable source (docker or https_sif).
+    for token in raw_tokens:
+        if token == "all":
+            for spec in PROCESSING_TOOLS_CATALOG:
+                dl_spec = spec["download_spec"]
+                if dl_spec.get("kind") in ("docker", "https_sif") and dl_spec.get("uri"):
+                    if spec["id"] not in selected_ids:
+                        selected_ids.append(spec["id"])
+        else:
+            if token not in selected_ids:
+                selected_ids.append(token)
 
     # Validate all requested tool IDs up front before prompting or running anything.
     for tid in selected_ids:
         if tid not in PROCESSING_TOOLS_BY_ID:
             valid = ", ".join(t["id"] for t in PROCESSING_TOOLS_CATALOG)
-            print(f"marvin: unknown tool {tid!r}. Valid IDs: {valid}", file=err)
+            print(f"marvin: unknown tool {tid!r}. Valid IDs: {valid}, all", file=err)
             return EXIT_INPUT_PROBLEM
 
-    # Build the explicit action plan (hybrid model: official upstream pulls vs local recipes/registration).
+    # Build the explicit action plan, respecting already-available shared/local containers unless --overwrite is passed.
     plan_items: List[Dict[str, Any]] = []
     for tid in selected_ids:
         spec = PROCESSING_TOOLS_BY_ID[tid]
         dl = spec["download_spec"]
+        info = resolve_tool_descriptor(spec, config, search_dirs)
         dest_path = os.path.join(target_dir, dl["target_filename"])
-        plan_items.append({"spec": spec, "dl": dl, "dest_path": dest_path})
+        has_weight_dl = bool(dl.get("weights_downloads") or dl.get("weights_download_url"))
+        needs_sif = bool(dl.get("kind") in ("docker", "https_sif") and dl.get("uri")) and (overwrite or not info["available"])
+        needs_weights = has_weight_dl and (overwrite or not info.get("weights_dir"))
+        plan_items.append({
+            "spec": spec,
+            "dl": dl,
+            "info": info,
+            "dest_path": dest_path,
+            "needs_sif": needs_sif,
+            "needs_weights": needs_weights,
+        })
 
     print(f"Destination folder: {target_dir}", file=out)
+    if config.get("site_config_active"):
+        print(f"Active site_config: {config['site_config_active']}", file=out)
     for item in plan_items:
         spec = item["spec"]
         dl = item["dl"]
+        info = item["info"]
         print(f"\n- {spec['name']} ({spec['id']}):", file=out)
         print(f"    License : {spec['license']}", file=out)
         if spec.get("citations"):
             print(f"    Cite    : {spec['citations'][0]['text']}", file=out)
-        print(f"    Target  : {item['dest_path']}", file=out)
-        if dl["kind"] == "docker" and dl.get("uri"):
-            rt_cmd = runtime["path"] if runtime["available"] else "apptainer"
-            print(f"    Command : {rt_cmd} pull {item['dest_path']} {dl['uri']}", file=out)
-            if dl.get("weights_info"):
-                print(f"    Weights : {dl['weights_info']}", file=out)
+        if info["available"] and not overwrite:
+            print(f"    Status  : READY via {info['sif_path']} (no container download needed; pass --overwrite for a personal copy)", file=out)
         else:
-            print(f"    Action  : {dl['notes']}", file=out)
+            print(f"    Target  : {item['dest_path']}", file=out)
+            if dl["kind"] == "docker" and dl.get("uri"):
+                rt_cmd = runtime["path"] if runtime["available"] else "apptainer"
+                print(f"    Command : {rt_cmd} pull {item['dest_path']} {dl['uri']}", file=out)
+            elif dl["kind"] == "https_sif" and dl.get("uri"):
+                sha_note = f" (SHA-256 verified: {dl['sha256'][:12]}...)" if dl.get("sha256") else ""
+                print(f"    Source  : {dl['uri']}{sha_note}", file=out)
+            else:
+                print(f"    Action  : {dl['notes']}", file=out)
+        if dl.get("weights_downloads") or dl.get("weights_download_url"):
+            if info.get("weights_dir") and not overwrite:
+                print(f"    Weights : READY via {info['weights_dir']}", file=out)
+            else:
+                print(f"    Weights : {dl.get('weights_info') or dl.get('weights_download_url')}", file=out)
 
-    pullable = [item for item in plan_items if item["dl"]["kind"] == "docker" and item["dl"].get("uri")]
+    actionable = [item for item in plan_items if item["needs_sif"] or item["needs_weights"]]
     if dry_run:
         print("\nmarvin: dry run — nothing downloaded or modified.", file=out)
         return EXIT_OK
-    if not pullable:
-        print("\nmarvin: selected tool(s) use local .sif registration or local recipe builds (instructions shown above).", file=out)
+    if not actionable:
+        all_ready = all(item["info"]["available"] for item in plan_items)
+        if all_ready:
+            print("\nmarvin: selected tool(s) are already ready locally or via your shared site folder.", file=out)
+        else:
+            print("\nmarvin: selected tool(s) use local .sif registration or local recipe builds (instructions shown above).", file=out)
         return EXIT_OK
-    if not runtime["available"] or runtime["kind"] == "mock":
-        print("\nmarvin: Apptainer or Singularity is required on PATH to pull containers.", file=err)
+
+    needs_docker_pull = any(item["needs_sif"] and item["dl"]["kind"] == "docker" for item in actionable)
+    if needs_docker_pull and (not runtime["available"] or runtime["kind"] == "mock"):
+        print("\nmarvin: Apptainer or Singularity is required on PATH to pull Docker containers.", file=err)
         return EXIT_INPUT_PROBLEM
 
-    print("\nProceed with downloading the container(s) listed above from their official sources? Answer yes/no: ", end="", flush=True, file=out)
+    print("\nProceed with downloading the item(s) listed above from their official sources? Answer yes/no: ", end="", flush=True, file=out)
     confirm = inp.readline().strip().lower()
     if confirm not in ("y", "yes"):
         print("marvin: cancelled; nothing downloaded.", file=out)
         return EXIT_OK
 
     os.makedirs(target_dir, exist_ok=True)
-    for item in pullable:
+    user_cfg = load_user_tools_config()
+    clean_pull_env = dict(os.environ)
+    clean_pull_env.pop("SINGULARITY_BINDPATH", None)
+    clean_pull_env.pop("APPTAINER_BINDPATH", None)
+
+    for item in actionable:
         spec = item["spec"]
         dl = item["dl"]
         dest_path = item["dest_path"]
-        if os.path.isfile(dest_path):
-            print(f"marvin: already present, skipping: {dest_path}", file=out)
-            continue
-        cmd = [runtime["path"], "pull", dest_path, dl["uri"]]
-        print(f"marvin: running {' '.join(cmd)}", file=out, flush=True)
-        res = subprocess.run(cmd, check=False)
-        if res.returncode != 0 or not os.path.isfile(dest_path):
-            print(f"marvin: pull failed for {spec['name']} (exit {res.returncode}).", file=err)
-            return EXIT_INPUT_PROBLEM
-        # Record the pulled path in tools.json so MARVIN finds it immediately.
-        entry = dict(config["tools"].get(spec["id"], {}))
-        entry["sif_path"] = os.path.realpath(dest_path)
-        config["tools"][spec["id"]] = entry
-        if target_dir not in config["search_dirs"]:
-            config["search_dirs"].append(target_dir)
-        save_tools_config(config)
-        print(f"marvin: installed {spec['name']} -> {dest_path}", file=out, flush=True)
+        entry = dict(user_cfg["tools"].get(spec["id"], {}))
+
+        if item["needs_sif"]:
+            if os.path.isfile(dest_path) and not overwrite:
+                print(f"marvin: already present, skipping: {dest_path}", file=out)
+            elif dl["kind"] == "docker":
+                cmd = [runtime["path"], "pull"]
+                if overwrite:
+                    cmd.append("--force")
+                cmd.extend([dest_path, dl["uri"]])
+                print(f"marvin: running {' '.join(cmd)}", file=out, flush=True)
+                res = subprocess.run(cmd, env=clean_pull_env, check=False)
+                if res.returncode != 0 or not os.path.isfile(dest_path):
+                    print(f"marvin: pull failed for {spec['name']} (exit {res.returncode}).", file=err)
+                    return EXIT_INPUT_PROBLEM
+            elif dl["kind"] == "https_sif":
+                print(f"marvin: downloading {spec['name']} from {dl['uri']} ...", file=out, flush=True)
+                try:
+                    _stream_download_verified(
+                        dl["uri"],
+                        dest_path,
+                        expected_sha256=str(dl.get("sha256", "")),
+                        expected_md5=str(dl.get("md5", "")),
+                        output_stream=out,
+                    )
+                except Exception as dl_err:
+                    print(f"marvin: download failed for {spec['name']}: {dl_err}", file=err)
+                    return EXIT_INPUT_PROBLEM
+            entry["sif_path"] = os.path.realpath(dest_path)
+            if target_dir not in user_cfg["search_dirs"]:
+                user_cfg["search_dirs"].append(target_dir)
+            print(f"marvin: installed {spec['name']} -> {dest_path}", file=out, flush=True)
+
+        if item["needs_weights"] and (dl.get("weights_downloads") or dl.get("weights_download_url")):
+            subdir = str(dl.get("weights_subdir") or spec["id"])
+            w_dest_dir = os.path.join(weights_cache_dir(), subdir)
+            w_entries = list(dl.get("weights_downloads") or [])
+            if not w_entries and dl.get("weights_download_url"):
+                w_entries.append({
+                    "url": dl["weights_download_url"],
+                    "filename": str(dl.get("weights_filename") or f"{spec['id']}_weights.zip"),
+                    "sha256": str(dl.get("weights_sha256", "")),
+                    "md5": str(dl.get("weights_md5", "")),
+                })
+            try:
+                for w_item in w_entries:
+                    w_url = str(w_item["url"])
+                    w_filename = str(w_item.get("filename") or os.path.basename(w_url.split("?")[0]))
+                    w_archive = os.path.join(w_dest_dir, w_filename)
+                    print(f"marvin: downloading weights ({w_filename}) for {spec['name']} from {w_url} ...", file=out, flush=True)
+                    _stream_download_verified(
+                        w_url,
+                        w_archive,
+                        expected_sha256=str(w_item.get("sha256", "")),
+                        expected_md5=str(w_item.get("md5", "")),
+                        output_stream=out,
+                    )
+                    if w_archive.lower().endswith(".zip"):
+                        print(f"marvin: unpacking {w_filename} into {w_dest_dir} ...", file=out, flush=True)
+                        _safe_extract_zip(w_archive, w_dest_dir)
+                        try:
+                            os.remove(w_archive)
+                        except OSError:
+                            pass
+                # Resolve `trained_model` subfolder only if datasets sit one level deeper inside it.
+                resolved_w_dir = w_dest_dir
+                nested_tm = os.path.join(w_dest_dir, "trained_model")
+                if os.path.isdir(nested_tm) and not os.path.isdir(os.path.join(w_dest_dir, "Dataset020_gouhfi_2p0n2")):
+                    resolved_w_dir = nested_tm
+                entry["weights_dir"] = os.path.realpath(resolved_w_dir)
+                print(f"marvin: installed {spec['name']} weights -> {entry['weights_dir']}", file=out, flush=True)
+            except Exception as w_err:
+                print(f"marvin: weights download failed for {spec['name']}: {w_err}", file=err)
+                return EXIT_INPUT_PROBLEM
+
+        user_cfg["tools"][spec["id"]] = entry
+        save_tools_config(user_cfg)
     return EXIT_OK
 
 
@@ -7752,6 +8236,52 @@ def restart_with_new_program(program_folder: str, argv: List[str]) -> None:
     os.execv(sys.executable, [sys.executable, new_program_path, "--no-update-check"] + list(argv))
 
 
+def sync_site_tools_on_update(output_stream) -> None:
+    """Refresh or auto-link an active shared `site_tools.json` during `marvin --update` (zero hardcoded paths).
+
+    If `~/.config/marvin/tools.json` carries a `site_config_source` pointer file whose target changed,
+    update `site_config` automatically. If no `site_config` is saved yet but a standard site config is
+    present (via `MARVIN_SITE_TOOLS_CONFIG`, beside `PROGRAM_FOLDER`, or `/etc/marvin/site_tools.json`),
+    persist the link once. Prints one status line whenever a shared site config is active.
+    """
+    try:
+        user_cfg = load_user_tools_config()
+        changed = False
+        site_src = str(user_cfg.get("site_config_source", "")).strip()
+        if site_src:
+            src_real = os.path.realpath(os.path.expanduser(site_src))
+            if os.path.isfile(src_real):
+                parsed_src = _parse_tools_config_file(src_real)
+                ptr = str(parsed_src.get("site_config", "")).strip()
+                if ptr:
+                    target_real = os.path.realpath(os.path.expanduser(ptr))
+                    if os.path.isfile(target_real) and target_real != str(user_cfg.get("site_config", "")).strip():
+                        user_cfg["site_config"] = target_real
+                        changed = True
+        active_site = resolve_site_tools_config_path(user_cfg)
+        if active_site and not str(user_cfg.get("site_config", "")).strip():
+            # Auto-persist a newly discovered site config (e.g. from env var, shared folder, or /etc/marvin).
+            user_cfg["site_config"] = active_site
+            changed = True
+        if changed:
+            save_tools_config(user_cfg)
+        if active_site:
+            effective = load_tools_config()
+            sdirs = collect_tool_search_dirs([], effective)
+            ready_count = sum(
+                1 for spec in PROCESSING_TOOLS_CATALOG
+                if resolve_tool_descriptor(spec, effective, sdirs)["available"]
+            )
+            print(
+                f"marvin: shared processing tools linked via {active_site} "
+                f"({ready_count}/{len(PROCESSING_TOOLS_CATALOG)} tools ready).",
+                file=output_stream,
+            )
+    except Exception:
+        # Never fail `marvin --update` over an optional site-config check.
+        return
+
+
 def update_command(program_folder: str, environment: Dict[str, str], auto_apply: bool = False) -> int:
     """`marvin --update`: check now (also when checks are turned off or were done today), ask, stop.
 
@@ -7764,10 +8294,12 @@ def update_command(program_folder: str, environment: Dict[str, str], auto_apply:
         print(f"marvin: {problem}", file=sys.stderr)
         return EXIT_INPUT_PROBLEM
     try:
-        run_update_check(program_folder, environment, True, sys.stdin, sys.stdout, auto_apply=auto_apply)
+        outcome = run_update_check(program_folder, environment, True, sys.stdin, sys.stdout, auto_apply=auto_apply)
     except UpdateError as update_error:
         print(f"marvin: {update_error}", file=sys.stderr)
         return EXIT_INPUT_PROBLEM
+    if outcome in ("updated", "current"):
+        sync_site_tools_on_update(sys.stdout)
     return EXIT_OK
 
 
@@ -8190,6 +8722,8 @@ def build_argument_parser() -> argparse.ArgumentParser:
                              "use --dry-run to preview commands without downloading)")
     parser.add_argument("--register-tool", nargs=2, default=None, metavar=("TOOL", "SIF_PATH"),
                         help="register an existing local .sif file for TOOL in ~/.config/marvin/tools.json and stop")
+    parser.add_argument("--set-site-config", default=None, metavar="FILE",
+                        help="link a shared read-only lab site_tools.json in ~/.config/marvin/tools.json (or 'none' to clear) and stop")
     parser.add_argument("--tools-dir", action="append", default=[], metavar="DIR", dest="tools_dirs",
                         help="folder searched for local .sif containers (repeatable; also $MARVIN_TOOLS_DIR)")
     parser.add_argument("--no-processing", action="store_true",
@@ -8448,9 +8982,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     if arguments.port is not None and (arguments.port < 0 or arguments.port > 65535):
         # `parser.error` prints the usage and the message and exits with status 2.
         parser.error("--port must be between 0 and 65535")
-    # MARVIN 1.1: --overwrite only means something for --png.
-    if arguments.overwrite and arguments.png is None:
-        parser.error("--overwrite needs --png FILE")
+    # MARVIN 1.1 / 1.6.1: --overwrite applies to --png or --download-tools.
+    if arguments.overwrite and arguments.png is None and arguments.download_tools is None:
+        parser.error("--overwrite needs --png FILE or --download-tools")
     # MARVIN 1.1: argparse's lists by name, for section 5.
     parsed_values = {"paths": arguments.paths, "lists": arguments.lists, "volume": arguments.volume,
                      "labels": arguments.labels, "segmentation": arguments.segmentation,
@@ -8481,11 +9015,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         return register_tool_command(
             arguments.register_tool[0], arguments.register_tool[1], wsl_flag, os.getcwd()
         )
+    if arguments.set_site_config is not None:
+        wsl_flag = detect_wsl()
+        return set_site_config_command(arguments.set_site_config, wsl_flag, os.getcwd())
     if arguments.download_tools is not None:
         return download_tools_command(
             requested_ids=arguments.download_tools,
             extra_dirs=arguments.tools_dirs,
             dry_run=bool(arguments.dry_run),
+            overwrite=bool(arguments.overwrite),
         )
     # The automatic check (at most once a day, only on a terminal, only in a copy made by
     # install_marvin.sh). It returns at once in all other cases; after an update the new program takes

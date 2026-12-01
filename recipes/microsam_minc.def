@@ -1,5 +1,5 @@
 Bootstrap: docker
-From: pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime
+From: mambaorg/micromamba:2.0.5
 
 # Reproducible Apptainer recipe for MARVIN 1.6 Processing Tools: microSAM (.mnc).
 #
@@ -8,12 +8,15 @@ From: pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime
 #   - Meta Segment Anything (SAM): Apache License 2.0
 #   - SimpleITK: Apache License 2.0
 #   - MARVIN microsam_minc_runner.py wrapper: MIT License
-#   - NVIDIA CUDA runtime in base image: governed by NVIDIA Deep Learning Container / CUDA EULA.
+#   - NVIDIA CUDA runtime packages (conda-forge / nvidia): governed by NVIDIA CUDA EULA.
 #   - NO private or unpublished fine-tuned weights are embedded in this image. Pass any local
-#     checkpoint at runtime with `--checkpoint /path/to/best.pt` (mounted read-only).
+#     checkpoint at runtime with `--checkpoint /path/to/best.pt` or `--folds_dir /path/to/folds`
+#     (mounted read-only).
 #
-# Build locally:
-#   apptainer build --fakeroot ~/.cache/marvin/containers/microsam_minc.sif recipes/microsam_minc.def
+# Build locally (no apt-get or host libfakeroot.so needed; works cleanly on Ubuntu 22/24 and HPC):
+#   env -u SINGULARITY_BINDPATH -u APPTAINER_BINDPATH \
+#     apptainer build --fakeroot --ignore-fakeroot-command \
+#     ~/.cache/marvin/containers/microsam_minc.sif recipes/microsam_minc.def
 #   marvin --register-tool microsam ~/.cache/marvin/containers/microsam_minc.sif
 
 %labels
@@ -43,23 +46,37 @@ From: pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime
     recipes/microsam_minc_runner.py /opt/marvin_microsam/microsam_minc_runner.py
 
 %environment
+    export PATH="/opt/conda/envs/microsam/bin:/opt/conda/bin:$PATH"
     export PYTHONNOUSERSITE=1
     export MPLBACKEND=Agg
     export MICROSAM_CACHEDIR="${TMPDIR:-/tmp}/microsam_cache"
 
 %post
     set -eux
-    apt-get update && apt-get install -y --no-install-recommends git ca-certificates libgl1 libglib2.0-0 \
-        && rm -rf /var/lib/apt/lists/*
-    python3 -m pip install --no-cache-dir \
-        "SimpleITK>=2.4.0" \
-        "nibabel>=5.0" \
+    export MAMBA_ROOT_PREFIX=/opt/conda
+    # Tell micromamba to solve for CUDA 12.6 even during headless/non-GPU builds so PyTorch is always
+    # the real NVIDIA GPU build (never the CPU-only fallback), compatible with NVIDIA drivers >= 525.
+    export CONDA_OVERRIDE_CUDA="12.6"
+    micromamba create -y -n microsam -c conda-forge \
+        "python=3.12" \
+        "cuda-version=12.6" \
+        "pytorch>=2.4=cuda*" \
+        "torchvision=*=cuda*" \
+        "micro_sam>=1.8,<2.0" \
+        "python-elf" \
+        "torch_em" \
         "numpy>=1.26,<2.0" \
-        "Pillow>=10.0" \
         "scikit-image>=0.22" \
-        "micro-sam"
+        "pillow>=10.0" \
+        "nibabel>=5.0" \
+        "pip"
+    /opt/conda/envs/microsam/bin/python -m pip install --no-cache-dir "SimpleITK>=2.4.0"
+    micromamba clean --all --yes
     chmod 755 /opt/marvin_microsam/microsam_minc_runner.py
-    python3 /opt/marvin_microsam/microsam_minc_runner.py --help > /dev/null
+    # Self-test imports, verify CUDA-enabled PyTorch build (torch.version.cuda is not None), and CLI help.
+    /opt/conda/envs/microsam/bin/python -s -B -c \
+        "import torch, micro_sam, elf, SimpleITK, nibabel, skimage; from micro_sam.instance_segmentation import get_predictor_and_decoder, TiledInstanceSegmentationWithDecoder; assert torch.version.cuda is not None, 'CPU-only PyTorch built!'; print('OK:', torch.__version__, 'cuda=' + str(torch.version.cuda), 'micro_sam=' + str(micro_sam.__version__), 'sitk=' + str(SimpleITK.__version__))"
+    /opt/conda/envs/microsam/bin/python -s -B /opt/marvin_microsam/microsam_minc_runner.py --help > /dev/null
 
 %runscript
-    exec python3 -s -B /opt/marvin_microsam/microsam_minc_runner.py "$@"
+    exec /opt/conda/envs/microsam/bin/python -s -B /opt/marvin_microsam/microsam_minc_runner.py "$@"

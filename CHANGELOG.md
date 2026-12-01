@@ -1,7 +1,43 @@
 # Changelog
 
-Only MARVIN 1.6 is distributed. The earlier versions, under the name MNI DisplayPad and MARVIN 1.0–1.5, are
+Only MARVIN 1.6.1 is distributed. The earlier versions, under the name MNI DisplayPad and MARVIN 1.0–1.6, are
 described here for reference; their pages are not part of this release.
+
+## MARVIN 1.6.1 (2026-12-01)
+
+Container tag fixes, GOUHFI 2.0.1 runtime & dual-output support, portable shared-lab `site_config` container routing,
+standalone BISON container recipe, and upgraded rootless GPU Apptainer recipes.
+
+- **Fixed official upstream container tags & GOUHFI 2.0.1 runtime (`src/launcher/marvin_open.py`):**
+  - Updated **GOUHFI** container URI from nonexistent `:latest` to `docker://mafortin30/gouhfi:2.0.1` and added
+    automatic MD5-verified multi-archive weight downloads for GOUHFI 2.0 (`gouhfi_2p0_brain_seg.zip` +
+    `gouhfi_2p0_parc.zip`, matching Zenodo `17920473`).
+  - Fixed GOUHFI 2.0 invocation: `--cpu` (replacing `--device cpu`), `--reorder_labels` (FreeSurfer LUT),
+    automatic detection of v2 vs v1 weight folders (`--v1` / `--skip_parc` fallback), and subfolder output discovery
+    so MARVIN automatically opens **both** the subcortical segmentation and companion cortical parcellation (`_parc`).
+  - Updated **FastSurferVINN** container URI from nonexistent `:gpu-latest` to `docker://deepmi/fastsurfer:cu126-v2.6.1`
+    (broad driver >= 525 compatibility; still strictly `--seg_only`).
+  - Added `--env PYTHONNOUSERSITE=1` to every Apptainer invocation so host `~/.local/lib/python*` packages cannot
+    shadow container Python environments.
+  - Corrected **BISON** citation DOI (`10.1002/mrm.28502`, matching `VANDAlab/BISON`), added `--overwrite`, and
+    added direct HTTPS `.sif` + `all` target support to `marvin --download-tools`.
+- **Portable read-only shared lab container routing (`src/launcher/marvin_open.py`, `src/launcher/install_marvin.sh`):**
+  - Added `marvin --set-site-config <file>` (with single-hop pointer support and `site_config_source` tracking),
+    `MARVIN_SITE_TOOLS_CONFIG` env override, beside-program `site_tools.json`, and `/etc/marvin/site_tools.json`
+    discovery — keeping zero site-specific paths in public MARVIN.
+  - `save_tools_config()` never copies shared site entries into `~/.config/marvin/tools.json`, so live updates to a
+    shared `site_tools.json` take effect immediately for all lab members without reinstalling.
+  - `install_marvin.sh` automatically links a co-located `site_tools.json` when installed from a shared lab folder,
+    `marvin --update` keeps and refreshes pointer links via `sync_site_tools_on_update()`, and
+    `marvin --download-tools` skips already-ready shared containers unless `--overwrite` is given.
+- **Reproducible Apptainer recipes (`recipes/`):**
+  - Added `recipes/bison.def` + `recipes/bison_runner.py` (two-stage `micromamba` + `nistmni/minc-toolkit:1.9.18` +
+    upstream `VANDAlab/BISON` + `scikit-learn==1.0.2`).
+  - Upgraded `recipes/microsam_minc.def` (`mambaorg/micromamba:2.0.5`, `CONDA_OVERRIDE_CUDA="12.6"`, PyTorch 2.7.1
+    CUDA 12.6, `micro-sam 1.9`, SimpleITK 2.5) and `recipes/synthseg_apache.def` (`tensorflow/tensorflow:2.10.1-gpu`,
+    `keras==2.10.0`) so all recipes build cleanly with `--fakeroot --ignore-fakeroot-command` and zero `apt-get`.
+- **Verification:** `check_processing.py` 89/89 pass, `check_launcher.py` 299/299 pass, `check_licences.py` 109/109 pass,
+  offline Chrome E2E 100/100 pass, public-tree `leak_scan.py` 0 leaks.
 
 ## MARVIN 1.6 (2026-12-01)
 

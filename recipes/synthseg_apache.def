@@ -1,17 +1,22 @@
 Bootstrap: docker
-From: tensorflow/tensorflow:2.13.0-gpu
+From: tensorflow/tensorflow:2.10.1-gpu
 
 # Reproducible Apptainer recipe for MARVIN 1.6 Processing Tools: standalone Apache-2.0 SynthSeg.
 #
 # Licensing & attribution:
 #   - Built strictly from Benjamin Billot's standalone `BBillot/SynthSeg` repository (Apache License 2.0),
 #     containing ZERO MGH binaries and requiring NO external license key.
-#   - Official pre-trained weights are downloaded from the authors' public Apache-2.0 release links
-#     documented in BBillot/SynthSeg during the user's local build.
-#   - Base TensorFlow GPU image includes NVIDIA CUDA libraries governed by NVIDIA's CUDA EULA.
+#   - Official pre-trained Apache-2.0 `.h5` weights are obtained from the authors' public links documented in
+#     https://github.com/BBillot/SynthSeg (placed in `./synthseg_models/` beside the build if embedding, or
+#     mounted at runtime into `/opt/SynthSeg/models`).
+#   - Base TensorFlow 2.10.1 GPU image uses Python 3.8 + Keras 2.10.0 (the last TF 2.x release compatible
+#     with BBillot/SynthSeg's standalone Keras custom layers) and includes NVIDIA CUDA libraries governed by
+#     NVIDIA's CUDA EULA.
 #
-# Build locally:
-#   apptainer build --fakeroot ~/.cache/marvin/containers/synthseg_apache.sif recipes/synthseg_apache.def
+# Build locally (no apt-get or host libfakeroot.so needed):
+#   env -u SINGULARITY_BINDPATH -u APPTAINER_BINDPATH \
+#     apptainer build --fakeroot --ignore-fakeroot-command \
+#     ~/.cache/marvin/containers/synthseg_apache.sif recipes/synthseg_apache.def
 #   marvin --register-tool synthseg ~/.cache/marvin/containers/synthseg_apache.sif
 
 %labels
@@ -39,14 +44,34 @@ From: tensorflow/tensorflow:2.13.0-gpu
 
 %post
     set -eux
-    apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl \
-        && rm -rf /var/lib/apt/lists/*
-    git clone --depth 1 https://github.com/BBillot/SynthSeg.git /opt/SynthSeg
-    python3 -m pip install --no-cache-dir nibabel scipy scikit-image matplotlib "numpy<2.0"
-    mkdir -p /opt/SynthSeg/models
+    # Fetch BBillot/SynthSeg directly via Python stdlib (zero apt-get needed, works cleanly under
+    # `--fakeroot --ignore-fakeroot-command` across Ubuntu 20/22/24 and HPC clusters).
+    python3 - <<'PY'
+import io, os, shutil, urllib.request, zipfile
+
+url = "https://github.com/BBillot/SynthSeg/archive/refs/heads/master.zip"
+req = urllib.request.Request(url, headers={"User-Agent": "MARVIN/1.6.1"})
+with urllib.request.urlopen(req, timeout=120) as resp:
+    archive_bytes = resp.read()
+with zipfile.ZipFile(io.BytesIO(archive_bytes)) as zf:
+    zf.extractall("/opt")
+if os.path.exists("/opt/SynthSeg"):
+    shutil.rmtree("/opt/SynthSeg")
+os.rename("/opt/SynthSeg-master", "/opt/SynthSeg")
+os.makedirs("/opt/SynthSeg/models", exist_ok=True)
+PY
+    python3 -m pip install --no-cache-dir \
+        "keras==2.10.0" \
+        "nibabel>=4.0,<6.0" \
+        "scipy>=1.7,<1.11" \
+        "scikit-image>=0.19,<0.22" \
+        "matplotlib>=3.5,<3.8" \
+        "numpy>=1.22,<1.24"
     # Keep the upstream Apache-2.0 license notice prominent inside the container.
     test -f /opt/SynthSeg/LICENSE.txt
     echo "NOTE: Place downloaded official BBillot/SynthSeg .h5 model files into /opt/SynthSeg/models or mount via --bind." > /opt/SynthSeg/models/README.txt
+    # Smoke-check CLI help and Python imports without needing weights yet.
+    PYTHONPATH=/opt/SynthSeg python3 -s -B /opt/SynthSeg/scripts/commands/SynthSeg_predict.py --help > /dev/null
 
 %runscript
     exec python3 -s -B /opt/SynthSeg/scripts/commands/SynthSeg_predict.py "$@"

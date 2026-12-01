@@ -360,6 +360,16 @@ def main() -> int:
                   and "--overwrite" in argv_mn_ck,
                   "microSAM_neun accepts explicit 5-fold --checkpoints list and passes --overwrite")
 
+            # Isolate MARVIN_TOOLS_CONFIG / MARVIN_SITE_TOOLS_CONFIG before testing missing-checkpoint refusal
+            # so a real ~/.config/marvin/tools.json on the developer's workstation cannot satisfy the check.
+            cfg_file = os.path.join(tmp, "tools.json")
+            os.environ["MARVIN_TOOLS_CONFIG"] = cfg_file
+            os.environ["MARVIN_SITE_TOOLS_CONFIG"] = "none"
+            os.environ["MARVIN_TOOLS_CACHE"] = sif_dir
+            os.environ["MARVIN_WEIGHTS_CACHE"] = os.path.join(tmp, "weights")
+            os.environ["MARVIN_PROC_FAKE_GPU"] = '[{"index":0,"name":"Test GPU","memory_total_mib":16384,"memory_free_mib":15000,"utilization_pct":0}]'
+            os.environ["MARVIN_TOOLS_DIR"] = ""
+
             bad_mn_missing = False
             try:
                 launcher.build_tool_container_command(
@@ -375,12 +385,6 @@ def main() -> int:
             # ------------------------------------------------------------------
             # 4. Manual CLI commands (--list-tools, --register-tool, --download-tools)
             # ------------------------------------------------------------------
-            cfg_file = os.path.join(tmp, "tools.json")
-            os.environ["MARVIN_TOOLS_CONFIG"] = cfg_file
-            os.environ["MARVIN_TOOLS_CACHE"] = sif_dir
-            os.environ["MARVIN_WEIGHTS_CACHE"] = os.path.join(tmp, "weights")
-            os.environ["MARVIN_PROC_FAKE_GPU"] = '[{"index":0,"name":"Test GPU","memory_total_mib":16384,"memory_free_mib":15000,"utilization_pct":0}]'
-            os.environ["MARVIN_TOOLS_DIR"] = ""
 
             reg_out = io.StringIO()
             reg_err = io.StringIO()
@@ -745,6 +749,15 @@ def main() -> int:
           and "--folds_dir" in help_res.stdout and "--out_raw_name" in help_res.stdout,
           "recipes/microsam_minc_runner.py --help runs cleanly and documents single & 5-fold ensemble flags")
 
+    bison_runner_path = os.path.join(REPO_DIR, "recipes", "bison_runner.py")
+    bison_help = subprocess.run(
+        [sys.executable, bison_runner_path, "--help"],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False,
+    )
+    check(bison_help.returncode == 0 and "--in_name" in bison_help.stdout and "--out_name" in bison_help.stdout
+          and "--mode" in bison_help.stdout and "--overwrite" in bison_help.stdout,
+          "recipes/bison_runner.py --help runs cleanly and documents MARVIN BISON flags")
+
     # Unit-test fold ordering and exact float64->float32 decoder map averaging in microsam_minc_runner.py
     ms_spec = importlib.util.spec_from_file_location("microsam_minc_runner_test", MICROSAM_RUNNER_PATH)
     ms_mod = importlib.util.module_from_spec(ms_spec)
@@ -769,6 +782,125 @@ def main() -> int:
         check(avg["foreground"].dtype == _np.float32 and _np.allclose(avg["foreground"], 0.6)
               and _np.allclose(avg["center_distances"], 0.3) and _np.allclose(avg["boundary_distances"], 0.5),
               "microsam_minc_runner.average_decoder_map_sums averages 3 decoder maps accurately in float64->float32")
+
+    # ------------------------------------------------------------------
+    # 7. MARVIN 1.6.1: corrected Docker tags, GOUHFI --cpu & PYTHONNOUSERSITE,
+    #    portable site_config live routing & shared-folder skip in --download-tools
+    # ------------------------------------------------------------------
+    gouhfi_spec = launcher.PROCESSING_TOOLS_BY_ID["gouhfi"]
+    fs_spec = launcher.PROCESSING_TOOLS_BY_ID["fastsurfervinn"]
+    bison_spec = launcher.PROCESSING_TOOLS_BY_ID["bison"]
+    check(gouhfi_spec["download_spec"]["uri"] == "docker://mafortin30/gouhfi:2.0.1",
+          "v1.6.1 GOUHFI Docker URI uses live tag mafortin30/gouhfi:2.0.1")
+    check(fs_spec["download_spec"]["uri"] == "docker://deepmi/fastsurfer:cu126-v2.6.1",
+          "v1.6.1 FastSurferVINN Docker URI uses live tag deepmi/fastsurfer:cu126-v2.6.1")
+    check(bison_spec["citations"][0]["doi"] == "https://doi.org/10.1002/mrm.28502",
+          "v1.6.1 BISON citation DOI matches upstream VANDAlab/BISON CITATION.cff (10.1002/mrm.28502)")
+
+    with tempfile.TemporaryDirectory(prefix="marvin161_site_") as s_tmp:
+        user_cfg_file = os.path.join(s_tmp, "user_tools.json")
+        site_dir = os.path.join(s_tmp, "shared_containers")
+        site_w_dir = os.path.join(site_dir, "weights", "gouhfi", "trained_model")
+        os.makedirs(site_w_dir, exist_ok=True)
+        site_gouhfi_sif = os.path.join(site_dir, "gouhfi_2_0_1.sif")
+        site_fs_sif = os.path.join(site_dir, "fastsurfervinn_cu126_v2_6_1.sif")
+        user_override_sif = os.path.join(s_tmp, "my_fondue.sif")
+        for p in (site_gouhfi_sif, site_fs_sif, user_override_sif):
+            with open(p, "wb") as fh:
+                fh.write(b"SIF")
+        site_json = os.path.join(site_dir, "site_tools.json")
+        with open(site_json, "w", encoding="utf-8") as fh:
+            json.dump({
+                "version": 1,
+                "search_dirs": [site_dir],
+                "tools": {
+                    "gouhfi": {"sif_path": site_gouhfi_sif, "weights_dir": site_w_dir},
+                    "fastsurfervinn": {"sif_path": site_fs_sif},
+                },
+            }, fh)
+        ptr_json = os.path.join(s_tmp, "pointer_site_tools.json")
+        with open(ptr_json, "w", encoding="utf-8") as fh:
+            json.dump({"site_config": site_json}, fh)
+
+        saved_env = {k: os.environ.get(k) for k in ("MARVIN_TOOLS_CONFIG", "MARVIN_SITE_TOOLS_CONFIG", "MARVIN_TOOLS_CACHE", "MARVIN_WEIGHTS_CACHE")}
+        try:
+            os.environ["MARVIN_TOOLS_CONFIG"] = user_cfg_file
+            os.environ.pop("MARVIN_SITE_TOOLS_CONFIG", None)
+            os.environ["MARVIN_TOOLS_CACHE"] = os.path.join(s_tmp, "cache_c")
+            os.environ["MARVIN_WEIGHTS_CACHE"] = os.path.join(s_tmp, "cache_w")
+
+            out_buf = io.StringIO()
+            rc_site = launcher.set_site_config_command(ptr_json, False, s_tmp, output_stream=out_buf, error_stream=out_buf)
+            check(rc_site == 0 and os.path.realpath(site_json) in out_buf.getvalue(),
+                  "v1.6.1 --set-site-config follows single-hop pointer and saves real site_tools.json path")
+
+            # Verify live overlay + user override isolation (save_tools_config never duplicates site entries)
+            rc_reg = launcher.register_tool_command("fondue", user_override_sif, False, s_tmp, output_stream=io.StringIO(), error_stream=io.StringIO())
+            check(rc_reg == 0, "v1.6.1 --register-tool succeeds while site_config is active")
+            raw_user = json.load(open(user_cfg_file, "r", encoding="utf-8"))
+            check("gouhfi" not in raw_user.get("tools", {}) and raw_user.get("site_config") == os.path.realpath(site_json),
+                  "v1.6.1 user tools.json keeps only user overrides + site_config pointer (never copies site entries)")
+
+            eff_cfg = launcher.load_tools_config()
+            eff_dirs = launcher.collect_tool_search_dirs([], eff_cfg)
+            gouhfi_desc = launcher.resolve_tool_descriptor(gouhfi_spec, eff_cfg, eff_dirs)
+            check(gouhfi_desc["available"] and gouhfi_desc["sif_path"] == os.path.realpath(site_gouhfi_sif)
+                  and gouhfi_desc["weights_dir"] == site_w_dir,
+                  "v1.6.1 site_config resolves shared GOUHFI container + weights automatically")
+
+            # Verify GOUHFI command passes --env PYTHONNOUSERSITE=1, uses site weights_dir, and uses --cpu on CPU
+            scan_nii = os.path.join(s_tmp, "t1.nii.gz")
+            with open(scan_nii, "wb") as fh:
+                fh.write(b"NII")
+            fake_rt = {"available": True, "kind": "apptainer", "path": "/usr/bin/apptainer", "version": "apptainer 1.5.5"}
+            argv_g_cpu, g_plan = launcher.build_tool_container_command(
+                gouhfi_spec, fake_rt, site_gouhfi_sif, scan_nii,
+                os.path.join(s_tmp, "t1_gouhfi.nii.gz"), os.path.join(s_tmp, "gwork"),
+                {}, use_gpu=False, overwrite=False,
+            )
+            check("--env" in argv_g_cpu and "PYTHONNOUSERSITE=1" in argv_g_cpu
+                  and "--cpu" in argv_g_cpu and "--device" not in argv_g_cpu
+                  and any(f"{os.path.realpath(site_w_dir)}:/opt/gouhfi/trained_model:ro" == b for b in g_plan["bind_mounts"]),
+                  "v1.6.1 GOUHFI command passes --env PYTHONNOUSERSITE=1, --cpu on CPU, and binds site weights_dir :ro")
+
+            # Verify --download-tools skips downloading already-ready shared site containers unless --overwrite
+            dl_out = io.StringIO()
+            rc_dl = launcher.download_tools_command(
+                ["gouhfi", "fastsurfervinn"], dry_run=False, overwrite=False,
+                input_stream=io.StringIO("no\n"), output_stream=dl_out, error_stream=dl_out,
+            )
+            check(rc_dl == 0 and "READY via" in dl_out.getvalue() and "already ready" in dl_out.getvalue(),
+                  "v1.6.1 --download-tools recognizes shared site_config tools as READY and skips redundant downloads")
+
+            # Verify site_config_source pointer refresh during marvin --update (sync_site_tools_on_update)
+            raw_user_src = json.load(open(user_cfg_file, "r", encoding="utf-8"))
+            check(raw_user_src.get("site_config_source") == os.path.realpath(ptr_json),
+                  "v1.6.1 --set-site-config records site_config_source when linked via a pointer file")
+            site_json_v2 = os.path.join(site_dir, "site_tools_v2.json")
+            with open(site_json_v2, "w", encoding="utf-8") as fh:
+                json.dump({
+                    "version": 1,
+                    "search_dirs": [site_dir],
+                    "tools": {
+                        "gouhfi": {"sif_path": site_gouhfi_sif, "weights_dir": site_w_dir},
+                        "fastsurfervinn": {"sif_path": site_fs_sif},
+                    },
+                }, fh)
+            with open(ptr_json, "w", encoding="utf-8") as fh:
+                json.dump({"site_config": site_json_v2}, fh)
+            upd_buf = io.StringIO()
+            launcher.sync_site_tools_on_update(upd_buf)
+            raw_user_after = json.load(open(user_cfg_file, "r", encoding="utf-8"))
+            check(raw_user_after.get("site_config") == os.path.realpath(site_json_v2)
+                  and os.path.realpath(site_json_v2) in upd_buf.getvalue()
+                  and "tools ready" in upd_buf.getvalue(),
+                  "v1.6.1 sync_site_tools_on_update follows updated site_config_source pointer on marvin --update")
+        finally:
+            for k, v in saved_env.items():
+                if v is None:
+                    os.environ.pop(k, None)
+                else:
+                    os.environ[k] = v
 
     print(f"cli_processing: {PASS_COUNT + FAIL_COUNT} checks, {FAIL_COUNT} failed")
     return 0 if FAIL_COUNT == 0 else 1

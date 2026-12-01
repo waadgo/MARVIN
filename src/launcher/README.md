@@ -51,9 +51,12 @@ marvin --help                            # all options
 
 When launched from the terminal (`marvin`), MARVIN enables a **Processing Tools** tab alongside Display and Register
 (disable with `--no-processing`). Containers are **never downloaded automatically**: use `marvin --list-tools`,
-`marvin --download-tools [tool ...]` (with explicit yes/no confirmation and `--dry-run`), or
-`marvin --register-tool <tool> <path.sif>` to link containers already on disk. Runs execute locally via Apptainer or
-Singularity using the GPU (`--nv`) when available, with automatic CPU fallback.
+`marvin --download-tools [tool ...]` (with explicit yes/no confirmation and `--dry-run`),
+`marvin --register-tool <tool> <path.sif>` to link containers already on disk, or
+`marvin --set-site-config /path/to/site_tools.json` to link a lab's shared read-only container directory (if a lab
+folder includes `site_tools.json` beside `install_marvin.sh`, the installer links it automatically and future
+`marvin --update` runs keep it linked). Runs execute locally via Apptainer or Singularity using the GPU (`--nv`) when
+available, with automatic CPU fallback.
 
 The files go only to your own browser: `marvin` starts a small web server on this computer only
 (127.0.0.1) with a random key, and nothing is uploaded.

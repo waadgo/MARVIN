@@ -1,6 +1,6 @@
 # Third-party notices
 
-MARVIN 1.6 is one HTML file. Besides its own code (MIT License, see `LICENSE`),
+MARVIN 1.6.1 is one HTML file. Besides its own code (MIT License, see `LICENSE`),
 the file contains the third-party code and data below. Each keeps its own licence; the full
 texts follow and are also shown in the app's About tab. This file is written by `src/build.py`
 from `src/licenses/`.
