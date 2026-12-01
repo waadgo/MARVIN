@@ -49,13 +49,16 @@
             >v@@VERSION@@<span class="dp-copy"> · © 2026<span class="dp-copy-name"> Walter Adame Gonzalez</span></span></span
           >
         </div>
-        <!-- The two workspaces share the open files; switching loses nothing [T] -->
+        <!-- The workspaces share the open files; switching loses nothing [T]. Processing Tools appears only via terminal launcher (MARVIN 1.6). -->
         <div id="wsSwitch" class="dp-ws-switch" role="tablist" aria-label="Workspace">
           <button id="wsDisplay" type="button" role="tab" aria-selected="true" onclick="setWorkspaceMode('display')" data-tip="Display: look at the files, segment, 3D" data-key="T" data-key-action="ws.toggle">
             <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i><span>Display</span>
           </button>
           <button id="wsRegister" type="button" role="tab" aria-selected="false" onclick="setWorkspaceMode('register')" data-tip="Register: line files up (move, rotate, load or save transforms)" data-key="T" data-key-action="ws.toggle">
             <i data-lucide="move-3d" class="w-3.5 h-3.5"></i><span>Register</span>
+          </button>
+          <button id="wsProcess" type="button" role="tab" aria-selected="false" class="dp-ws-proc-btn hidden" onclick="setWorkspaceMode('process')" data-tip="Processing Tools: run local Apptainer deep-learning methods (FONDUE, RAVEN, GOUHFI, FastSurferVINN, SynthSeg, BISON, microSAM)">
+            <i data-lucide="cpu" class="w-3.5 h-3.5"></i><span>Processing Tools</span>
           </button>
         </div>
       </div>
@@ -320,6 +323,15 @@
       >
         <div id="dpcInsBar" class="dpc-ins-bar dpc-only" role="navigation" aria-label="Inspector tabs"></div>
         <div id="registerGuide" class="dp-guide-note dp-ws-register-only hidden" role="note"></div>
+        <!-- MARVIN 1.6: Processing Tools section (visible only in the Processing Tools tab when launched via terminal launcher) -->
+        <section id="sec_proc" class="dp-sec dp-ws-process-only" data-sec="proc">
+          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('proc')" aria-expanded="true" aria-controls="secBody_proc">
+            <span class="dp-sec-chev">▾</span><span>Processing Tools</span><span id="secInfo_proc" class="dp-sec-info"></span>
+          </button>
+          <div id="secBody_proc" class="dp-sec-body">
+            <div id="procPanelBody" class="dp-sec-stack text-fs11"></div>
+          </div>
+        </section>
         <!-- v5.0d (stage D, WP6, plan 5.6.7) + MARVIN 1.3: Readout card -->
         <section id="sec_cross" class="dp-sec" data-sec="cross">
           <button type="button" class="dp-sec-head" onclick="toggleLeftSection('cross')" aria-expanded="true" aria-controls="dpCrossBody">

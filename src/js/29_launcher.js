@@ -48,7 +48,7 @@
       // tables = number of --lut tables (from /api/ping); roles = per listed file { name, role, reason } (the
       // role used and why, for the Details and tests_v11.js); picture = the --png outcome ("" not asked,
       // "sent", "skipped: <why>", "failed: <why>"); keepAlive = the timer of the keep-alive pings.
-      const launcherUI = { key: "", state: "off", roots: [], files: [], error: "", opened: 0, requests: [], ready: null, png: null, view: false, tables: 0, save: false, roles: [], picture: "", keepAlive: null };
+      const launcherUI = { key: "", state: "off", roots: [], files: [], error: "", opened: 0, requests: [], ready: null, png: null, view: false, tables: 0, save: false, processing: false, hadProcessing: false, roles: [], picture: "", keepAlive: null };
       // MARVIN 1.1: with --png the launcher stops by itself (exit 3) after 120 s without any request.
       // While the page still means to send the picture it asks
       // /api/ping every LAUNCHER_KEEPALIVE_MS, so a long load does not end the launcher.
@@ -81,6 +81,12 @@
         const changed = launcherUI.state !== state || launcherUI.error !== text;
         launcherUI.state = state;
         launcherUI.error = text;
+        if (state !== "on") {
+          // MARVIN 1.6: keep `hadProcessing` intact so the Processing Tools tab never vanishes on a
+          // transient error; instead it stays open with an inline Reconnect button.
+          launcherUI.processing = false;
+          if (typeof procSyncLauncherState === "function") procSyncLauncherState();
+        }
         if (changed) showToast(text);
       }
 
@@ -89,16 +95,28 @@
       // fetch itself failed), "refused" (403 for a wrong key), "http" (another status; text = the
       // launcher's own message). window.fetch is read at each call (the tests replace it to stop the
       // launcher). Every address is kept in launcherUI.requests.
-      async function launcherRequest(route, params = {}, as = "json") {
+      async function launcherRequest(route, params = {}, as = "json", opts = {}) {
         const address = launcherAddress(route, params);
         launcherUI.requests.push(address);
         if (launcherUI.requests.length > LAUNCHER_REQUESTS_KEPT) launcherUI.requests.shift();
         let answer;
-        try {
-          answer = await window.fetch(address, { cache: "no-store" });
-        } catch (err) {
-          launcherFailed("gone", LAUNCHER_GONE_TEXT);
-          return { ok: false, status: 0, code: "gone", text: LAUNCHER_GONE_TEXT };
+        // MARVIN 1.6: when the launcher is already connected, retry transient fetch errors (150 ms, 350 ms)
+        // before declaring the launcher "gone" (protects against HTTP/1.0 socket resets and brief load stalls).
+        // `opts.silentGone` lets callers (e.g. `/api/stat` -> `/api/path_info` ad-blocker fallback) try an
+        // alternate route before marking the entire launcher disconnected.
+        const retryDelaysMs = !opts.noRetry && launcherUI.state === "on" && route !== "/api/ping" ? [150, 350] : [];
+        for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+          try {
+            answer = await window.fetch(address, { cache: "no-store" });
+            break;
+          } catch (err) {
+            if (attempt < retryDelaysMs.length) {
+              await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+              continue;
+            }
+            if (!opts.silentGone) launcherFailed("gone", LAUNCHER_GONE_TEXT);
+            return { ok: false, status: 0, code: "gone", text: LAUNCHER_GONE_TEXT };
+          }
         }
         if (!answer.ok) {
           let message = "";
@@ -152,6 +170,10 @@
         launcherUI.saveCheck = d.save_check === true;
         launcherUI.browse = d.browse === true;
         launcherUI.history = d.history === true;
+        // MARVIN 1.6: Processing Tools tab is enabled strictly when the terminal launcher advertises processing=true.
+        launcherUI.processing = d.processing === true;
+        if (launcherUI.processing) launcherUI.hadProcessing = true;
+        if (typeof procSyncLauncherState === "function") procSyncLauncherState();
         return true;
       }
 
@@ -473,7 +495,13 @@
       //   { code: "outside" | "missing" | "gone" | "error", text }   not given, with the reason
       async function launcherFindPath(path) {
         if (!launcherUI.key || launcherUI.state !== "on") return null;
-        const st = await launcherRequest("/api/stat", { p: path }, "json");
+        // Try `/api/stat` first (MARVIN 1.0+ contract). If a browser privacy/ad-blocker extension
+        // (such as uBlock Origin Lite / EasyPrivacy) intercepts `/api/stat?` locally (`code === "gone"`),
+        // transparently retry via `/api/path_info` before declaring the launcher disconnected.
+        let st = await launcherRequest("/api/stat", { p: path }, "json", { silentGone: true, noRetry: true });
+        if (!st.ok && st.code === "gone") {
+          st = await launcherRequest("/api/path_info", { p: path }, "json");
+        }
         if (!st.ok) return { code: st.code === "gone" || st.code === "refused" ? "gone" : "error", text: st.code === "http" ? st.text : launcherUI.error };
         const info = st.data || {};
         if (!info.ok) {

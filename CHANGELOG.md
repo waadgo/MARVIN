@@ -1,7 +1,62 @@
 # Changelog
 
-Only MARVIN 1.5 is distributed. The earlier versions, under the name MNI DisplayPad and MARVIN 1.0–1.4, are
+Only MARVIN 1.6 is distributed. The earlier versions, under the name MNI DisplayPad and MARVIN 1.0–1.5, are
 described here for reference; their pages are not part of this release.
+
+## MARVIN 1.6 (2026-12-01)
+
+MARVIN 1.5 with a new **Processing Tools** workspace tab (beside Display and Register) for running local
+deep-learning Apptainer/Singularity containers directly on open MRI and `.mnc` microscopy volumes, with
+manual on-demand container management (`marvin --list-tools`, `marvin --download-tools`,
+`marvin --register-tool`, `marvin --tools-dir`), automatic GPU detection (`--nv`) and CPU fallback,
+transparent MINC 1 → MINC 2 conversion, automatic browser-dropped file staging, instant step-by-step chaining,
+one-click **Fine-tune in Display**, and built-in licensing, citations, and provenance.
+
+- **Processing Tools workspace tab (`42_processing.js`, `page.html`, `ui50.css`, `20_ui50.js`, `34_canvasplus.js`, `29_launcher.js`):**
+  - Enabled **by default only when MARVIN is opened from the terminal launcher** (`marvin ...`); completely
+    hidden when `marvin.html` is opened standalone (desktop offline or iPad), leaving Display and Register
+    untouched.
+  - Shares Display's slice viewports, open layer list, and segmentation engine with zero duplicate rendering.
+  - Supports instant multi-step workflows without reopening MARVIN (for example: open MRI → denoise with
+    **FONDUE v1.6** with UI `--axis` & `--batch_size` → **Use as next input** → upsample with **RAVEN v1.6**
+    → segment with **GOUHFI**, **FastSurferVINN**, **SynthSeg**, or **BISON**, or segment `.mnc` microscopy
+    stacks with native **microSAM** or 5-fold **microSAM_neun** → one-click **Fine-tune in Display** to
+    refine masks with Brush/Eraser/Lasso).
+  - Supports processing browser-dropped files automatically (`POST /api/proc/stage_input`, private mode-600
+    session copy cleaned up on exit) and choosing any existing writable workstation output folder (unless
+    `--strict-roots` is passed).
+  - Streams finished outputs directly via `GET /api/proc/output?id=<job_id>&index=<k>` (with `/api/path_info`
+    fallback for pasted paths), preventing browser tracker blockers (e.g. uBlock Origin Lite blocking
+    `/api/stat?`) from causing false disconnects or blocking auto-open.
+  - Displays authors, licence, paper DOI links, and one-click **Copy BibTeX** / **Copy all citations** for
+    every method.
+- **Hybrid, strictly manual container engine (`src/launcher/marvin_open.py` — 7-file updater contract preserved):**
+  - **Zero forced or automatic downloads:** installing or running `marvin` never downloads containers; users
+    explicitly inspect (`marvin --list-tools`), pull from official upstream registries with `yes/no` prompt
+    (`marvin --download-tools [tool ...]`, supports `--dry-run`), or link local `.sif` files already on disk
+    (`marvin --register-tool <tool> <path.sif>`, `marvin --tools-dir <dir>`, `$MARVIN_TOOLS_DIR`).
+  - Covers 8 initial methods: **FONDUE v1.6** (`--axis`, `--batch_size`, intensity range mode, robust rescale,
+    optional custom `.pt`), **RAVEN v1.6** (`--histogram_matching_mode none` enforced, default v1.6 blended
+    per-patch + 2 mm smooth local affine), **GOUHFI** (`docker://mafortin30/gouhfi` + Zenodo weights),
+    **FastSurferVINN** (`docker://deepmi/fastsurfer`, strictly `--seg_only` so no external license key is
+    required), standalone Apache-2.0 **SynthSeg** (`recipes/synthseg_apache.def`), **BISON**, native
+    **microSAM (`.mnc`)** (`recipes/microsam_minc.def` + `recipes/microsam_minc_runner.py` with persistent
+    public weights cache and optional read-only `.pt` checkpoint), and **microSAM_neun (`.mnc`, 5-fold)**
+    (averages all 5 fine-tuned fold UNETR decoder maps sequentially and automatically writes & opens **both**
+    the binary thresholded raw ensemble mask `_raw.mnc` and AIS watershed instance mask `_ais.mnc`).
+  - Runs containers via `subprocess.Popen(..., shell=False)` with `--cleanenv`, `--nv` when an NVIDIA GPU
+    is detected via `nvidia-smi` (automatic CPU fallback otherwise), minimal deduplicated `-B` binds,
+    transparent legacy **MINC 1 (NetCDF) → MINC 2 (HDF5)** conversion (preferring host `mincconvert -2` with
+    verified RAS-preserving in-container Python `nibabel → SimpleITK` fallback, leaving the original MINC 1
+    file untouched and surfacing prominent notices in the UI, live log, and provenance), transparent
+    MINC↔NIfTI bridge for NIfTI-only segmenters, live log streaming (`/api/proc/job`), clean process-group
+    cancel (`/api/proc/cancel`), overwrite guard (covering companion multi-outputs), and private mode-`600`
+    outputs + `.marvin_proc.json` provenance sidecars.
+- **Verification (`src/check_processing.py`, `src/tests_v16.js`, `src/serve.py`):**
+  - Added 77 Python backend/security/CLI/ensemble checks (`check_processing.py`), standalone + launcher-connected
+    offline Chrome E2E tests (`#v16`, `#v16proc` including uBlock Origin Lite compatibility & dual-output
+    `microSAM_neun`), real CPU Apptainer smoke tests on both NIfTI and native MINC 1 inputs, and reproducible
+    open-source recipes under `recipes/`.
 
 ## MARVIN 1.5 (2026-11-27)
 

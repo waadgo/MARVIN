@@ -290,6 +290,132 @@ def launcher15_state(port):
     return module, _launcher15["state"]
 
 
+# MARVIN 1.6: seventh test launcher for #v16proc (tests_v16.js) with an isolated tools config,
+# mock container runtime (zero GPU, stdlib-only), and synthetic input volume in testout/v16_proc/.
+TEST_LAUNCHER16_KEY = "dp-test-launcher-key-v16"
+_launcher16 = {"state": None}
+
+
+def launcher16_state(port):
+    """Build an isolated MARVIN 1.6 LauncherState for offline Processing Tools browser tests (#v16proc)."""
+    module, _ = launcher_state(port)
+    if _launcher16["state"] is None:
+        out_folder = os.path.join(TESTOUT, "v16_proc")
+        if os.path.isdir(out_folder):
+            shutil.rmtree(out_folder, ignore_errors=True)
+        for stale_drop in ("dropped_rB_fondue.nii.gz", "dropped_rB_fondue.nii.gz.marvin_proc.json", "dropped_rB_fondue.marvin_proc.log"):
+            sp = os.path.join(TESTOUT, stale_drop)
+            if os.path.exists(sp):
+                os.remove(sp)
+        os.makedirs(out_folder, exist_ok=True)
+        out_root = os.path.realpath(out_folder)
+        sif_dir = os.path.join(out_root, "containers")
+        os.makedirs(sif_dir, exist_ok=True)
+        td_root = os.path.realpath(TESTDATA)
+        scan_dst = os.path.join(out_root, "rA.nii.gz")
+        shutil.copyfile(os.path.join(td_root, "rA.nii.gz"), scan_dst)
+
+        # Create dummy .sif files for fondue, gouhfi, and microsam_neun (leaving native microsam uninstalled for UI check).
+        fondue_sif = os.path.join(sif_dir, "fondue_v1_6.sif")
+        gouhfi_sif = os.path.join(sif_dir, "gouhfi.sif")
+        neun_sif_dir = os.path.join(out_root, "neun_containers")
+        os.makedirs(neun_sif_dir, exist_ok=True)
+        neun_sif = os.path.join(neun_sif_dir, "microsam_neun_test.sif")
+        weights_dir = os.path.join(out_root, "gouhfi_weights")
+        neun_folds_dir = os.path.join(out_root, "neun_5folds")
+        os.makedirs(weights_dir, exist_ok=True)
+        os.makedirs(neun_folds_dir, exist_ok=True)
+        for fi in range(5):
+            with open(os.path.join(neun_folds_dir, f"fold{fi}_best.pt"), "wb") as fp:
+                fp.write(b"MOCK_NEUN_FOLD_CKPT\n")
+        for p in (fondue_sif, gouhfi_sif, neun_sif):
+            with open(p, "wb") as f:
+                f.write(b"MOCK_SIF_IMAGE_FOR_OFFLINE_TEST\n")
+
+        # Write a stdlib-only mock container executable: copies volume for fondue, writes grid-matched uint8 labels
+        # for gouhfi, and writes BOTH raw binary + AIS watershed MINC label files for microsam_neun.
+        parcels_mnc = os.path.join(td_root, "v11", "parcels.mnc")
+        mock_bin = os.path.join(out_root, "mock_proc_runtime.py")
+        mock_code = (
+            "#!/usr/bin/env python3\n"
+            "import argparse, gzip, os, shutil, struct, sys\n"
+            "p = argparse.ArgumentParser()\n"
+            "p.add_argument('--tool', required=True)\n"
+            "p.add_argument('--sif', required=True)\n"
+            "p.add_argument('--in', dest='inp', required=True)\n"
+            "p.add_argument('--out', required=True)\n"
+            "p.add_argument('--out-raw', dest='out_raw', default='')\n"
+            "p.add_argument('--device', default='cpu')\n"
+            "p.add_argument('--params-json', default='{}')\n"
+            "a = p.parse_args()\n"
+            "print(f'[mock] tool={a.tool} device={a.device}', flush=True)\n"
+            "if a.tool == 'fondue':\n"
+            "    shutil.copyfile(a.inp, a.out)\n"
+            "    print('[mock] denoised volume written', flush=True)\n"
+            "elif a.tool == 'microsam_neun':\n"
+            f"    sample_mnc = {parcels_mnc!r}\n"
+            "    shutil.copyfile(sample_mnc, a.out)\n"
+            "    if a.out_raw:\n"
+            "        shutil.copyfile(sample_mnc, a.out_raw)\n"
+            "    print('[mock] microSAM_neun dual outputs (binary raw + AIS watershed) written', flush=True)\n"
+            "else:\n"
+            "    raw = gzip.open(a.inp, 'rb').read() if a.inp.endswith('.gz') else open(a.inp, 'rb').read()\n"
+            "    hdr = bytearray(raw[:352])\n"
+            "    dims = struct.unpack('<8h', hdr[40:56])\n"
+            "    nx, ny, nz = max(1, dims[1]), max(1, dims[2]), max(1, dims[3])\n"
+            "    # Set datatype=2 (UINT8), bitpix=8, scl_slope=1, scl_inter=0, vox_offset=352.\n"
+            "    struct.pack_into('<hh', hdr, 70, 2, 8)\n"
+            "    struct.pack_into('<fff', hdr, 108, 352.0, 1.0, 0.0)\n"
+            "    vox = bytearray(nx * ny * nz)\n"
+            "    for k in range(nz // 4, max(nz // 4 + 1, 3 * nz // 4)):\n"
+            "        for j in range(ny // 4, max(ny // 4 + 1, 3 * ny // 4)):\n"
+            "            for i in range(nx // 4, max(nx // 4 + 1, 3 * nx // 4)):\n"
+            "                vox[(k * ny + j) * nx + i] = 1 if i < nx // 2 else 2\n"
+            "    payload = bytes(hdr) + bytes(vox)\n"
+            "    if a.out.endswith('.gz'):\n"
+            "        with gzip.open(a.out, 'wb') as outf:\n"
+            "            outf.write(payload)\n"
+            "    else:\n"
+            "        with open(a.out, 'wb') as outf:\n"
+            "            outf.write(payload)\n"
+            "    print(f'[mock] label mask {nx}x{ny}x{nz} written', flush=True)\n"
+        )
+        with open(mock_bin, "w", encoding="utf-8") as mf:
+            mf.write(mock_code)
+        os.chmod(mock_bin, 0o755)
+
+        cfg_path = os.path.join(out_root, "tools.json")
+        with open(cfg_path, "w", encoding="utf-8") as cf:
+            import json
+            json.dump({
+                "version": 1,
+                "search_dirs": [sif_dir],
+                "tools": {
+                    "fondue": {"sif_path": fondue_sif},
+                    "gouhfi": {"sif_path": gouhfi_sif, "weights_dir": weights_dir},
+                    "microsam_neun": {"sif_path": neun_sif, "weights_dir": neun_folds_dir},
+                },
+            }, cf, indent=2)
+
+        os.environ["MARVIN_TOOLS_CONFIG"] = cfg_path
+        os.environ["MARVIN_TOOLS_CACHE"] = sif_dir
+        os.environ["MARVIN_PROC_RUNTIME"] = mock_bin
+        os.environ["MARVIN_PROC_FAKE_GPU"] = '[{"index":0,"name":"Mock RTX 4090","memory_total_mib":24564,"memory_free_mib":22000,"utilization_pct":3}]'
+
+        state = module.LauncherState(
+            files=[module.ServedFile(0, scan_dst, scan_dst, "rA.nii.gz", os.path.getsize(scan_dst))],
+            roots=[module.ServedRoot(out_root, out_root), module.ServedRoot(td_root, td_root)],
+            key=TEST_LAUNCHER16_KEY,
+            page_path=os.path.join(BUILD, "test.html"),
+            port=port,
+            wsl=False,
+            allow_processing=True,
+            proc_tools_dirs=[sif_dir],
+        )
+        _launcher16["state"] = state
+    return module, _launcher16["state"]
+
+
 def launcher_state(port):
     """The launcher module and its LauncherState for this server, made at the first /api request.
 
@@ -348,6 +474,8 @@ class H(SimpleHTTPRequestHandler):
             module, state = launcher14_state(port)
         elif query_key == TEST_LAUNCHER15_KEY:
             module, state = launcher15_state(port)
+        elif query_key == TEST_LAUNCHER16_KEY:
+            module, state = launcher16_state(port)
         else:
             module, state = launcher_state(port)
         # MARVIN 1.1: POST /api/png reads its body through respond()'s read_body, after its checks. The bytes
@@ -398,6 +526,10 @@ class H(SimpleHTTPRequestHandler):
         if u.path == "/test.html" and (parse_qs(u.query).get("launcher") or [""])[0] == TEST_LAUNCHER15_KEY:
             if (parse_qs(u.query).get("fresh") or ["1"])[0] == "1":
                 _launcher15["state"] = None
+        # MARVIN 1.6: the v16proc suite's page is loaded: fresh seventh launcher with mock container runtime
+        if u.path == "/test.html" and (parse_qs(u.query).get("launcher") or [""])[0] == TEST_LAUNCHER16_KEY:
+            if (parse_qs(u.query).get("fresh") or ["1"])[0] == "1":
+                _launcher16["state"] = None
         if u.path == "/wait":
             try:
                 ms = int((parse_qs(u.query).get("ms") or ["0"])[0])

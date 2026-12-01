@@ -2,8 +2,8 @@ cff-version: 1.2.0
 message: "If you use MARVIN, please cite it as below."
 type: software
 title: "MARVIN: Walter's MAgnetic Resonance images Visualization INterface"
-version: "1.5"
-date-released: 2026-11-27
+version: "1.6"
+date-released: 2026-12-01
 license: MIT
 repository-code: "https://github.com/waadgo/MARVIN"
 authors:
@@ -12,20 +12,19 @@ authors:
     affiliation: "VANDAlab and AGINGlab – Douglas Mental Health University Institute"
     email: walter.adamegonzalez@mail.mcgill.ca
 abstract: >-
-  MARVIN 1.5 separates Display tag points (Tags_for_MarvinDisplay.tag, visible
-  2D slice labels, draggable with auto-save) from Register landmark pairs
-  (Landmarks_for_MarvinRegister.tag), adds post-edit atomic disk checkpoints
-  with persisted Undo/Redo history across Continue, displays live movement and
-  thin-plate spline warps directly inside the moving volume's own Register
-  column (with a Moved/Native toggle), supports simultaneous N-volume opacity
-  overlays in Merged with clear Active Moving identification, fixes right-menu
-  per-file opacity sliders across Display and Register, and introduces
-  always-visible high-contrast Inspector accordion headers with sticky
-  Collapse all / Show all controls. It is a
-  neuroimaging viewer and segmentation tool in one HTML file, for the iPad with
-  Apple Pencil and desktop browsers. It reads and writes NIfTI and MINC
-  volumes, label maps with colour tables and affine transforms (MINC,
-  FreeSurfer, ITK/ANTs, FSL), and works offline.
+  MARVIN 1.6 adds a dedicated Processing Tools workspace tab (alongside Display
+  and Register, enabled only when launched via the terminal launcher) for
+  running local GPU/CPU Apptainer/Singularity deep-learning containers directly
+  on open MRI and MINC microscopy volumes (FONDUE v1.6, RAVEN v1.6, GOUHFI,
+  FastSurferVINN --seg_only, standalone Apache-2.0 SynthSeg, BISON, native
+  microSAM, and 5-fold microSAM_neun outputting both binary raw ensemble and
+  AIS watershed masks), with manual on-demand container management, transparent
+  MINC 1 to MINC 2 conversion, automatic output loading, instant pipeline
+  chaining, one-click Fine-tune in Display, and full provenance and BibTeX
+  attribution. It is a neuroimaging viewer and segmentation tool in one HTML
+  file, for the iPad with Apple Pencil and desktop browsers. It reads and
+  writes NIfTI and MINC volumes, label maps with colour tables and affine
+  transforms (MINC, FreeSurfer, ITK/ANTs, FSL), and works offline.
 keywords:
   - neuroimaging
   - segmentation

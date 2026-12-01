@@ -29,16 +29,17 @@
       // workspaces that have it (the same as the section's dp-ws-*-only class), left = the name of the
       // section in 18_leftbar.js (fold state), when it is one of 5.0c's six.
       const DPC_CARDS = [
-        { id: "cross", title: "At the crosshair", sec: "sec_cross", ws: ["display", "register"], left: "cross" },
-        { id: "files", title: "Files", sec: "sec_files", ws: ["display", "register"], left: "files" },
-        { id: "vis", title: "Colour", sec: "sec_vis", ws: ["display", "register"], left: "vis" },
+        { id: "proc", title: "Processing Tools", sec: "sec_proc", ws: ["process"], left: "proc" },
+        { id: "cross", title: "At the crosshair", sec: "sec_cross", ws: ["display", "register", "process"], left: "cross" },
+        { id: "files", title: "Files", sec: "sec_files", ws: ["display", "register", "process"], left: "files" },
+        { id: "vis", title: "Colour", sec: "sec_vis", ws: ["display", "register", "process"], left: "vis" },
         { id: "labels", title: "Labels", sec: "sec_labels", ws: ["display"], left: "labels" },
         { id: "seg", title: "Segmentation", sec: "sec_seg", ws: ["display"], left: "seg" },
         { id: "lm", title: "Landmarks", sec: "sec_lm", ws: ["register"], left: "lm" },
         { id: "xfm", title: "Numbers", sec: "sec_xfm", ws: ["register"], left: "xfm" },
         { id: "rec", title: "Steps", sec: "sec_rec", ws: ["display", "register"], left: "rec" },
       ];
-      // MARVIN 1.3: Inspector tab groups per workspace (Readout stays pinned on top)
+      // MARVIN 1.3 / 1.6: Inspector tab groups per workspace (Readout stays pinned on top)
       const DPC_INS_TABS = {
         display: [
           { id: "files", label: "Files", cards: ["files"] },
@@ -52,11 +53,23 @@
           { id: "lm", label: "Landmarks", cards: ["lm"] },
           { id: "rec", label: "Steps", cards: ["rec"] },
         ],
+        process: [
+          { id: "proc", label: "Processing", cards: ["proc"] },
+          { id: "files", label: "Files", cards: ["files"] },
+          { id: "vis", label: "Colour", cards: ["vis"] },
+        ],
       };
       const DPC_ICO_HIDE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/><polyline points="10 9 13 12 10 15"/></svg>`;
       // register.cardSlots (step 11 extra): the slots (#1 = 1) whose column colour card is pinned with its
       // own pin (24_register.js regStoreCardPins / regRestoreCardPins)
-      const dpcLayout = { display: { pins: [], insTab: "files" }, register: { pins: [], insTab: "files", columnColour: false, cardSlots: [] }, keys: true, dockHidden: false, insAll: false };
+      const dpcLayout = {
+        display: { pins: [], insTab: "files" },
+        register: { pins: [], insTab: "files", columnColour: false, cardSlots: [] },
+        process: { pins: ["proc", "files"], insTab: "proc" },
+        keys: true,
+        dockHidden: false,
+        insAll: false,
+      };
       // pop: the card open as a pop-over (its id) and the element it was opened from; slot: the comment node
       // that keeps the card's place in the dock while it is in the pop-over host
       const dpc = { pop: null, popFrom: null, slot: null, chipSig: "", showOpen: false, bound: false, drawerOpen: false, drawerMode: false };
@@ -72,11 +85,12 @@
           s = null; // private window or blocked storage: the first state below
         }
         if (s && typeof s === "object") {
-          for (const ws of ["display", "register"]) {
-            const p = s[ws] && Array.isArray(s[ws].pins) ? s[ws].pins : [];
+          for (const ws of ["display", "register", "process"]) {
+            const p = s[ws] && Array.isArray(s[ws].pins) ? s[ws].pins : ws === "process" ? ["proc", "files"] : [];
             dpcLayout[ws].pins = p.filter((id) => DPC_CARDS.some((c) => c.id === id && c.ws.includes(ws)));
-            const t = s[ws] && typeof s[ws].insTab === "string" ? s[ws].insTab : "files";
-            dpcLayout[ws].insTab = DPC_INS_TABS[ws].some((x) => x.id === t) ? t : "files";
+            const defTab = ws === "process" ? "proc" : "files";
+            const t = s[ws] && typeof s[ws].insTab === "string" ? s[ws].insTab : defTab;
+            dpcLayout[ws].insTab = DPC_INS_TABS[ws].some((x) => x.id === t) ? t : defTab;
           }
           dpcLayout.register.columnColour = !!(s.register && s.register.columnColour);
           const slots = s.register && Array.isArray(s.register.cardSlots) ? s.register.cardSlots : [];
@@ -103,9 +117,11 @@
       }
 
       // ---------- cards and pins ----------
-      // the workspace the page shows now ("display" | "register")
+      // the workspace the page shows now ("display" | "register" | "process")
       function dpcWs() {
-        return typeof ui50 === "object" && ui50.ws === "register" ? "register" : "display";
+        if (typeof ui50 === "object" && ui50.ws === "register") return "register";
+        if (typeof ui50 === "object" && ui50.ws === "process") return "process";
+        return "display";
       }
       function dpcCard(id) {
         return DPC_CARDS.find((c) => c.id === id) || null;
@@ -460,7 +476,7 @@
         const ws = dpcWs();
         const row = (act, on, text, note = "") =>
           `<button type="button" class="dpc-chkrow" role="menuitemcheckbox" aria-checked="${on}" data-dpc-show="${act}"><span class="dpc-chk"></span><span>${text}</span>${note ? `<span class="dpc-faint">${note}</span>` : ""}</button>`;
-        let html = `<div class="dpc-menu-title">Show <span class="dpc-faint">· ${ws === "register" ? "Register" : "Display"}</span></div>`;
+        let html = `<div class="dpc-menu-title">Show <span class="dpc-faint">· ${ws === "register" ? "Register" : ws === "process" ? "Processing Tools" : "Display"}</span></div>`;
         for (const c of dpcCardsOf(ws)) html += row(`card:${c.id}`, dpcPinned(c.id, ws), c.title);
         if (ws === "register") html += row("columnColour", dpcLayout.register.columnColour, "Colour per column");
         html += `<div class="dpc-hsep" style="width:100%"></div>`;

@@ -40,8 +40,20 @@ marvin                                   # open MARVIN, then choose files in it
 marvin scan.mnc labels.mnc               # open these files
 marvin -v T1.mgz -l aseg.mgz --lut FreeSurferColorLUT.txt --opacity 0.4
 marvin --list subjects.csv               # the files of a .csv or .txt list
+marvin --list-tools                      # show optional local deep-learning tools & status
+marvin --download-tools gouhfi           # manually pull an official container (asks yes/no)
+marvin --register-tool fondue /path/to/fondue_v1_6.sif
+marvin --tools-dir /path/to/containers scan.mnc
 marvin --help                            # all options
 ```
+
+### Processing Tools (MARVIN 1.6, optional & on-demand)
+
+When launched from the terminal (`marvin`), MARVIN enables a **Processing Tools** tab alongside Display and Register
+(disable with `--no-processing`). Containers are **never downloaded automatically**: use `marvin --list-tools`,
+`marvin --download-tools [tool ...]` (with explicit yes/no confirmation and `--dry-run`), or
+`marvin --register-tool <tool> <path.sif>` to link containers already on disk. Runs execute locally via Apptainer or
+Singularity using the GPU (`--nv`) when available, with automatic CPU fallback.
 
 The files go only to your own browser: `marvin` starts a small web server on this computer only
 (127.0.0.1) with a random key, and nothing is uploaded.

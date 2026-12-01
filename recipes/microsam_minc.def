@@ -1,0 +1,65 @@
+Bootstrap: docker
+From: pytorch/pytorch:2.4.1-cuda12.1-cudnn9-runtime
+
+# Reproducible Apptainer recipe for MARVIN 1.6 Processing Tools: microSAM (.mnc).
+#
+# Licensing & privacy:
+#   - micro-sam (computational-cell-analytics/micro-sam): MIT License
+#   - Meta Segment Anything (SAM): Apache License 2.0
+#   - SimpleITK: Apache License 2.0
+#   - MARVIN microsam_minc_runner.py wrapper: MIT License
+#   - NVIDIA CUDA runtime in base image: governed by NVIDIA Deep Learning Container / CUDA EULA.
+#   - NO private or unpublished fine-tuned weights are embedded in this image. Pass any local
+#     checkpoint at runtime with `--checkpoint /path/to/best.pt` (mounted read-only).
+#
+# Build locally:
+#   apptainer build --fakeroot ~/.cache/marvin/containers/microsam_minc.sif recipes/microsam_minc.def
+#   marvin --register-tool microsam ~/.cache/marvin/containers/microsam_minc.sif
+
+%labels
+    Author Walter Adame-Gonzalez
+    Image microsam_minc
+    ToolLicense MIT (micro-sam) + Apache-2.0 (Meta SAM)
+    Citation "Archit et al., Nature Methods 2025, doi:10.1038/s41592-024-02580-4"
+
+%help
+    MARVIN 1.6 container for native micro-sam AND 5-fold microSAM_neun ensemble segmentation on
+    MINC (.mnc) microscopy volumes. Supports public micro-sam models (vit_b_lm, vit_l_lm, vit_t_lm),
+    single local checkpoints (--checkpoint), and 5-fold ensembles (--checkpoints / --folds_dir)
+    writing both the binary thresholded raw ensemble (--out_raw_name) and AIS watershed (--out_name).
+
+    Usage (native microSAM):
+      apptainer run --nv --cleanenv microsam_minc.sif \
+        --in_name input.mnc --out_name output_microsam.mnc \
+        --model_type vit_b_lm --plane_mode middle --scale 0.5 [--checkpoint /path/to/best.pt]
+
+    Usage (5-fold microSAM_neun ensemble):
+      apptainer run --nv --cleanenv microsam_minc.sif \
+        --in_name input.mnc --out_name output_microsam_neun_ais.mnc \
+        --out_raw_name output_microsam_neun_raw.mnc \
+        --model_type vit_b_lm --plane_mode middle --scale 0.5 --folds_dir /path/to/5folds
+
+%files
+    recipes/microsam_minc_runner.py /opt/marvin_microsam/microsam_minc_runner.py
+
+%environment
+    export PYTHONNOUSERSITE=1
+    export MPLBACKEND=Agg
+    export MICROSAM_CACHEDIR="${TMPDIR:-/tmp}/microsam_cache"
+
+%post
+    set -eux
+    apt-get update && apt-get install -y --no-install-recommends git ca-certificates libgl1 libglib2.0-0 \
+        && rm -rf /var/lib/apt/lists/*
+    python3 -m pip install --no-cache-dir \
+        "SimpleITK>=2.4.0" \
+        "nibabel>=5.0" \
+        "numpy>=1.26,<2.0" \
+        "Pillow>=10.0" \
+        "scikit-image>=0.22" \
+        "micro-sam"
+    chmod 755 /opt/marvin_microsam/microsam_minc_runner.py
+    python3 /opt/marvin_microsam/microsam_minc_runner.py --help > /dev/null
+
+%runscript
+    exec python3 -s -B /opt/marvin_microsam/microsam_minc_runner.py "$@"

@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
     <title>
-      MARVIN v1.5 — Neuroimaging & Segmentation Workstation
+      MARVIN v1.6 — Neuroimaging & Segmentation Workstation
     </title>
     <!-- Theme colours as CSS variables (themes.py); the Tailwind CSS itself is at the end of <head> -->
     <style id="dpThemes">
@@ -9768,8 +9768,106 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
       body.dp-has-seg .dp-noseg-only,
       body[data-ws="register"] .dp-ws-display-only,
       body:not([data-ws="register"]) .dp-ws-register-only,
+      body:not([data-ws="process"]) .dp-ws-process-only,
       body:not(.dp-touch) .dp-touch-only {
         display: none !important;
+      }
+      /* MARVIN 1.6: Processing Tools tab styling (shares Display viewports; wider comfortable dock when active) */
+      .dp-proc-card {
+        border: 1px solid rgb(var(--b-slate-700));
+        border-radius: 9px;
+        background: rgb(var(--c-slate-900) / 0.75);
+        padding: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+      .dp-proc-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        padding: 1px 6px;
+        border-radius: 999px;
+        font-size: calc(10px * var(--ts, 1));
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .dp-proc-badge-ok {
+        background: rgb(16 185 129 / 0.16);
+        color: rgb(110 231 183);
+        border: 1px solid rgb(16 185 129 / 0.45);
+      }
+      .dp-proc-badge-warn {
+        background: rgb(245 158 11 / 0.16);
+        color: rgb(252 211 77);
+        border: 1px solid rgb(245 158 11 / 0.45);
+      }
+      .dp-proc-badge-off {
+        background: rgb(var(--c-slate-800));
+        color: rgb(var(--t-slate-400));
+        border: 1px solid rgb(var(--b-slate-700));
+      }
+      .dp-proc-badge-err {
+        background: rgb(244 63 94 / 0.16);
+        color: rgb(253 164 175);
+        border: 1px solid rgb(244 63 94 / 0.45);
+      }
+      .dp-proc-log {
+        max-height: 180px;
+        overflow-y: auto;
+        padding: 6px 8px;
+        border-radius: 6px;
+        background: rgb(var(--c-slate-950));
+        border: 1px solid rgb(var(--b-slate-800));
+        font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+        font-size: calc(10px * var(--ts, 1));
+        line-height: 1.35;
+        color: rgb(var(--t-slate-200));
+        white-space: pre-wrap;
+        word-break: break-word;
+        user-select: text;
+      }
+      .dp-proc-cmd {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        padding: 4px 6px;
+        border-radius: 6px;
+        background: rgb(var(--c-slate-950));
+        border: 1px solid rgb(var(--b-slate-800));
+        font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+        font-size: calc(10px * var(--ts, 1));
+        color: rgb(var(--t-sky-300));
+        user-select: text;
+        word-break: break-all;
+      }
+      .dp-proc-toollist {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .dp-proc-toolbtn {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        width: 100%;
+        text-align: left;
+        padding: 5px 7px;
+        border-radius: 7px;
+        border: 1px solid rgb(var(--b-slate-800));
+        background: rgb(var(--c-slate-950) / 0.65);
+        color: rgb(var(--t-slate-200));
+        cursor: pointer;
+      }
+      .dp-proc-toolbtn:hover {
+        border-color: rgb(var(--b-sky-500) / 0.55);
+      }
+      .dp-proc-toolbtn.dp-on {
+        background: rgb(var(--c-sky-500) / 0.18);
+        border-color: rgb(var(--b-sky-400) / 0.7);
+        color: rgb(var(--t-sky-100));
       }
       body[data-ws="register"] #labelsBar {
         display: none !important;
@@ -9824,6 +9922,9 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
         font-size: calc(12px * var(--ts, 1));
         font-weight: 600;
         white-space: nowrap;
+      }
+      .dp-ws-switch button.hidden {
+        display: none !important;
       }
       .dp-ws-switch button:hover {
         color: rgb(var(--t-slate-100));
@@ -12110,6 +12211,10 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
         max-width: calc(50% - 112px);
         flex: 0 1 auto;
       }
+      /* MARVIN 1.6: reserve extra centre space when the 3-tab switcher (Display | Register | Processing Tools) is shown */
+      body.dp-mouse.dp-has-proc #dpTopbar {
+        max-width: calc(50% - 182px);
+      }
       body.dp-mouse .dp-top-actions {
         order: 3;
       }
@@ -14044,7 +14149,7 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
     modern-normalize (MIT License; Copyright (c) Nicolas Gallagher, Jonathan Neal, Sindre Sorhus).
     Full licence texts: About tab and THIRD_PARTY_NOTICES.md. */
 *,:after,:before{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgba(59,130,246,.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }
-/*! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com*/*,:after,:before{box-sizing:border-box;border:0 solid #e5e7eb}:after,:before{--tw-content:""}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;-o-tab-size:4;tab-size:4;font-family:ui-sans-serif,system-ui,sans-serif,Apple Color Emoji,Segoe UI Emoji,Segoe UI Symbol,Noto Color Emoji;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,Liberation Mono,Courier New,monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0}fieldset,legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::-moz-placeholder,textarea::-moz-placeholder{opacity:1;color:#9ca3af}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.container{width:100%}@media (min-width:640px){.container{max-width:640px}}@media (min-width:768px){.container{max-width:768px}}@media (min-width:1024px){.container{max-width:1024px}}@media (min-width:1280px){.container{max-width:1280px}}@media (min-width:1536px){.container{max-width:1536px}}.pointer-events-none{pointer-events:none}.\!visible{visibility:visible!important}.visible{visibility:visible}.collapse{visibility:collapse}.static{position:static}.\!fixed{position:fixed!important}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.sticky{position:sticky}.inset-0{inset:0}.bottom-0{bottom:0}.bottom-2{bottom:.5rem}.left-1\/2{left:50%}.left-2{left:.5rem}.top-14{top:3.5rem}.z-10{z-index:10}.z-20{z-index:20}.z-30{z-index:30}.z-40{z-index:40}.z-50{z-index:50}.z-\[55\]{z-index:55}.z-\[58\]{z-index:58}.z-\[60\]{z-index:60}.z-\[65\]{z-index:65}.mx-1{margin-left:.25rem;margin-right:.25rem}.mb-1{margin-bottom:.25rem}.mb-3{margin-bottom:.75rem}.ml-1{margin-left:.25rem}.ml-2{margin-left:.5rem}.ml-auto{margin-left:auto}.mr-1{margin-right:.25rem}.mt-0\.5{margin-top:.125rem}.mt-1{margin-top:.25rem}.mt-2{margin-top:.5rem}.mt-3{margin-top:.75rem}.\!block{display:block!important}.block{display:block}.inline-block{display:inline-block}.inline{display:inline}.flex{display:flex}.inline-flex{display:inline-flex}.table{display:table}.\!grid{display:grid!important}.grid{display:grid}.contents{display:contents}.hidden{display:none}.h-2{height:.5rem}.h-2\.5{height:.625rem}.h-3{height:.75rem}.h-3\.5{height:.875rem}.h-32{height:8rem}.h-4{height:1rem}.h-6{height:1.5rem}.h-7{height:1.75rem}.h-8{height:2rem}.h-full{height:100%}.h-screen{height:100vh}.max-h-28{max-height:7rem}.max-h-44{max-height:11rem}.max-h-64{max-height:16rem}.max-h-\[90vh\]{max-height:90vh}.max-h-\[92vh\]{max-height:92vh}.min-h-0{min-height:0}.w-10{width:2.5rem}.w-12{width:3rem}.w-14{width:3.5rem}.w-16{width:4rem}.w-2{width:.5rem}.w-2\.5{width:.625rem}.w-20{width:5rem}.w-24{width:6rem}.w-3{width:.75rem}.w-3\.5{width:.875rem}.w-36{width:9rem}.w-4{width:1rem}.w-40{width:10rem}.w-48{width:12rem}.w-6{width:1.5rem}.w-72{width:18rem}.w-full{width:100%}.w-max{width:-moz-max-content;width:max-content}.w-screen{width:100vw}.min-w-0{min-width:0}.min-w-\[12rem\]{min-width:12rem}.max-w-2xl{max-width:42rem}.max-w-3xl{max-width:48rem}.max-w-4xl{max-width:56rem}.max-w-5xl{max-width:64rem}.max-w-\[11rem\]{max-width:11rem}.max-w-\[16rem\]{max-width:16rem}.max-w-\[7\.5rem\]{max-width:7.5rem}.max-w-\[9\.5rem\]{max-width:9.5rem}.max-w-\[92vw\]{max-width:92vw}.max-w-full{max-width:100%}.max-w-md{max-width:28rem}.max-w-xl{max-width:36rem}.flex-1{flex:1 1 0%}.flex-shrink,.shrink{flex-shrink:1}.shrink-0{flex-shrink:0}.grow{flex-grow:1}.border-collapse{border-collapse:collapse}.-translate-x-1\/2{--tw-translate-x:-50%}.-translate-x-1\/2,.transform{transform:translate(var(--tw-translate-x),var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@keyframes spin{to{transform:rotate(1turn)}}.animate-spin{animation:spin 1s linear infinite}.cursor-ns-resize{cursor:ns-resize}.cursor-pointer{cursor:pointer}.select-none{-webkit-user-select:none;-moz-user-select:none;user-select:none}.resize{resize:both}.columns-3{-moz-columns:3;column-count:3}.grid-cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-cols-\[8\.5rem_1fr\]{grid-template-columns:8.5rem 1fr}.grid-cols-\[auto_1fr\]{grid-template-columns:auto 1fr}.grid-rows-2{grid-template-rows:repeat(2,minmax(0,1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-center{align-items:center}.items-baseline{align-items:baseline}.items-stretch{align-items:stretch}.justify-end{justify-content:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1{gap:.25rem}.gap-1\.5{gap:.375rem}.gap-2{gap:.5rem}.gap-2\.5{gap:.625rem}.gap-3{gap:.75rem}.gap-x-2{-moz-column-gap:.5rem;column-gap:.5rem}.gap-x-3{-moz-column-gap:.75rem;column-gap:.75rem}.gap-x-4{-moz-column-gap:1rem;column-gap:1rem}.gap-x-5{-moz-column-gap:1.25rem;column-gap:1.25rem}.gap-y-1{row-gap:.25rem}.gap-y-1\.5{row-gap:.375rem}.gap-y-2{row-gap:.5rem}.gap-y-2\.5{row-gap:.625rem}.space-y-1>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.25rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.25rem*var(--tw-space-y-reverse))}.space-y-1\.5>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.375rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.375rem*var(--tw-space-y-reverse))}.space-y-2>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.5rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.5rem*var(--tw-space-y-reverse))}.space-y-2\.5>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.625rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.625rem*var(--tw-space-y-reverse))}.space-y-3>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.75rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.75rem*var(--tw-space-y-reverse))}.space-y-4>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem*var(--tw-space-y-reverse))}.self-start{align-self:flex-start}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis}.truncate,.whitespace-nowrap{white-space:nowrap}.whitespace-pre-wrap{white-space:pre-wrap}.break-all{word-break:break-all}.rounded{border-radius:.25rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:.5rem}.rounded-md{border-radius:.375rem}.rounded-xl{border-radius:.75rem}.border{border-width:1px}.border-2{border-width:2px}.border-b{border-bottom-width:1px}.border-l{border-left-width:1px}.border-t{border-top-width:1px}.border-dashed{border-style:dashed}.border-amber-500\/30{border-color:rgb(var(--b-amber-500)/.3)}.border-amber-500\/50{border-color:rgb(var(--b-amber-500)/.5)}.border-emerald-500\/30{border-color:rgb(var(--b-emerald-500)/.3)}.border-emerald-500\/40{border-color:rgb(var(--b-emerald-500)/.4)}.border-fuchsia-500\/40{border-color:rgb(var(--b-fuchsia-500)/.4)}.border-indigo-500\/40{border-color:rgb(var(--b-indigo-500)/.4)}.border-rose-500\/30{border-color:rgb(var(--b-rose-500)/.3)}.border-rose-500\/40{border-color:rgb(var(--b-rose-500)/.4)}.border-rose-800\/70{border-color:rgb(var(--b-rose-800)/.7)}.border-sky-400\/70{border-color:rgb(var(--b-sky-400)/.7)}.border-sky-500\/30{border-color:rgb(var(--b-sky-500)/.3)}.border-sky-500\/40{border-color:rgb(var(--b-sky-500)/.4)}.border-sky-700{--tw-border-opacity:1;border-color:rgb(var(--b-sky-700)/var(--tw-border-opacity,1))}.border-slate-700{--tw-border-opacity:1;border-color:rgb(var(--b-slate-700)/var(--tw-border-opacity,1))}.border-slate-800{--tw-border-opacity:1;border-color:rgb(var(--b-slate-800)/var(--tw-border-opacity,1))}.border-slate-800\/80{border-color:rgb(var(--b-slate-800)/.8)}.border-slate-800\/90{border-color:rgb(var(--b-slate-800)/.9)}.border-teal-800\/60{border-color:rgb(var(--b-teal-800)/.6)}.bg-amber-500\/15{background-color:rgb(var(--c-amber-500)/.15)}.bg-amber-950\/95{background-color:rgb(var(--c-amber-950)/.95)}.bg-emerald-400{--tw-bg-opacity:1;background-color:rgb(var(--c-emerald-400)/var(--tw-bg-opacity,1))}.bg-emerald-500{--tw-bg-opacity:1;background-color:rgb(var(--c-emerald-500)/var(--tw-bg-opacity,1))}.bg-emerald-500\/20{background-color:rgb(var(--c-emerald-500)/.2)}.bg-fuchsia-500\/15{background-color:rgb(var(--c-fuchsia-500)/.15)}.bg-fuchsia-500\/20{background-color:rgb(var(--c-fuchsia-500)/.2)}.bg-indigo-500\/20{background-color:rgb(var(--c-indigo-500)/.2)}.bg-ink-app{--tw-bg-opacity:1;background-color:rgb(var(--c-ink-app)/var(--tw-bg-opacity,1))}.bg-ink-bar{--tw-bg-opacity:1;background-color:rgb(var(--c-ink-bar)/var(--tw-bg-opacity,1))}.bg-ink-side{--tw-bg-opacity:1;background-color:rgb(var(--c-ink-side)/var(--tw-bg-opacity,1))}.bg-ink-well{--tw-bg-opacity:1;background-color:rgb(var(--c-ink-well)/var(--tw-bg-opacity,1))}.bg-rose-400{--tw-bg-opacity:1;background-color:rgb(var(--c-rose-400)/var(--tw-bg-opacity,1))}.bg-rose-500\/20{background-color:rgb(var(--c-rose-500)/.2)}.bg-rose-950\/50{background-color:rgb(var(--c-rose-950)/.5)}.bg-sky-400{--tw-bg-opacity:1;background-color:rgb(var(--c-sky-400)/var(--tw-bg-opacity,1))}.bg-sky-500\/15{background-color:rgb(var(--c-sky-500)/.15)}.bg-sky-500\/20{background-color:rgb(var(--c-sky-500)/.2)}.bg-sky-500\/25{background-color:rgb(var(--c-sky-500)/.25)}.bg-slate-800{--tw-bg-opacity:1;background-color:rgb(var(--c-slate-800)/var(--tw-bg-opacity,1))}.bg-slate-900{--tw-bg-opacity:1;background-color:rgb(var(--c-slate-900)/var(--tw-bg-opacity,1))}.bg-slate-900\/70{background-color:rgb(var(--c-slate-900)/.7)}.bg-slate-900\/90{background-color:rgb(var(--c-slate-900)/.9)}.bg-slate-900\/95{background-color:rgb(var(--c-slate-900)/.95)}.bg-slate-950{--tw-bg-opacity:1;background-color:rgb(var(--c-slate-950)/var(--tw-bg-opacity,1))}.bg-slate-950\/60{background-color:rgb(var(--c-slate-950)/.6)}.bg-slate-950\/75{background-color:rgb(var(--c-slate-950)/.75)}.bg-slate-950\/90{background-color:rgb(var(--c-slate-950)/.9)}.bg-transparent{background-color:transparent}.p-0\.5{padding:.125rem}.p-1{padding:.25rem}.p-1\.5{padding:.375rem}.p-2{padding:.5rem}.p-2\.5{padding:.625rem}.p-3{padding:.75rem}.p-3\.5{padding:.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.px-1\.5{padding-left:.375rem;padding-right:.375rem}.px-2{padding-left:.5rem;padding-right:.5rem}.px-2\.5{padding-left:.625rem;padding-right:.625rem}.px-3{padding-left:.75rem;padding-right:.75rem}.px-4{padding-left:1rem;padding-right:1rem}.px-5{padding-left:1.25rem;padding-right:1.25rem}.py-0{padding-top:0;padding-bottom:0}.py-0\.5{padding-top:.125rem;padding-bottom:.125rem}.py-1{padding-top:.25rem;padding-bottom:.25rem}.py-1\.5{padding-top:.375rem;padding-bottom:.375rem}.py-2\.5{padding-top:.625rem;padding-bottom:.625rem}.py-3{padding-top:.75rem;padding-bottom:.75rem}.py-4{padding-top:1rem;padding-bottom:1rem}.pb-1{padding-bottom:.25rem}.pb-2{padding-bottom:.5rem}.pb-2\.5{padding-bottom:.625rem}.pl-2{padding-left:.5rem}.pl-6{padding-left:1.5rem}.pt-0\.5{padding-top:.125rem}.pt-1{padding-top:.25rem}.pt-2{padding-top:.5rem}.pt-2\.5{padding-top:.625rem}.pt-3{padding-top:.75rem}.text-left{text-align:left}.text-center{text-align:center}.text-right{text-align:right}.text-fs10{font-size:calc(10px*var(--ts, 1))}.text-fs11{font-size:calc(11px*var(--ts, 1))}.text-sm{font-size:calc(.875rem*var(--ts, 1));line-height:calc(1.25rem*var(--ts, 1))}.text-xs{font-size:calc(.75rem*var(--ts, 1));line-height:calc(1rem*var(--ts, 1))}.font-bold{font-weight:700}.font-medium{font-weight:500}.font-normal{font-weight:400}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.italic{font-style:italic}.leading-relaxed{line-height:1.625}.leading-tight{line-height:1.25}.text-amber-100{--tw-text-opacity:1;color:rgb(var(--t-amber-100)/var(--tw-text-opacity,1))}.text-amber-200{--tw-text-opacity:1;color:rgb(var(--t-amber-200)/var(--tw-text-opacity,1))}.text-amber-300{--tw-text-opacity:1;color:rgb(var(--t-amber-300)/var(--tw-text-opacity,1))}.text-amber-300\/90{color:rgb(var(--t-amber-300)/.9)}.text-amber-400{--tw-text-opacity:1;color:rgb(var(--t-amber-400)/var(--tw-text-opacity,1))}.text-cyan-300{--tw-text-opacity:1;color:rgb(var(--t-cyan-300)/var(--tw-text-opacity,1))}.text-cyan-400{--tw-text-opacity:1;color:rgb(var(--t-cyan-400)/var(--tw-text-opacity,1))}.text-emerald-300{--tw-text-opacity:1;color:rgb(var(--t-emerald-300)/var(--tw-text-opacity,1))}.text-emerald-400{--tw-text-opacity:1;color:rgb(var(--t-emerald-400)/var(--tw-text-opacity,1))}.text-fuchsia-200{--tw-text-opacity:1;color:rgb(var(--t-fuchsia-200)/var(--tw-text-opacity,1))}.text-fuchsia-300{--tw-text-opacity:1;color:rgb(var(--t-fuchsia-300)/var(--tw-text-opacity,1))}.text-indigo-300{--tw-text-opacity:1;color:rgb(var(--t-indigo-300)/var(--tw-text-opacity,1))}.text-pink-300{--tw-text-opacity:1;color:rgb(var(--t-pink-300)/var(--tw-text-opacity,1))}.text-rose-300{--tw-text-opacity:1;color:rgb(var(--t-rose-300)/var(--tw-text-opacity,1))}.text-sky-300{--tw-text-opacity:1;color:rgb(var(--t-sky-300)/var(--tw-text-opacity,1))}.text-sky-400{--tw-text-opacity:1;color:rgb(var(--t-sky-400)/var(--tw-text-opacity,1))}.text-slate-100{--tw-text-opacity:1;color:rgb(var(--t-slate-100)/var(--tw-text-opacity,1))}.text-slate-200{--tw-text-opacity:1;color:rgb(var(--t-slate-200)/var(--tw-text-opacity,1))}.text-slate-300{--tw-text-opacity:1;color:rgb(var(--t-slate-300)/var(--tw-text-opacity,1))}.text-slate-400{--tw-text-opacity:1;color:rgb(var(--t-slate-400)/var(--tw-text-opacity,1))}.text-slate-500{--tw-text-opacity:1;color:rgb(var(--t-slate-500)/var(--tw-text-opacity,1))}.text-slate-700{--tw-text-opacity:1;color:rgb(var(--t-slate-700)/var(--tw-text-opacity,1))}.text-slate-950{--tw-text-opacity:1;color:rgb(var(--t-slate-950)/var(--tw-text-opacity,1))}.text-teal-300{--tw-text-opacity:1;color:rgb(var(--t-teal-300)/var(--tw-text-opacity,1))}.underline{text-decoration-line:underline}.accent-emerald-400{accent-color:rgb(var(--c-emerald-400)/1)}.accent-rose-400{accent-color:rgb(var(--c-rose-400)/1)}.accent-sky-400{accent-color:rgb(var(--c-sky-400)/1)}.opacity-50{opacity:.5}.shadow{--tw-shadow:0 1px 3px 0 rgba(0,0,0,.1),0 1px 2px -1px rgba(0,0,0,.1);--tw-shadow-colored:0 1px 3px 0 var(--tw-shadow-color),0 1px 2px -1px var(--tw-shadow-color)}.shadow,.shadow-2xl{box-shadow:var(--tw-ring-offset-shadow,0 0 #0000),var(--tw-ring-shadow,0 0 #0000),var(--tw-shadow)}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgba(0,0,0,.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgba(0,0,0,.1),0 4px 6px -4px rgba(0,0,0,.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color),0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow,0 0 #0000),var(--tw-ring-shadow,0 0 #0000),var(--tw-shadow)}.outline-none{outline:2px solid transparent;outline-offset:2px}.outline{outline-style:solid}.\!ring{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color)!important;--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(3px + var(--tw-ring-offset-width)) var(--tw-ring-color)!important;box-shadow:var(--tw-ring-offset-shadow),var(--tw-ring-shadow),var(--tw-shadow,0 0 #0000)!important}.ring{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(3px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow),var(--tw-ring-shadow),var(--tw-shadow,0 0 #0000)}.blur{--tw-blur:blur(8px)}.blur,.grayscale{filter:var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow)}.grayscale{--tw-grayscale:grayscale(100%)}.invert{--tw-invert:invert(100%)}.filter,.invert{filter:var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow)}.transition{transition-property:color,background-color,border-color,text-decoration-color,fill,stroke,opacity,box-shadow,transform,filter,-webkit-backdrop-filter;transition-property:color,background-color,border-color,text-decoration-color,fill,stroke,opacity,box-shadow,transform,filter,backdrop-filter;transition-property:color,background-color,border-color,text-decoration-color,fill,stroke,opacity,box-shadow,transform,filter,backdrop-filter,-webkit-backdrop-filter;transition-timing-function:cubic-bezier(.4,0,.2,1);transition-duration:.15s}.file\:mr-2\.5::file-selector-button{margin-right:.625rem}.file\:rounded-lg::file-selector-button{border-radius:.5rem}.file\:border-0::file-selector-button{border-width:0}.file\:bg-emerald-500\/20::file-selector-button{background-color:rgb(var(--c-emerald-500)/.2)}.file\:bg-sky-500\/20::file-selector-button{background-color:rgb(var(--c-sky-500)/.2)}.file\:px-3::file-selector-button{padding-left:.75rem;padding-right:.75rem}.file\:py-1\.5::file-selector-button{padding-top:.375rem;padding-bottom:.375rem}.file\:text-xs::file-selector-button{font-size:calc(.75rem*var(--ts, 1));line-height:calc(1rem*var(--ts, 1))}.file\:font-semibold::file-selector-button{font-weight:600}.file\:text-emerald-300::file-selector-button{--tw-text-opacity:1;color:rgb(var(--t-emerald-300)/var(--tw-text-opacity,1))}.file\:text-sky-300::file-selector-button{--tw-text-opacity:1;color:rgb(var(--t-sky-300)/var(--tw-text-opacity,1))}.hover\:bg-amber-500\/25:hover{background-color:rgb(var(--c-amber-500)/.25)}.hover\:bg-emerald-400:hover{--tw-bg-opacity:1;background-color:rgb(var(--c-emerald-400)/var(--tw-bg-opacity,1))}.hover\:bg-emerald-500\/30:hover{background-color:rgb(var(--c-emerald-500)/.3)}.hover\:bg-fuchsia-500\/30:hover{background-color:rgb(var(--c-fuchsia-500)/.3)}.hover\:bg-indigo-500\/30:hover{background-color:rgb(var(--c-indigo-500)/.3)}.hover\:bg-rose-500\/30:hover{background-color:rgb(var(--c-rose-500)/.3)}.hover\:bg-sky-500\/25:hover{background-color:rgb(var(--c-sky-500)/.25)}.hover\:bg-sky-500\/30:hover{background-color:rgb(var(--c-sky-500)/.3)}.hover\:bg-slate-700:hover{--tw-bg-opacity:1;background-color:rgb(var(--c-slate-700)/var(--tw-bg-opacity,1))}.hover\:text-slate-100:hover{--tw-text-opacity:1;color:rgb(var(--t-slate-100)/var(--tw-text-opacity,1))}.hover\:text-slate-200:hover{--tw-text-opacity:1;color:rgb(var(--t-slate-200)/var(--tw-text-opacity,1))}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(var(--t-white)/var(--tw-text-opacity,1))}.hover\:file\:bg-emerald-500\/30::file-selector-button:hover{background-color:rgb(var(--c-emerald-500)/.3)}.hover\:file\:bg-sky-500\/30::file-selector-button:hover{background-color:rgb(var(--c-sky-500)/.3)}@media (min-width:640px){.sm\:col-span-2{grid-column:span 2/span 2}.sm\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.sm\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}}@media (min-width:768px){.md\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/*! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com*/*,:after,:before{box-sizing:border-box;border:0 solid #e5e7eb}:after,:before{--tw-content:""}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;-o-tab-size:4;tab-size:4;font-family:ui-sans-serif,system-ui,sans-serif,Apple Color Emoji,Segoe UI Emoji,Segoe UI Symbol,Noto Color Emoji;font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,Liberation Mono,Courier New,monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0}fieldset,legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::-moz-placeholder,textarea::-moz-placeholder{opacity:1;color:#9ca3af}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.container{width:100%}@media (min-width:640px){.container{max-width:640px}}@media (min-width:768px){.container{max-width:768px}}@media (min-width:1024px){.container{max-width:1024px}}@media (min-width:1280px){.container{max-width:1280px}}@media (min-width:1536px){.container{max-width:1536px}}.pointer-events-none{pointer-events:none}.\!visible{visibility:visible!important}.visible{visibility:visible}.collapse{visibility:collapse}.static{position:static}.\!fixed{position:fixed!important}.fixed{position:fixed}.absolute{position:absolute}.relative{position:relative}.sticky{position:sticky}.inset-0{inset:0}.bottom-0{bottom:0}.bottom-2{bottom:.5rem}.left-1\/2{left:50%}.left-2{left:.5rem}.top-14{top:3.5rem}.z-10{z-index:10}.z-20{z-index:20}.z-30{z-index:30}.z-40{z-index:40}.z-50{z-index:50}.z-\[55\]{z-index:55}.z-\[58\]{z-index:58}.z-\[60\]{z-index:60}.z-\[65\]{z-index:65}.mx-1{margin-left:.25rem;margin-right:.25rem}.mb-1{margin-bottom:.25rem}.mb-3{margin-bottom:.75rem}.ml-1{margin-left:.25rem}.ml-2{margin-left:.5rem}.ml-auto{margin-left:auto}.mr-1{margin-right:.25rem}.mt-0\.5{margin-top:.125rem}.mt-1{margin-top:.25rem}.mt-2{margin-top:.5rem}.mt-3{margin-top:.75rem}.\!block{display:block!important}.block{display:block}.inline-block{display:inline-block}.inline{display:inline}.flex{display:flex}.inline-flex{display:inline-flex}.table{display:table}.\!grid{display:grid!important}.grid{display:grid}.contents{display:contents}.hidden{display:none}.h-2{height:.5rem}.h-2\.5{height:.625rem}.h-3{height:.75rem}.h-3\.5{height:.875rem}.h-32{height:8rem}.h-4{height:1rem}.h-6{height:1.5rem}.h-7{height:1.75rem}.h-8{height:2rem}.h-full{height:100%}.h-screen{height:100vh}.max-h-28{max-height:7rem}.max-h-44{max-height:11rem}.max-h-64{max-height:16rem}.max-h-\[90vh\]{max-height:90vh}.max-h-\[92vh\]{max-height:92vh}.min-h-0{min-height:0}.w-10{width:2.5rem}.w-12{width:3rem}.w-14{width:3.5rem}.w-16{width:4rem}.w-2{width:.5rem}.w-2\.5{width:.625rem}.w-20{width:5rem}.w-24{width:6rem}.w-3{width:.75rem}.w-3\.5{width:.875rem}.w-36{width:9rem}.w-4{width:1rem}.w-40{width:10rem}.w-48{width:12rem}.w-6{width:1.5rem}.w-72{width:18rem}.w-full{width:100%}.w-max{width:-moz-max-content;width:max-content}.w-screen{width:100vw}.min-w-0{min-width:0}.min-w-\[12rem\]{min-width:12rem}.max-w-2xl{max-width:42rem}.max-w-3xl{max-width:48rem}.max-w-4xl{max-width:56rem}.max-w-5xl{max-width:64rem}.max-w-\[11rem\]{max-width:11rem}.max-w-\[16rem\]{max-width:16rem}.max-w-\[7\.5rem\]{max-width:7.5rem}.max-w-\[9\.5rem\]{max-width:9.5rem}.max-w-\[92vw\]{max-width:92vw}.max-w-full{max-width:100%}.max-w-md{max-width:28rem}.max-w-xl{max-width:36rem}.flex-1{flex:1 1 0%}.flex-shrink,.shrink{flex-shrink:1}.shrink-0{flex-shrink:0}.grow{flex-grow:1}.border-collapse{border-collapse:collapse}.-translate-x-1\/2{--tw-translate-x:-50%}.-translate-x-1\/2,.transform{transform:translate(var(--tw-translate-x),var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@keyframes spin{to{transform:rotate(1turn)}}.animate-spin{animation:spin 1s linear infinite}.cursor-ns-resize{cursor:ns-resize}.cursor-pointer{cursor:pointer}.select-none{-webkit-user-select:none;-moz-user-select:none;user-select:none}.resize{resize:both}.columns-3{-moz-columns:3;column-count:3}.grid-cols-1{grid-template-columns:repeat(1,minmax(0,1fr))}.grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.grid-cols-\[8\.5rem_1fr\]{grid-template-columns:8.5rem 1fr}.grid-cols-\[auto_1fr\]{grid-template-columns:auto 1fr}.grid-rows-2{grid-template-rows:repeat(2,minmax(0,1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-center{align-items:center}.items-baseline{align-items:baseline}.items-stretch{align-items:stretch}.justify-end{justify-content:flex-end}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-0\.5{gap:.125rem}.gap-1{gap:.25rem}.gap-1\.5{gap:.375rem}.gap-2{gap:.5rem}.gap-2\.5{gap:.625rem}.gap-3{gap:.75rem}.gap-x-2{-moz-column-gap:.5rem;column-gap:.5rem}.gap-x-3{-moz-column-gap:.75rem;column-gap:.75rem}.gap-x-4{-moz-column-gap:1rem;column-gap:1rem}.gap-x-5{-moz-column-gap:1.25rem;column-gap:1.25rem}.gap-y-1{row-gap:.25rem}.gap-y-1\.5{row-gap:.375rem}.gap-y-2{row-gap:.5rem}.gap-y-2\.5{row-gap:.625rem}.space-y-1>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.25rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.25rem*var(--tw-space-y-reverse))}.space-y-1\.5>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.375rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.375rem*var(--tw-space-y-reverse))}.space-y-2>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.5rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.5rem*var(--tw-space-y-reverse))}.space-y-2\.5>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.625rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.625rem*var(--tw-space-y-reverse))}.space-y-3>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(.75rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(.75rem*var(--tw-space-y-reverse))}.space-y-4>:not([hidden])~:not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem*(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem*var(--tw-space-y-reverse))}.self-start{align-self:flex-start}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.overflow-y-auto{overflow-y:auto}.truncate{overflow:hidden;text-overflow:ellipsis}.truncate,.whitespace-nowrap{white-space:nowrap}.whitespace-pre-wrap{white-space:pre-wrap}.break-words{overflow-wrap:break-word}.break-all{word-break:break-all}.rounded{border-radius:.25rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:.5rem}.rounded-md{border-radius:.375rem}.rounded-xl{border-radius:.75rem}.border{border-width:1px}.border-2{border-width:2px}.border-b{border-bottom-width:1px}.border-l{border-left-width:1px}.border-t{border-top-width:1px}.border-dashed{border-style:dashed}.border-amber-500\/30{border-color:rgb(var(--b-amber-500)/.3)}.border-amber-500\/40{border-color:rgb(var(--b-amber-500)/.4)}.border-amber-500\/50{border-color:rgb(var(--b-amber-500)/.5)}.border-amber-500\/60{border-color:rgb(var(--b-amber-500)/.6)}.border-emerald-500\/30{border-color:rgb(var(--b-emerald-500)/.3)}.border-emerald-500\/40{border-color:rgb(var(--b-emerald-500)/.4)}.border-fuchsia-500\/40{border-color:rgb(var(--b-fuchsia-500)/.4)}.border-indigo-500\/40{border-color:rgb(var(--b-indigo-500)/.4)}.border-rose-500\/30{border-color:rgb(var(--b-rose-500)/.3)}.border-rose-500\/40{border-color:rgb(var(--b-rose-500)/.4)}.border-rose-500\/60{border-color:rgb(var(--b-rose-500)/.6)}.border-rose-800\/70{border-color:rgb(var(--b-rose-800)/.7)}.border-sky-400\/70{border-color:rgb(var(--b-sky-400)/.7)}.border-sky-500\/30{border-color:rgb(var(--b-sky-500)/.3)}.border-sky-500\/40{border-color:rgb(var(--b-sky-500)/.4)}.border-sky-700{--tw-border-opacity:1;border-color:rgb(var(--b-sky-700)/var(--tw-border-opacity,1))}.border-slate-700{--tw-border-opacity:1;border-color:rgb(var(--b-slate-700)/var(--tw-border-opacity,1))}.border-slate-800{--tw-border-opacity:1;border-color:rgb(var(--b-slate-800)/var(--tw-border-opacity,1))}.border-slate-800\/70{border-color:rgb(var(--b-slate-800)/.7)}.border-slate-800\/80{border-color:rgb(var(--b-slate-800)/.8)}.border-slate-800\/90{border-color:rgb(var(--b-slate-800)/.9)}.border-teal-800\/60{border-color:rgb(var(--b-teal-800)/.6)}.bg-amber-500\/15{background-color:rgb(var(--c-amber-500)/.15)}.bg-amber-950\/30{background-color:rgb(var(--c-amber-950)/.3)}.bg-amber-950\/35{background-color:rgb(var(--c-amber-950)/.35)}.bg-amber-950\/95{background-color:rgb(var(--c-amber-950)/.95)}.bg-emerald-400{--tw-bg-opacity:1;background-color:rgb(var(--c-emerald-400)/var(--tw-bg-opacity,1))}.bg-emerald-500{--tw-bg-opacity:1;background-color:rgb(var(--c-emerald-500)/var(--tw-bg-opacity,1))}.bg-emerald-500\/20{background-color:rgb(var(--c-emerald-500)/.2)}.bg-fuchsia-500\/15{background-color:rgb(var(--c-fuchsia-500)/.15)}.bg-fuchsia-500\/20{background-color:rgb(var(--c-fuchsia-500)/.2)}.bg-indigo-500\/20{background-color:rgb(var(--c-indigo-500)/.2)}.bg-ink-app{--tw-bg-opacity:1;background-color:rgb(var(--c-ink-app)/var(--tw-bg-opacity,1))}.bg-ink-bar{--tw-bg-opacity:1;background-color:rgb(var(--c-ink-bar)/var(--tw-bg-opacity,1))}.bg-ink-side{--tw-bg-opacity:1;background-color:rgb(var(--c-ink-side)/var(--tw-bg-opacity,1))}.bg-ink-well{--tw-bg-opacity:1;background-color:rgb(var(--c-ink-well)/var(--tw-bg-opacity,1))}.bg-rose-400{--tw-bg-opacity:1;background-color:rgb(var(--c-rose-400)/var(--tw-bg-opacity,1))}.bg-rose-500\/20{background-color:rgb(var(--c-rose-500)/.2)}.bg-rose-950\/40{background-color:rgb(var(--c-rose-950)/.4)}.bg-rose-950\/50{background-color:rgb(var(--c-rose-950)/.5)}.bg-sky-400{--tw-bg-opacity:1;background-color:rgb(var(--c-sky-400)/var(--tw-bg-opacity,1))}.bg-sky-500\/15{background-color:rgb(var(--c-sky-500)/.15)}.bg-sky-500\/20{background-color:rgb(var(--c-sky-500)/.2)}.bg-sky-500\/25{background-color:rgb(var(--c-sky-500)/.25)}.bg-slate-800{--tw-bg-opacity:1;background-color:rgb(var(--c-slate-800)/var(--tw-bg-opacity,1))}.bg-slate-900{--tw-bg-opacity:1;background-color:rgb(var(--c-slate-900)/var(--tw-bg-opacity,1))}.bg-slate-900\/70{background-color:rgb(var(--c-slate-900)/.7)}.bg-slate-900\/90{background-color:rgb(var(--c-slate-900)/.9)}.bg-slate-900\/95{background-color:rgb(var(--c-slate-900)/.95)}.bg-slate-950{--tw-bg-opacity:1;background-color:rgb(var(--c-slate-950)/var(--tw-bg-opacity,1))}.bg-slate-950\/60{background-color:rgb(var(--c-slate-950)/.6)}.bg-slate-950\/75{background-color:rgb(var(--c-slate-950)/.75)}.bg-slate-950\/90{background-color:rgb(var(--c-slate-950)/.9)}.bg-transparent{background-color:transparent}.p-0\.5{padding:.125rem}.p-1{padding:.25rem}.p-1\.5{padding:.375rem}.p-2{padding:.5rem}.p-2\.5{padding:.625rem}.p-3{padding:.75rem}.p-3\.5{padding:.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.px-1\.5{padding-left:.375rem;padding-right:.375rem}.px-2{padding-left:.5rem;padding-right:.5rem}.px-2\.5{padding-left:.625rem;padding-right:.625rem}.px-3{padding-left:.75rem;padding-right:.75rem}.px-4{padding-left:1rem;padding-right:1rem}.px-5{padding-left:1.25rem;padding-right:1.25rem}.py-0{padding-top:0;padding-bottom:0}.py-0\.5{padding-top:.125rem;padding-bottom:.125rem}.py-1{padding-top:.25rem;padding-bottom:.25rem}.py-1\.5{padding-top:.375rem;padding-bottom:.375rem}.py-2\.5{padding-top:.625rem;padding-bottom:.625rem}.py-3{padding-top:.75rem;padding-bottom:.75rem}.py-4{padding-top:1rem;padding-bottom:1rem}.pb-1{padding-bottom:.25rem}.pb-2{padding-bottom:.5rem}.pb-2\.5{padding-bottom:.625rem}.pl-2{padding-left:.5rem}.pl-6{padding-left:1.5rem}.pt-0\.5{padding-top:.125rem}.pt-1{padding-top:.25rem}.pt-1\.5{padding-top:.375rem}.pt-2{padding-top:.5rem}.pt-2\.5{padding-top:.625rem}.pt-3{padding-top:.75rem}.text-left{text-align:left}.text-center{text-align:center}.text-right{text-align:right}.text-fs10{font-size:calc(10px*var(--ts, 1))}.text-fs11{font-size:calc(11px*var(--ts, 1))}.text-sm{font-size:calc(.875rem*var(--ts, 1));line-height:calc(1.25rem*var(--ts, 1))}.text-xs{font-size:calc(.75rem*var(--ts, 1));line-height:calc(1rem*var(--ts, 1))}.font-bold{font-weight:700}.font-medium{font-weight:500}.font-normal{font-weight:400}.font-semibold{font-weight:600}.uppercase{text-transform:uppercase}.italic{font-style:italic}.leading-relaxed{line-height:1.625}.leading-tight{line-height:1.25}.text-amber-100{--tw-text-opacity:1;color:rgb(var(--t-amber-100)/var(--tw-text-opacity,1))}.text-amber-100\/90{color:rgb(var(--t-amber-100)/.9)}.text-amber-200{--tw-text-opacity:1;color:rgb(var(--t-amber-200)/var(--tw-text-opacity,1))}.text-amber-300{--tw-text-opacity:1;color:rgb(var(--t-amber-300)/var(--tw-text-opacity,1))}.text-amber-300\/90{color:rgb(var(--t-amber-300)/.9)}.text-amber-400{--tw-text-opacity:1;color:rgb(var(--t-amber-400)/var(--tw-text-opacity,1))}.text-cyan-300{--tw-text-opacity:1;color:rgb(var(--t-cyan-300)/var(--tw-text-opacity,1))}.text-cyan-400{--tw-text-opacity:1;color:rgb(var(--t-cyan-400)/var(--tw-text-opacity,1))}.text-emerald-300{--tw-text-opacity:1;color:rgb(var(--t-emerald-300)/var(--tw-text-opacity,1))}.text-emerald-400{--tw-text-opacity:1;color:rgb(var(--t-emerald-400)/var(--tw-text-opacity,1))}.text-fuchsia-200{--tw-text-opacity:1;color:rgb(var(--t-fuchsia-200)/var(--tw-text-opacity,1))}.text-fuchsia-300{--tw-text-opacity:1;color:rgb(var(--t-fuchsia-300)/var(--tw-text-opacity,1))}.text-indigo-300{--tw-text-opacity:1;color:rgb(var(--t-indigo-300)/var(--tw-text-opacity,1))}.text-pink-300{--tw-text-opacity:1;color:rgb(var(--t-pink-300)/var(--tw-text-opacity,1))}.text-rose-200{--tw-text-opacity:1;color:rgb(var(--t-rose-200)/var(--tw-text-opacity,1))}.text-rose-300{--tw-text-opacity:1;color:rgb(var(--t-rose-300)/var(--tw-text-opacity,1))}.text-sky-300{--tw-text-opacity:1;color:rgb(var(--t-sky-300)/var(--tw-text-opacity,1))}.text-sky-300\/90{color:rgb(var(--t-sky-300)/.9)}.text-sky-400{--tw-text-opacity:1;color:rgb(var(--t-sky-400)/var(--tw-text-opacity,1))}.text-slate-100{--tw-text-opacity:1;color:rgb(var(--t-slate-100)/var(--tw-text-opacity,1))}.text-slate-200{--tw-text-opacity:1;color:rgb(var(--t-slate-200)/var(--tw-text-opacity,1))}.text-slate-300{--tw-text-opacity:1;color:rgb(var(--t-slate-300)/var(--tw-text-opacity,1))}.text-slate-400{--tw-text-opacity:1;color:rgb(var(--t-slate-400)/var(--tw-text-opacity,1))}.text-slate-500{--tw-text-opacity:1;color:rgb(var(--t-slate-500)/var(--tw-text-opacity,1))}.text-slate-700{--tw-text-opacity:1;color:rgb(var(--t-slate-700)/var(--tw-text-opacity,1))}.text-slate-950{--tw-text-opacity:1;color:rgb(var(--t-slate-950)/var(--tw-text-opacity,1))}.text-teal-300{--tw-text-opacity:1;color:rgb(var(--t-teal-300)/var(--tw-text-opacity,1))}.underline{text-decoration-line:underline}.accent-emerald-400{accent-color:rgb(var(--c-emerald-400)/1)}.accent-rose-400{accent-color:rgb(var(--c-rose-400)/1)}.accent-sky-400{accent-color:rgb(var(--c-sky-400)/1)}.opacity-50{opacity:.5}.shadow{--tw-shadow:0 1px 3px 0 rgba(0,0,0,.1),0 1px 2px -1px rgba(0,0,0,.1);--tw-shadow-colored:0 1px 3px 0 var(--tw-shadow-color),0 1px 2px -1px var(--tw-shadow-color)}.shadow,.shadow-2xl{box-shadow:var(--tw-ring-offset-shadow,0 0 #0000),var(--tw-ring-shadow,0 0 #0000),var(--tw-shadow)}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgba(0,0,0,.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgba(0,0,0,.1),0 4px 6px -4px rgba(0,0,0,.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color),0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow,0 0 #0000),var(--tw-ring-shadow,0 0 #0000),var(--tw-shadow)}.outline-none{outline:2px solid transparent;outline-offset:2px}.outline{outline-style:solid}.\!ring{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color)!important;--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(3px + var(--tw-ring-offset-width)) var(--tw-ring-color)!important;box-shadow:var(--tw-ring-offset-shadow),var(--tw-ring-shadow),var(--tw-shadow,0 0 #0000)!important}.ring{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(3px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow),var(--tw-ring-shadow),var(--tw-shadow,0 0 #0000)}.blur{--tw-blur:blur(8px)}.blur,.grayscale{filter:var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow)}.grayscale{--tw-grayscale:grayscale(100%)}.invert{--tw-invert:invert(100%)}.filter,.invert{filter:var(--tw-blur) var(--tw-brightness) var(--tw-contrast) var(--tw-grayscale) var(--tw-hue-rotate) var(--tw-invert) var(--tw-saturate) var(--tw-sepia) var(--tw-drop-shadow)}.transition{transition-property:color,background-color,border-color,text-decoration-color,fill,stroke,opacity,box-shadow,transform,filter,-webkit-backdrop-filter;transition-property:color,background-color,border-color,text-decoration-color,fill,stroke,opacity,box-shadow,transform,filter,backdrop-filter;transition-property:color,background-color,border-color,text-decoration-color,fill,stroke,opacity,box-shadow,transform,filter,backdrop-filter,-webkit-backdrop-filter;transition-timing-function:cubic-bezier(.4,0,.2,1);transition-duration:.15s}.file\:mr-2\.5::file-selector-button{margin-right:.625rem}.file\:rounded-lg::file-selector-button{border-radius:.5rem}.file\:border-0::file-selector-button{border-width:0}.file\:bg-emerald-500\/20::file-selector-button{background-color:rgb(var(--c-emerald-500)/.2)}.file\:bg-sky-500\/20::file-selector-button{background-color:rgb(var(--c-sky-500)/.2)}.file\:px-3::file-selector-button{padding-left:.75rem;padding-right:.75rem}.file\:py-1\.5::file-selector-button{padding-top:.375rem;padding-bottom:.375rem}.file\:text-xs::file-selector-button{font-size:calc(.75rem*var(--ts, 1));line-height:calc(1rem*var(--ts, 1))}.file\:font-semibold::file-selector-button{font-weight:600}.file\:text-emerald-300::file-selector-button{--tw-text-opacity:1;color:rgb(var(--t-emerald-300)/var(--tw-text-opacity,1))}.file\:text-sky-300::file-selector-button{--tw-text-opacity:1;color:rgb(var(--t-sky-300)/var(--tw-text-opacity,1))}.hover\:bg-amber-500\/25:hover{background-color:rgb(var(--c-amber-500)/.25)}.hover\:bg-emerald-400:hover{--tw-bg-opacity:1;background-color:rgb(var(--c-emerald-400)/var(--tw-bg-opacity,1))}.hover\:bg-emerald-500\/30:hover{background-color:rgb(var(--c-emerald-500)/.3)}.hover\:bg-fuchsia-500\/30:hover{background-color:rgb(var(--c-fuchsia-500)/.3)}.hover\:bg-indigo-500\/30:hover{background-color:rgb(var(--c-indigo-500)/.3)}.hover\:bg-rose-500\/30:hover{background-color:rgb(var(--c-rose-500)/.3)}.hover\:bg-sky-500\/25:hover{background-color:rgb(var(--c-sky-500)/.25)}.hover\:bg-sky-500\/30:hover{background-color:rgb(var(--c-sky-500)/.3)}.hover\:bg-slate-700:hover{--tw-bg-opacity:1;background-color:rgb(var(--c-slate-700)/var(--tw-bg-opacity,1))}.hover\:text-slate-100:hover{--tw-text-opacity:1;color:rgb(var(--t-slate-100)/var(--tw-text-opacity,1))}.hover\:text-slate-200:hover{--tw-text-opacity:1;color:rgb(var(--t-slate-200)/var(--tw-text-opacity,1))}.hover\:text-white:hover{--tw-text-opacity:1;color:rgb(var(--t-white)/var(--tw-text-opacity,1))}.hover\:file\:bg-emerald-500\/30::file-selector-button:hover{background-color:rgb(var(--c-emerald-500)/.3)}.hover\:file\:bg-sky-500\/30::file-selector-button:hover{background-color:rgb(var(--c-sky-500)/.3)}@media (min-width:640px){.sm\:col-span-2{grid-column:span 2/span 2}.sm\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}.sm\:grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}}@media (min-width:768px){.md\:grid-cols-2{grid-template-columns:repeat(2,minmax(0,1fr))}}
     </style>
   </head>
   <body
@@ -14067,16 +14172,19 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
           >
           <span
             class="text-fs10 font-mono-tech text-slate-400"
-            >v1.5<span class="dp-copy"> · © 2026<span class="dp-copy-name"> Walter Adame Gonzalez</span></span></span
+            >v1.6<span class="dp-copy"> · © 2026<span class="dp-copy-name"> Walter Adame Gonzalez</span></span></span
           >
         </div>
-        <!-- The two workspaces share the open files; switching loses nothing [T] -->
+        <!-- The workspaces share the open files; switching loses nothing [T]. Processing Tools appears only via terminal launcher (MARVIN 1.6). -->
         <div id="wsSwitch" class="dp-ws-switch" role="tablist" aria-label="Workspace">
           <button id="wsDisplay" type="button" role="tab" aria-selected="true" onclick="setWorkspaceMode('display')" data-tip="Display: look at the files, segment, 3D" data-key="T" data-key-action="ws.toggle">
             <i data-lucide="layout-grid" class="w-3.5 h-3.5"></i><span>Display</span>
           </button>
           <button id="wsRegister" type="button" role="tab" aria-selected="false" onclick="setWorkspaceMode('register')" data-tip="Register: line files up (move, rotate, load or save transforms)" data-key="T" data-key-action="ws.toggle">
             <i data-lucide="move-3d" class="w-3.5 h-3.5"></i><span>Register</span>
+          </button>
+          <button id="wsProcess" type="button" role="tab" aria-selected="false" class="dp-ws-proc-btn hidden" onclick="setWorkspaceMode('process')" data-tip="Processing Tools: run local Apptainer deep-learning methods (FONDUE, RAVEN, GOUHFI, FastSurferVINN, SynthSeg, BISON, microSAM)">
+            <i data-lucide="cpu" class="w-3.5 h-3.5"></i><span>Processing Tools</span>
           </button>
         </div>
       </div>
@@ -14341,6 +14449,15 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
       >
         <div id="dpcInsBar" class="dpc-ins-bar dpc-only" role="navigation" aria-label="Inspector tabs"></div>
         <div id="registerGuide" class="dp-guide-note dp-ws-register-only hidden" role="note"></div>
+        <!-- MARVIN 1.6: Processing Tools section (visible only in the Processing Tools tab when launched via terminal launcher) -->
+        <section id="sec_proc" class="dp-sec dp-ws-process-only" data-sec="proc">
+          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('proc')" aria-expanded="true" aria-controls="secBody_proc">
+            <span class="dp-sec-chev">▾</span><span>Processing Tools</span><span id="secInfo_proc" class="dp-sec-info"></span>
+          </button>
+          <div id="secBody_proc" class="dp-sec-body">
+            <div id="procPanelBody" class="dp-sec-stack text-fs11"></div>
+          </div>
+        </section>
         <!-- v5.0d (stage D, WP6, plan 5.6.7) + MARVIN 1.3: Readout card -->
         <section id="sec_cross" class="dp-sec" data-sec="cross">
           <button type="button" class="dp-sec-head" onclick="toggleLeftSection('cross')" aria-expanded="true" aria-controls="dpCrossBody">
@@ -15183,7 +15300,7 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
       tabindex="0"
     >
       <article class="guide">
-        <h1>MARVIN v1.5 — how to use it</h1>
+        <h1>MARVIN v1.6 — how to use it</h1>
         <p>
           View MRI volumes as layers (like Freeview), align them by hand, and paint label
           segmentations at the scan’s native resolution. Works with a mouse, a trackpad, a touch
@@ -15907,7 +16024,7 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
       <article class="guide dp-about">
         <h1>About MARVIN</h1>
         <p class="dp-about-longname">Walter's MAgnetic Resonance images Visualization INterface</p>
-        <p class="dp-about-version">Version 1.5 · 27 November 2026</p>
+        <p class="dp-about-version">Version 1.6 · 1 December 2026</p>
 
         <h2>Author</h2>
         <p class="dp-credit">
@@ -15922,7 +16039,7 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
 
         <h2>How to cite</h2>
         <p>
-          Walter Adame Gonzalez. <i>MARVIN: Walter's MAgnetic Resonance images Visualization INterface</i>, version 1.5 [software]. 2026.
+          Walter Adame Gonzalez. <i>MARVIN: Walter's MAgnetic Resonance images Visualization INterface</i>, version 1.6 [software]. 2026.
           If you publish results obtained with MARVIN, please also cite the tools below whose
           file formats and methods it uses.
         </p>
@@ -15995,6 +16112,17 @@ SOFTWARE.</pre></details>
           results were also checked with NiBabel, SciPy and ANTs <code>antsApplyTransforms</code>
           (<a href="https://nipy.org/nibabel">nipy.org/nibabel</a>, <a href="https://scipy.org">scipy.org</a>,
           <a href="https://github.com/ANTsX/ANTs">github.com/ANTsX/ANTs</a>), which are not part of the app.
+        </p>
+
+        <h3>Optional external processing tools (terminal launcher)</h3>
+        <p>
+          When opened from the terminal launcher (<code>marvin</code>), MARVIN 1.6 can run external
+          Apptainer/Singularity deep-learning containers installed or registered manually by the user
+          (<b>FONDUE v1.6</b>, <b>RAVEN v1.6</b>, <b>GOUHFI</b>, <b>FastSurferVINN</b> with <code>--seg_only</code>,
+          standalone Apache-2.0 <b>SynthSeg</b>, <b>BISON</b>, and <b>micro-sam</b> on <code>.mnc</code> stacks).
+          MARVIN contains none of those containers, third-party code or model weights; each external container
+          keeps its own authors, licence and citation, shown inside the Processing Tools tab and recorded in every
+          output's <code>.marvin_proc.json</code> sidecar.
         </p>
 
         <h3>Methods and colour maps</h3>
@@ -17865,7 +17993,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
       // The version written into the .xfm, .tag, project and keys files the page makes; change it together
       // with VERSION_DATE in build.py and the date in tests_v42.js (v42about). MARVIN 1.0 is the
       // successor of MNI DisplayPad 5.0d ("5.0 stage D (2026-11-15)"); no code compares version numbers.
-      const APP_VERSION = "1.5 (2026-11-27)"; // MARVIN 1.5
+      const APP_VERSION = "1.6 (2026-12-01)"; // MARVIN 1.6
       let isDemo = true;
       let workspaceReleased = false; // true while a large load has freed the previous scan
       let loadSequence = 0;
@@ -33604,6 +33732,9 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
               // v5.0d (stage D, WP2): the path the file was given by (a pasted path; the launcher's path
               // in WP3). Kept apart from fullPath, which refreshLayerPaths recomputes (and may set to "").
               L.givenPath = it.path || "";
+              // MARVIN 1.6: keep a lightweight handle to the original browser File/Blob so dragged-and-dropped
+              // files (which browsers strip host paths from) can be staged locally into Processing Tools on demand.
+              L.sourceFile = f instanceof Blob ? f : null;
               const first = !anchorLayer || isDemo || workspaceReleased;
               if (first) {
                 installAnchorLayer(L);
@@ -33668,6 +33799,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
               L.fileHandle = it.handle || null;
               L.fileDir = it.dir || null;
               L.givenPath = it.path || ""; // v5.0d (WP2), as for volumes above
+              L.sourceFile = f instanceof Blob ? f : null;
               addLayer(L);
               newLayers.push(L);
               const ids = labelIdsOf(labels);
@@ -34285,8 +34417,8 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
       // in both workspaces, folded at first (its header shows how many steps there are)
       // MARVIN 1.3: register cross & labels alongside the 6 classic sections so
       // collapse state and aria-expanded stay consistent everywhere and popovers auto-unfold them.
-      const leftBar = { open: { cross: true, files: true, vis: true, labels: true, xfm: true, lm: true, rec: false, seg: true }, width: 292 }; // (v5.0d, WP6: the dock's width, LEFTBAR_DEFAULT)
-      const LEFTBAR_SECTIONS = ["cross", "files", "vis", "labels", "xfm", "lm", "rec", "seg"];
+      const leftBar = { open: { proc: true, cross: true, files: true, vis: true, labels: true, xfm: true, lm: true, rec: false, seg: true }, width: 292 }; // (v5.0d, WP6: the dock's width, LEFTBAR_DEFAULT)
+      const LEFTBAR_SECTIONS = ["proc", "cross", "files", "vis", "labels", "xfm", "lm", "rec", "seg"];
       const LB_ICO_CLOCK = `<svg class="dp-ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>`;
       const LB_ICO_X = `<svg class="dp-ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
       const LEFTBAR_KEY = "marvin-leftbar"; // MARVIN 1.0: was "mni-displaypad-leftbar" (copied once, 00a_storage_names.js)
@@ -34377,6 +34509,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
         set("secInfo_seg", isDemo ? "demo labels" : labelVolume ? History.segmentationName() || "open" : "none");
         set("secInfo_vis", dispLayer || anchorLayer ? `#${layerSlot(dispLayer || anchorLayer)}` : "");
         renderSegSection();
+        if (typeof procLayersChanged === "function") procLayersChanged();
         if (typeof ui50AfterChange === "function") ui50AfterChange();
         // v5.0d (stage D, WP6): the file chips of the top bar follow the Files list (34_canvasplus.js)
         if (typeof dpcRenderChips === "function") dpcRenderChips();
@@ -34748,24 +34881,29 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
       function setWorkspaceMode(ws, opts = {}) {
         // MARVIN 1.5: flush any in-progress drag or debounced slider step before switching workspaces.
         if (typeof recFlushPending === "function") recFlushPending();
-        ws = ws === "register" ? "register" : "display";
+        // MARVIN 1.6: accept "process" (Processing Tools) only when the terminal launcher enabled it.
+        const procAllowed =
+          typeof procTabVisible === "function" ? procTabVisible() : typeof procIsEnabled === "function" && procIsEnabled();
+        if (ws === "process" && !procAllowed) ws = "display";
+        ws = ws === "register" ? "register" : ws === "process" ? "process" : "display";
         const was = ui50.ws;
-        if (was === "display" && ws === "register") ui50.displayTool = currentTool();
+        if (was !== "register" && ws === "register") ui50.displayTool = currentTool();
         ui50.ws = ws;
         document.body.dataset.ws = ws;
         for (const [id, w] of [
           ["wsDisplay", "display"],
           ["wsRegister", "register"],
+          ["wsProcess", "process"],
         ]) {
           const b = dpEl(id);
           if (b) b.setAttribute("aria-selected", String(w === ws));
         }
         if (!opts.fromAlign) {
           if (ws === "register" && !alignUI.open && layers.length) openAlignPanel();
-          if (ws === "display" && alignUI.open) closeAlignPanel();
+          if (ws !== "register" && alignUI.open) closeAlignPanel();
         }
-        if (ws === "register") dismissStartScreen();
-        if (ws === "display" && was === "register") {
+        if (ws === "register" || ws === "process") dismissStartScreen();
+        if (ws !== "register" && was === "register") {
           const t = ui50.displayTool;
           ui50.displayTool = null;
           if (t && t !== "move" && t !== "rotate" && (!SEG_TOOL_RE.test(t) || labelVolume)) pickTool(t, { quiet: true });
@@ -34780,9 +34918,11 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
         }
         // v5.0d (stage D, WP6): each workspace has its own pinned cards (34_canvasplus.js)
         if (typeof dpcWorkspaceChanged === "function") dpcWorkspaceChanged();
+        // MARVIN 1.6: entering Processing Tools ensures the panel is open and refreshes hardware/catalog state.
+        if (ws === "process" && typeof procWorkspaceActivated === "function") procWorkspaceActivated();
       }
       function toggleWorkspaceMode() {
-        setWorkspaceMode(ui50.ws === "register" ? "display" : "register");
+        setWorkspaceMode(ui50.ws === "register" ? "display" : ui50.ws === "process" ? "display" : "register");
       }
       // Guiding text at the top of the Transform section while Register has too few files
       function renderWorkspaceGuide() {
@@ -43223,7 +43363,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
       // tables = number of --lut tables (from /api/ping); roles = per listed file { name, role, reason } (the
       // role used and why, for the Details and tests_v11.js); picture = the --png outcome ("" not asked,
       // "sent", "skipped: <why>", "failed: <why>"); keepAlive = the timer of the keep-alive pings.
-      const launcherUI = { key: "", state: "off", roots: [], files: [], error: "", opened: 0, requests: [], ready: null, png: null, view: false, tables: 0, save: false, roles: [], picture: "", keepAlive: null };
+      const launcherUI = { key: "", state: "off", roots: [], files: [], error: "", opened: 0, requests: [], ready: null, png: null, view: false, tables: 0, save: false, processing: false, hadProcessing: false, roles: [], picture: "", keepAlive: null };
       // MARVIN 1.1: with --png the launcher stops by itself (exit 3) after 120 s without any request.
       // While the page still means to send the picture it asks
       // /api/ping every LAUNCHER_KEEPALIVE_MS, so a long load does not end the launcher.
@@ -43256,6 +43396,12 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
         const changed = launcherUI.state !== state || launcherUI.error !== text;
         launcherUI.state = state;
         launcherUI.error = text;
+        if (state !== "on") {
+          // MARVIN 1.6: keep `hadProcessing` intact so the Processing Tools tab never vanishes on a
+          // transient error; instead it stays open with an inline Reconnect button.
+          launcherUI.processing = false;
+          if (typeof procSyncLauncherState === "function") procSyncLauncherState();
+        }
         if (changed) showToast(text);
       }
 
@@ -43264,16 +43410,28 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
       // fetch itself failed), "refused" (403 for a wrong key), "http" (another status; text = the
       // launcher's own message). window.fetch is read at each call (the tests replace it to stop the
       // launcher). Every address is kept in launcherUI.requests.
-      async function launcherRequest(route, params = {}, as = "json") {
+      async function launcherRequest(route, params = {}, as = "json", opts = {}) {
         const address = launcherAddress(route, params);
         launcherUI.requests.push(address);
         if (launcherUI.requests.length > LAUNCHER_REQUESTS_KEPT) launcherUI.requests.shift();
         let answer;
-        try {
-          answer = await window.fetch(address, { cache: "no-store" });
-        } catch (err) {
-          launcherFailed("gone", LAUNCHER_GONE_TEXT);
-          return { ok: false, status: 0, code: "gone", text: LAUNCHER_GONE_TEXT };
+        // MARVIN 1.6: when the launcher is already connected, retry transient fetch errors (150 ms, 350 ms)
+        // before declaring the launcher "gone" (protects against HTTP/1.0 socket resets and brief load stalls).
+        // `opts.silentGone` lets callers (e.g. `/api/stat` -> `/api/path_info` ad-blocker fallback) try an
+        // alternate route before marking the entire launcher disconnected.
+        const retryDelaysMs = !opts.noRetry && launcherUI.state === "on" && route !== "/api/ping" ? [150, 350] : [];
+        for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+          try {
+            answer = await window.fetch(address, { cache: "no-store" });
+            break;
+          } catch (err) {
+            if (attempt < retryDelaysMs.length) {
+              await new Promise((resolve) => setTimeout(resolve, retryDelaysMs[attempt]));
+              continue;
+            }
+            if (!opts.silentGone) launcherFailed("gone", LAUNCHER_GONE_TEXT);
+            return { ok: false, status: 0, code: "gone", text: LAUNCHER_GONE_TEXT };
+          }
         }
         if (!answer.ok) {
           let message = "";
@@ -43327,6 +43485,10 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
         launcherUI.saveCheck = d.save_check === true;
         launcherUI.browse = d.browse === true;
         launcherUI.history = d.history === true;
+        // MARVIN 1.6: Processing Tools tab is enabled strictly when the terminal launcher advertises processing=true.
+        launcherUI.processing = d.processing === true;
+        if (launcherUI.processing) launcherUI.hadProcessing = true;
+        if (typeof procSyncLauncherState === "function") procSyncLauncherState();
         return true;
       }
 
@@ -43648,7 +43810,13 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
       //   { code: "outside" | "missing" | "gone" | "error", text }   not given, with the reason
       async function launcherFindPath(path) {
         if (!launcherUI.key || launcherUI.state !== "on") return null;
-        const st = await launcherRequest("/api/stat", { p: path }, "json");
+        // Try `/api/stat` first (MARVIN 1.0+ contract). If a browser privacy/ad-blocker extension
+        // (such as uBlock Origin Lite / EasyPrivacy) intercepts `/api/stat?` locally (`code === "gone"`),
+        // transparently retry via `/api/path_info` before declaring the launcher disconnected.
+        let st = await launcherRequest("/api/stat", { p: path }, "json", { silentGone: true, noRetry: true });
+        if (!st.ok && st.code === "gone") {
+          st = await launcherRequest("/api/path_info", { p: path }, "json");
+        }
         if (!st.ok) return { code: st.code === "gone" || st.code === "refused" ? "gone" : "error", text: st.code === "http" ? st.text : launcherUI.error };
         const info = st.data || {};
         if (!info.ok) {
@@ -47721,16 +47889,17 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
       // workspaces that have it (the same as the section's dp-ws-*-only class), left = the name of the
       // section in 18_leftbar.js (fold state), when it is one of 5.0c's six.
       const DPC_CARDS = [
-        { id: "cross", title: "At the crosshair", sec: "sec_cross", ws: ["display", "register"], left: "cross" },
-        { id: "files", title: "Files", sec: "sec_files", ws: ["display", "register"], left: "files" },
-        { id: "vis", title: "Colour", sec: "sec_vis", ws: ["display", "register"], left: "vis" },
+        { id: "proc", title: "Processing Tools", sec: "sec_proc", ws: ["process"], left: "proc" },
+        { id: "cross", title: "At the crosshair", sec: "sec_cross", ws: ["display", "register", "process"], left: "cross" },
+        { id: "files", title: "Files", sec: "sec_files", ws: ["display", "register", "process"], left: "files" },
+        { id: "vis", title: "Colour", sec: "sec_vis", ws: ["display", "register", "process"], left: "vis" },
         { id: "labels", title: "Labels", sec: "sec_labels", ws: ["display"], left: "labels" },
         { id: "seg", title: "Segmentation", sec: "sec_seg", ws: ["display"], left: "seg" },
         { id: "lm", title: "Landmarks", sec: "sec_lm", ws: ["register"], left: "lm" },
         { id: "xfm", title: "Numbers", sec: "sec_xfm", ws: ["register"], left: "xfm" },
         { id: "rec", title: "Steps", sec: "sec_rec", ws: ["display", "register"], left: "rec" },
       ];
-      // MARVIN 1.3: Inspector tab groups per workspace (Readout stays pinned on top)
+      // MARVIN 1.3 / 1.6: Inspector tab groups per workspace (Readout stays pinned on top)
       const DPC_INS_TABS = {
         display: [
           { id: "files", label: "Files", cards: ["files"] },
@@ -47744,11 +47913,23 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
           { id: "lm", label: "Landmarks", cards: ["lm"] },
           { id: "rec", label: "Steps", cards: ["rec"] },
         ],
+        process: [
+          { id: "proc", label: "Processing", cards: ["proc"] },
+          { id: "files", label: "Files", cards: ["files"] },
+          { id: "vis", label: "Colour", cards: ["vis"] },
+        ],
       };
       const DPC_ICO_HIDE = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="15" y1="3" x2="15" y2="21"/><polyline points="10 9 13 12 10 15"/></svg>`;
       // register.cardSlots (step 11 extra): the slots (#1 = 1) whose column colour card is pinned with its
       // own pin (24_register.js regStoreCardPins / regRestoreCardPins)
-      const dpcLayout = { display: { pins: [], insTab: "files" }, register: { pins: [], insTab: "files", columnColour: false, cardSlots: [] }, keys: true, dockHidden: false, insAll: false };
+      const dpcLayout = {
+        display: { pins: [], insTab: "files" },
+        register: { pins: [], insTab: "files", columnColour: false, cardSlots: [] },
+        process: { pins: ["proc", "files"], insTab: "proc" },
+        keys: true,
+        dockHidden: false,
+        insAll: false,
+      };
       // pop: the card open as a pop-over (its id) and the element it was opened from; slot: the comment node
       // that keeps the card's place in the dock while it is in the pop-over host
       const dpc = { pop: null, popFrom: null, slot: null, chipSig: "", showOpen: false, bound: false, drawerOpen: false, drawerMode: false };
@@ -47764,11 +47945,12 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
           s = null; // private window or blocked storage: the first state below
         }
         if (s && typeof s === "object") {
-          for (const ws of ["display", "register"]) {
-            const p = s[ws] && Array.isArray(s[ws].pins) ? s[ws].pins : [];
+          for (const ws of ["display", "register", "process"]) {
+            const p = s[ws] && Array.isArray(s[ws].pins) ? s[ws].pins : ws === "process" ? ["proc", "files"] : [];
             dpcLayout[ws].pins = p.filter((id) => DPC_CARDS.some((c) => c.id === id && c.ws.includes(ws)));
-            const t = s[ws] && typeof s[ws].insTab === "string" ? s[ws].insTab : "files";
-            dpcLayout[ws].insTab = DPC_INS_TABS[ws].some((x) => x.id === t) ? t : "files";
+            const defTab = ws === "process" ? "proc" : "files";
+            const t = s[ws] && typeof s[ws].insTab === "string" ? s[ws].insTab : defTab;
+            dpcLayout[ws].insTab = DPC_INS_TABS[ws].some((x) => x.id === t) ? t : defTab;
           }
           dpcLayout.register.columnColour = !!(s.register && s.register.columnColour);
           const slots = s.register && Array.isArray(s.register.cardSlots) ? s.register.cardSlots : [];
@@ -47795,9 +47977,11 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
       }
 
       // ---------- cards and pins ----------
-      // the workspace the page shows now ("display" | "register")
+      // the workspace the page shows now ("display" | "register" | "process")
       function dpcWs() {
-        return typeof ui50 === "object" && ui50.ws === "register" ? "register" : "display";
+        if (typeof ui50 === "object" && ui50.ws === "register") return "register";
+        if (typeof ui50 === "object" && ui50.ws === "process") return "process";
+        return "display";
       }
       function dpcCard(id) {
         return DPC_CARDS.find((c) => c.id === id) || null;
@@ -48152,7 +48336,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
         const ws = dpcWs();
         const row = (act, on, text, note = "") =>
           `<button type="button" class="dpc-chkrow" role="menuitemcheckbox" aria-checked="${on}" data-dpc-show="${act}"><span class="dpc-chk"></span><span>${text}</span>${note ? `<span class="dpc-faint">${note}</span>` : ""}</button>`;
-        let html = `<div class="dpc-menu-title">Show <span class="dpc-faint">· ${ws === "register" ? "Register" : "Display"}</span></div>`;
+        let html = `<div class="dpc-menu-title">Show <span class="dpc-faint">· ${ws === "register" ? "Register" : ws === "process" ? "Processing Tools" : "Display"}</span></div>`;
         for (const c of dpcCardsOf(ws)) html += row(`card:${c.id}`, dpcPinned(c.id, ws), c.title);
         if (ws === "register") html += row("columnColour", dpcLayout.register.columnColour, "Colour per column");
         html += `<div class="dpc-hsep" style="width:100%"></div>`;
@@ -55346,6 +55530,1340 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
           } else if (t.id === "pngOptTheme") {
             setPngExportCfg({ theme: t.value });
             renderPngExportPreview();
+          }
+        });
+      }
+
+      /*************************************************************************
+       * 42. MARVIN 1.6: PROCESSING TOOLS WORKSPACE TAB (LOCAL APPTAINER RUNNER)
+       *************************************************************************/
+      // SPDX-License-Identifier: MIT
+      //
+      // PURPOSE
+      //   Adds a dedicated "Processing Tools" workspace tab beside Display and Register
+      //   that shares MARVIN's existing Display slice views, open layers list, and
+      //   segmentation editor without modifying Display or Register behavior:
+      //     - Enabled by default ONLY when MARVIN was opened from the terminal launcher
+      //       (`launcherUI.state === "on" && launcherUI.processing === true`). When
+      //       `marvin.html` is opened standalone (offline browser or iPad), the tab and
+      //       panel stay completely hidden (zero added visible words or controls).
+      //     - Never forces or auto-downloads containers: uninstalled tools display the
+      //       exact manual terminal command (`marvin --download-tools <id>` or
+      //       `marvin --register-tool <id> /path/to/file.sif`) plus a local `.sif` picker.
+      //     - Runs installed Apptainer/Singularity containers locally through `marvin_open.py`
+      //       on GPU (`--nv`) by default when detected via `nvidia-smi`, with CPU fallback.
+      //     - Streams live terminal logs, supports clean cancellation, auto-loads finished
+      //       volumes and label maps directly into the current MARVIN session (no reopen),
+      //       chains outputs to the next step ("Use as next input"), and promotes predicted
+      //       label maps straight into Display's brush/eraser editor ("Fine-tune in Display").
+      //     - Shows full authors, license, paper DOIs, BibTeX copy, and provenance sidecars.
+      //
+      // DEPENDENCIES
+      //   Uses `01_core.js`, `01e_ui.js`, `12_layers.js`, `16_open.js`, `18_leftbar.js`,
+      //   `20_ui50.js`, `29_launcher.js`, `34_canvasplus.js`.
+      //   Documentation level: ULTRA (AGENTS.md §6).
+
+      // Central state object for the Processing Tools workspace tab.
+      //   loaded:          true once `/api/proc/status` and `/api/proc/tools` have answered.
+      //   loading:         true while refreshing status/catalog from the launcher.
+      //   status:          latest `/api/proc/status` object (runtime, gpus, search_dirs, minc_bridge).
+      //   tools:           array of 7 resolved tool descriptors returned by `/api/proc/tools`.
+      //   selectedToolId:  currently chosen method id ("fondue", "raven", "gouhfi", ...).
+      //   inputLayerId:    `L.id` of the currently selected open volume layer.
+      //   paramsByTool:    per-tool parameter values keyed by `tool.id`.
+      //   useGpu:          boolean (defaults true whenever a GPU is detected).
+      //   gpuTouched:      true once the user explicitly toggles the GPU checkbox.
+      //   outputDir:       target folder path on the workstation.
+      //   outputName:      target filename inside `outputDir`.
+      //   userEditedDir:   true if the user manually edited/browsed the output folder.
+      //   userEditedName:  true if the user manually typed an output filename.
+      //   overwrite:       explicit opt-in to replace an existing output file (default false).
+      //   activeJob:       snapshot object of the running or most recent job.
+      //   logOffset:       next incremental log line offset requested during polling.
+      //   pollTimer:       setTimeout handle for `/api/proc/job` polling.
+      //   history:         list of finished runs in this browser session (`{ job, layerId }`).
+      //   browse:          active inline workstation browser state (`null` when closed).
+      //   error:           last user-facing error banner text inside the panel.
+      //   bound:           true once delegated DOM listeners are attached to `#procPanelBody`.
+      const procUI = {
+        loaded: false,
+        loading: false,
+        status: null,
+        tools: [],
+        selectedToolId: "fondue",
+        inputLayerId: null,
+        paramsByTool: {},
+        useGpu: true,
+        gpuTouched: false,
+        outputDir: "",
+        outputName: "",
+        userEditedDir: false,
+        userEditedName: false,
+        overwrite: false,
+        autoOpen: true,
+        activeJob: null,
+        logOffset: 0,
+        pollTimer: null,
+        reconnectTimer: null,
+        reconnectTries: 0,
+        history: [],
+        browse: null,
+        error: "",
+        bound: false,
+        showLog: true,
+        polling: false,
+        staging: false,
+      };
+
+      // Polling interval (milliseconds) while a background Apptainer job is queued or running.
+      const PROC_POLL_MS = 700;
+
+      // Return true when the terminal launcher is currently connected and advertises Processing Tools.
+      function procIsEnabled() {
+        return typeof launcherUI === "object" && !!launcherUI && launcherUI.state === "on" && launcherUI.processing === true;
+      }
+
+      // Return true when the Processing Tools tab should remain visible (connected OR connected earlier in this
+      // terminal-launched session — never silently hides the tab on a transient disconnect).
+      function procTabVisible() {
+        return typeof launcherUI === "object" && !!launcherUI && (launcherUI.processing === true || launcherUI.hadProcessing === true);
+      }
+
+      // Show or hide the top-bar "Processing Tools" tab button to match launcher availability.
+      // Called by `launcherPing()` and `launcherFailed()` in `29_launcher.js`.
+      function procSyncLauncherState() {
+        const visible = procTabVisible();
+        const enabled = procIsEnabled();
+        const btn = document.getElementById("wsProcess");
+        if (btn) btn.classList.toggle("hidden", !visible);
+        if (document.body) document.body.classList.toggle("dp-has-proc", visible);
+        if (typeof dpcFitChips === "function") dpcFitChips();
+        // Only leave Processing Tools when the page was NEVER launched with Processing Tools enabled.
+        if (!visible && typeof ui50 === "object" && ui50 && ui50.ws === "process" && typeof setWorkspaceMode === "function") {
+          setWorkspaceMode("display");
+        }
+        if (visible) {
+          procBindEvents();
+          if (enabled && !procUI.loaded && !procUI.loading) procRefreshBackend(false);
+          else if (typeof ui50 === "object" && ui50 && ui50.ws === "process") procRenderPanel();
+        }
+      }
+
+      // Called by `setWorkspaceMode("process")` when the user switches into Processing Tools.
+      // Ensures the Processing Tools card is pinned, unfolded, and visible in the dock, then refreshes state.
+      function procWorkspaceActivated() {
+        if (!procTabVisible()) return;
+        procBindEvents();
+        if (typeof dpcLayout === "object" && dpcLayout && dpcLayout.process) {
+          if (!Array.isArray(dpcLayout.process.pins) || !dpcLayout.process.pins.includes("proc")) {
+            dpcLayout.process.pins = ["proc", "files"];
+          }
+          dpcLayout.dockHidden = false;
+          if (typeof dpcSave === "function") dpcSave();
+        }
+        if (typeof leftBar === "object" && leftBar && leftBar.open && !leftBar.open.proc) {
+          if (typeof setLeftSection === "function") setLeftSection("proc", true);
+        }
+        if (typeof dpcRefresh === "function") dpcRefresh();
+        procSyncInputSelection();
+        procRenderPanel();
+        if (procIsEnabled() && !procUI.loaded && !procUI.loading) procRefreshBackend(true);
+      }
+
+      // Send a JSON POST request to a key-authenticated launcher `/api/proc/*` route.
+      async function procPostJson(route, payload, queryParams = {}) {
+        if (!procIsEnabled()) {
+          return { ok: false, status: 0, error: "Terminal launcher is not connected." };
+        }
+        const url = launcherAddress(route, queryParams);
+        let response;
+        try {
+          response = await window.fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/json; charset=utf-8" },
+            body: JSON.stringify(payload || {}),
+            cache: "no-store",
+          });
+        } catch (err) {
+          return { ok: false, status: 0, error: (err && err.message) || "Launcher did not answer." };
+        }
+        let text = "";
+        try {
+          text = (await response.text()).trim();
+        } catch (err) {
+          text = "";
+        }
+        let parsed = null;
+        try {
+          parsed = text ? JSON.parse(text) : {};
+        } catch (err) {
+          parsed = null;
+        }
+        if (!response.ok) {
+          const msg = (parsed && (parsed.error || parsed.message)) || text || `HTTP ${response.status}`;
+          return { ok: false, status: response.status, error: msg, data: parsed };
+        }
+        return { ok: true, status: response.status, data: parsed || {} };
+      }
+
+      // Fetch live runtime/GPU status and the 7-tool hybrid catalog from `marvin_open.py`.
+      async function procRefreshBackend(showBannerOnError = false) {
+        if (!procIsEnabled() || procUI.loading) return;
+        procUI.loading = true;
+        procUI.error = "";
+        procRenderPanel();
+        let completedToLoad = null;
+        try {
+          const [stRes, toolsRes] = await Promise.all([
+            launcherRequest("/api/proc/status", {}, "json"),
+            launcherRequest("/api/proc/tools", {}, "json"),
+          ]);
+          if (stRes.ok && stRes.data && stRes.data.ok) {
+            procUI.status = stRes.data;
+            if (!procUI.gpuTouched) {
+              procUI.useGpu = !!stRes.data.gpu_available;
+            }
+            const srvJob = stRes.data.active_job || stRes.data.latest_job || null;
+            const localIsRunning = !!(procUI.activeJob && (procUI.activeJob.status === "queued" || procUI.activeJob.status === "running"));
+            const srvIsRunning = !!(srvJob && (srvJob.status === "queued" || srvJob.status === "running"));
+            // Guard against a stale `/api/proc/status` response (carrying an older finished `latest_job`)
+            // overwriting a newer job that was just launched while the refresh request was in flight.
+            if (srvJob && (!localIsRunning || srvIsRunning || (procUI.activeJob && procUI.activeJob.job_id === srvJob.job_id))) {
+              const sameJob = procUI.activeJob && procUI.activeJob.job_id === srvJob.job_id;
+              if (!sameJob || procUI.activeJob.status !== srvJob.status) {
+                procUI.activeJob = srvJob;
+                procUI.logOffset = srvJob.log_next_offset || (Array.isArray(srvJob.log_lines) ? srvJob.log_lines.length : 0);
+              }
+              if (srvJob.status === "queued" || srvJob.status === "running") {
+                procSchedulePoll();
+              } else if (srvJob.status === "done" && !procUI.history.some((h) => h.job && h.job.job_id === srvJob.job_id)) {
+                // Recover and auto-open a job that finished while the browser was briefly disconnected.
+                completedToLoad = srvJob;
+              }
+            }
+          } else if (showBannerOnError) {
+            procUI.error = stRes.text || "Could not query launcher processing status.";
+          }
+          if (toolsRes.ok && toolsRes.data && Array.isArray(toolsRes.data.tools)) {
+            procUI.tools = toolsRes.data.tools;
+            procInitToolParams();
+            // On first load, default to the first ready tool if the current selection is not installed.
+            if (!procUI.loaded) {
+              const firstReady = procUI.tools.find((t) => t.available);
+              if (firstReady) procUI.selectedToolId = firstReady.id;
+            }
+          } else if (showBannerOnError && !procUI.error) {
+            procUI.error = toolsRes.text || "Could not load Processing Tools catalog.";
+          }
+          procUI.loaded = true;
+          procSyncInputSelection();
+        } finally {
+          procUI.loading = false;
+          procRenderPanel();
+        }
+        if (completedToLoad) {
+          await procHandleJobCompleted(completedToLoad);
+        }
+      }
+
+      // Initialize missing parameter entries in `procUI.paramsByTool` from catalog defaults and saved config.
+      function procInitToolParams() {
+        for (const tool of procUI.tools) {
+          if (!procUI.paramsByTool[tool.id]) procUI.paramsByTool[tool.id] = {};
+          const bag = procUI.paramsByTool[tool.id];
+          for (const p of tool.params || []) {
+            if (bag[p.id] === undefined) {
+              if (p.id === "checkpoint_path" && tool.default_checkpoint) bag[p.id] = tool.default_checkpoint;
+              else if ((p.id === "weights_dir" || p.id === "folds_dir") && tool.weights_dir) bag[p.id] = tool.weights_dir;
+              else bag[p.id] = p.default;
+            }
+          }
+        }
+      }
+
+      // Return the catalog descriptor of the currently selected tool (or null before load).
+      function procSelectedTool() {
+        return procUI.tools.find((t) => t.id === procUI.selectedToolId) || procUI.tools[0] || null;
+      }
+
+      // Return all currently open non-demo volume layers in MARVIN's layer order.
+      function procOpenVolumeLayers() {
+        if (typeof layers === "undefined" || !Array.isArray(layers) || (typeof isDemo !== "undefined" && isDemo)) return [];
+        return layers.filter((L) => L && L.kind === "volume");
+      }
+
+      // Return the best absolute disk path known for layer `L` (empty string for in-memory/dropped files).
+      function procLayerDiskPath(L) {
+        if (!L) return "";
+        const p = String(L.givenPath || L.fullPath || L.procStagedPath || "").trim();
+        return p.startsWith("/") || /^[A-Za-z]:[\\/]/.test(p) ? p : "";
+      }
+
+      // Return true when `L` can be processed locally: either it already has a host disk path, or it carries
+      // its browser File/Blob handle (dragged-and-dropped / opened via file picker) so MARVIN can stage it.
+      function procLayerCanRun(L) {
+        if (!L) return false;
+        return !!procLayerDiskPath(L) || (typeof Blob !== "undefined" && L.sourceFile instanceof Blob);
+      }
+
+      // Return the default writable output folder when a layer has no host disk path (e.g. dropped file).
+      function procFallbackOutputDir() {
+        if (procUI.status && procUI.status.default_output_dir) return String(procUI.status.default_output_dir);
+        if (typeof launcherUI === "object" && Array.isArray(launcherUI.roots) && launcherUI.roots.length) {
+          return String(launcherUI.roots[0]);
+        }
+        return "";
+      }
+
+      // Upload a browser-dropped File/Blob to `POST /api/proc/stage_input` so local containers can read it.
+      async function procStageDroppedInput(layer) {
+        if (!layer || !(layer.sourceFile instanceof Blob)) {
+          return { ok: false, error: "The selected volume has no disk path and no browser file handle to stage." };
+        }
+        if (layer.procStagedPath) {
+          return { ok: true, path: layer.procStagedPath };
+        }
+        const rawName = String(layer.fileName || layer.name || "dropped_volume.nii.gz").trim();
+        const url = launcherAddress("/api/proc/stage_input", { name: rawName });
+        procUI.staging = true;
+        procRenderPanel();
+        try {
+          const response = await window.fetch(url, {
+            method: "POST",
+            headers: { "Content-Type": "application/octet-stream" },
+            body: layer.sourceFile,
+            cache: "no-store",
+          });
+          const text = (await response.text()).trim();
+          let parsed = null;
+          try {
+            parsed = text ? JSON.parse(text) : {};
+          } catch (err) {
+            parsed = null;
+          }
+          if (!response.ok || !parsed || !parsed.ok || !parsed.path) {
+            const msg = (parsed && parsed.error) || text || `HTTP ${response.status}`;
+            return { ok: false, error: `Could not stage dropped file locally: ${msg}` };
+          }
+          layer.procStagedPath = String(parsed.path);
+          return { ok: true, path: layer.procStagedPath };
+        } catch (err) {
+          return { ok: false, error: `Could not stage dropped file locally: ${(err && err.message) || err}` };
+        } finally {
+          procUI.staging = false;
+          procRenderPanel();
+        }
+      }
+
+      // Return parent directory and filename from a POSIX or Windows path.
+      function procSplitDirAndName(fullPath) {
+        const s = String(fullPath || "").trim();
+        const idx = Math.max(s.lastIndexOf("/"), s.lastIndexOf("\\"));
+        if (idx < 0) return { dir: "", name: s };
+        return { dir: s.slice(0, idx) || "/", name: s.slice(idx + 1) };
+      }
+
+      // Split neuroimaging filename into `{ stem, ext }` preserving `.nii.gz` and `.mnc.gz`.
+      function procSplitNeuroName(fileName) {
+        const s = String(fileName || "");
+        const lower = s.toLowerCase();
+        for (const ext of [".nii.gz", ".mnc.gz", ".nii", ".mnc", ".mgz", ".mgh"]) {
+          if (lower.endsWith(ext)) return { stem: s.slice(0, s.length - ext.length), ext: s.slice(s.length - ext.length) };
+        }
+        const dot = s.lastIndexOf(".");
+        return dot > 0 ? { stem: s.slice(0, dot), ext: s.slice(dot) } : { stem: s || "output", ext: ".nii.gz" };
+      }
+
+      // Suggest a clear, non-clobbering output filename for `(layer, tool)`.
+      function procBuildSuggestedOutputName(layer, tool) {
+        const baseName = (layer && layer.name) || "volume.nii.gz";
+        const { stem, ext } = procSplitNeuroName(baseName);
+        const suffix = (tool && tool.output_suffix) || "_processed";
+        let targetExt = ext;
+        if (tool && Array.isArray(tool.native_extensions) && tool.native_extensions.length) {
+          const extsLower = tool.native_extensions.map((e) => String(e).toLowerCase());
+          const bridgeOk = !!(procUI.status && procUI.status.minc_bridge && procUI.status.minc_bridge.available);
+          // Keep .mnc when natively supported or when MINC bridge is available; otherwise prefer .nii.gz.
+          if (!extsLower.includes(ext.toLowerCase()) && !(tool.minc_bridge_supported && bridgeOk)) {
+            targetExt = extsLower.includes(".nii.gz") ? ".nii.gz" : extsLower[0];
+          }
+        }
+        return `${stem}${suffix}${targetExt}`;
+      }
+
+      // Sync input layer selection and auto-suggested output folder/filename when layers or tool change.
+      function procSyncInputSelection() {
+        const vols = procOpenVolumeLayers();
+        let chosen = vols.find((L) => L.id === procUI.inputLayerId) || null;
+        if (!chosen && typeof selectedLayer === "object" && selectedLayer && selectedLayer.kind === "volume") {
+          chosen = vols.find((L) => L.id === selectedLayer.id) || null;
+        }
+        if (!chosen && vols.length) chosen = vols[0];
+        procUI.inputLayerId = chosen ? chosen.id : null;
+        const tool = procSelectedTool();
+        if (chosen) {
+          const realDiskPath = String(chosen.givenPath || chosen.fullPath || "").trim();
+          if (!procUI.userEditedDir) {
+            if (realDiskPath && (realDiskPath.startsWith("/") || /^[A-Za-z]:[\\/]/.test(realDiskPath))) {
+              procUI.outputDir = procSplitDirAndName(realDiskPath).dir;
+            } else if (!procUI.outputDir) {
+              procUI.outputDir = procFallbackOutputDir();
+            }
+          }
+          if (!procUI.userEditedName && tool) {
+            procUI.outputName = procBuildSuggestedOutputName(chosen, tool);
+          }
+        }
+      }
+
+      // Hook called from `renderLeftBarInfo()` whenever MARVIN's open layer list changes.
+      function procLayersChanged() {
+        if (!procTabVisible()) return;
+        procSyncInputSelection();
+        if (typeof ui50 === "object" && ui50 && ui50.ws === "process") {
+          procRenderPanel();
+        }
+      }
+
+      // Copy text to clipboard (with a toast confirmation and fallback if clipboard API is unavailable).
+      async function procCopyText(text, label) {
+        const value = String(text || "");
+        if (!value) return;
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(value);
+            showToast(`Copied ${label}`);
+            return;
+          }
+        } catch (err) {}
+        // Fallback: temporary offscreen textarea so copy works on HTTP 127.0.0.1 in every browser.
+        try {
+          const ta = document.createElement("textarea");
+          ta.value = value;
+          ta.style.position = "fixed";
+          ta.style.left = "-9999px";
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand("copy");
+          ta.remove();
+          showToast(`Copied ${label}`);
+        } catch (err) {
+          showToast(`Select and copy the ${label} text directly.`);
+        }
+      }
+
+      // Combine unique BibTeX citations for MARVIN plus every processing method completed in this session.
+      function procCopySessionBibtex() {
+        const seen = new Set();
+        const blocks = [
+          "@software{adamegonzalez2026marvin,\n" +
+            "  title={MARVIN: Walter's MAgnetic Resonance images Visualization INterface},\n" +
+            "  author={Adame Gonzalez, Walter},\n" +
+            `  version={${typeof APP_VERSION === "string" ? APP_VERSION.split(" ")[0] : "1.6"}},\n` +
+            "  year={2026},\n" +
+            "  url={https://github.com/waadgo/MARVIN}\n" +
+            "}",
+        ];
+        for (const item of procUI.history) {
+          for (const cite of (item.job && item.job.citations) || []) {
+            if (cite && cite.bibtex && !seen.has(cite.bibtex)) {
+              seen.add(cite.bibtex);
+              blocks.push(cite.bibtex);
+            }
+          }
+        }
+        procCopyText(blocks.join("\n\n"), "session BibTeX citations");
+      }
+
+      // Open the inline workstation browser for Output folder, `.sif` container, `.pt` checkpoint, or weights folder.
+      // All Processing Tools folder/file browsing routes through `/api/proc/browse` so users can navigate freely
+      // across workstation folders (unless `--strict-roots` was explicitly passed).
+      async function procOpenBrowse(kind, targetParamId = "") {
+        const bKind = kind === "out_dir" || kind === "weights_dir" ? "dir" : kind;
+        const startDir =
+          kind === "out_dir"
+            ? String(procUI.outputDir || "").trim() || procFallbackOutputDir()
+            : "";
+        const params = startDir ? { dir: startDir, kind: bKind } : { kind: bKind };
+        let got = await launcherRequest("/api/proc/browse", params, "json");
+        // If a typed startDir does not exist yet, fall back cleanly to the root chips view instead of failing.
+        if (!got.ok && startDir) {
+          got = await launcherRequest("/api/proc/browse", { kind: bKind }, "json");
+        }
+        const res = got.ok ? Object.assign({ ok: true }, got.data || {}) : { ok: false, error: got.text || "Cannot browse." };
+        procUI.browse = { kind, targetParamId, data: res };
+        procRenderPanel();
+      }
+
+      // Navigate inside the inline workstation browser to directory `dirPath`.
+      async function procBrowseNavigate(dirPath) {
+        if (!procUI.browse) return;
+        const kind = procUI.browse.kind;
+        const bKind = kind === "out_dir" || kind === "weights_dir" ? "dir" : kind;
+        const got = await launcherRequest("/api/proc/browse", { dir: dirPath, kind: bKind }, "json");
+        const res = got.ok ? Object.assign({ ok: true }, got.data || {}) : { ok: false, error: got.text || "Cannot browse." };
+        procUI.browse.data = res;
+        procRenderPanel();
+      }
+
+      // Handle picking a file or confirming the current folder inside the inline workstation browser.
+      async function procBrowseSelect(selectedPath) {
+        if (!procUI.browse || !selectedPath) return;
+        const { kind, targetParamId } = procUI.browse;
+        const tool = procSelectedTool();
+        if (kind === "out_dir") {
+          procUI.outputDir = selectedPath;
+          procUI.userEditedDir = true;
+          procUI.browse = null;
+          procRenderPanel();
+          return;
+        }
+        if (kind === "sif" && tool) {
+          const reg = await procPostJson("/api/proc/register", { tool_id: tool.id, sif_path: selectedPath });
+          if (!reg.ok) {
+            procUI.error = reg.error || "Could not register container.";
+            procRenderPanel();
+            return;
+          }
+          procUI.browse = null;
+          procUI.error = "";
+          showToast(`Linked ${tool.name} container: ${selectedPath}`);
+          await procRefreshBackend(true);
+          return;
+        }
+        if ((kind === "checkpoint" || kind === "weights_dir") && tool) {
+          const paramKey = targetParamId || (kind === "checkpoint" ? "checkpoint_path" : "weights_dir");
+          if (!procUI.paramsByTool[tool.id]) procUI.paramsByTool[tool.id] = {};
+          procUI.paramsByTool[tool.id][paramKey] = selectedPath;
+          // Persist chosen local checkpoint/weights path in user's private tools.json for convenience.
+          const regBody = { tool_id: tool.id };
+          if (kind === "checkpoint") regBody.checkpoint_path = selectedPath;
+          else regBody.weights_dir = selectedPath;
+          await procPostJson("/api/proc/register", regBody);
+          procUI.browse = null;
+          procUI.error = "";
+          showToast(`Selected ${kind === "checkpoint" ? "local checkpoint" : "weights folder"}: ${selectedPath}`);
+          procRenderPanel();
+        }
+      }
+
+      // Start the currently configured tool via `POST /api/proc/run` and begin polling live logs.
+      async function procRunSelectedTool() {
+        const tool = procSelectedTool();
+        if (!tool || procUI.staging) return;
+        const vols = procOpenVolumeLayers();
+        const inputLayer = vols.find((L) => L.id === procUI.inputLayerId) || null;
+        if (!inputLayer) {
+          procUI.error = "Open a volume first before running a processing tool.";
+          procRenderPanel();
+          return;
+        }
+        if (!tool.available) {
+          procUI.error = `${tool.name} is not installed locally. Run "${tool.download_command}" in a terminal or locate an existing .sif file.`;
+          procRenderPanel();
+          return;
+        }
+        let inputPath = procLayerDiskPath(inputLayer);
+        let stagedDropped = false;
+        if (!inputPath) {
+          if (typeof Blob !== "undefined" && inputLayer.sourceFile instanceof Blob) {
+            procUI.error = "";
+            showToast(`Staging dropped file ${inputLayer.name} for local processing…`);
+            const staged = await procStageDroppedInput(inputLayer);
+            if (!staged.ok) {
+              procUI.error = staged.error;
+              procRenderPanel();
+              return;
+            }
+            inputPath = staged.path;
+            stagedDropped = true;
+          } else {
+            procUI.error = "The selected volume has no disk path or browser file handle. Re-open or drop the file again.";
+            procRenderPanel();
+            return;
+          }
+        }
+        const rawRealDisk = String(inputLayer.givenPath || inputLayer.fullPath || "").trim();
+        const defaultDir =
+          rawRealDisk && (rawRealDisk.startsWith("/") || /^[A-Za-z]:[\\/]/.test(rawRealDisk))
+            ? procSplitDirAndName(rawRealDisk).dir
+            : procFallbackOutputDir();
+        const outDir = String(procUI.outputDir || "").trim() || defaultDir;
+        if (!outDir) {
+          procUI.error = "Choose an existing writable Output folder first (click Browse… or type a folder path).";
+          procRenderPanel();
+          return;
+        }
+        if (stagedDropped && !procUI.outputDir) {
+          procUI.outputDir = outDir;
+        }
+        const outName = String(procUI.outputName || "").trim() || procBuildSuggestedOutputName(inputLayer, tool);
+        procUI.error = "";
+        const res = await procPostJson("/api/proc/run", {
+          tool_id: tool.id,
+          input_path: inputPath,
+          output_dir: outDir,
+          output_name: outName,
+          use_gpu: !!(procUI.useGpu && procUI.status && procUI.status.gpu_available),
+          overwrite: !!procUI.overwrite,
+          params: Object.assign({}, procUI.paramsByTool[tool.id] || {}),
+        });
+        if (!res.ok) {
+          procUI.error = res.error || "Could not start processing job.";
+          procRenderPanel();
+          return;
+        }
+        procUI.activeJob = res.data.job || null;
+        procUI.logOffset = (procUI.activeJob && procUI.activeJob.log_next_offset) || 0;
+        procUI.showLog = true;
+        showToast(`Started ${tool.name} (${procUI.activeJob && procUI.activeJob.use_gpu ? "GPU" : "CPU"})…`);
+        procRenderPanel();
+        procSchedulePoll();
+      }
+
+      // Schedule the next `/api/proc/job` poll while a job is running.
+      function procSchedulePoll() {
+        if (procUI.pollTimer) {
+          clearTimeout(procUI.pollTimer);
+          procUI.pollTimer = null;
+        }
+        procUI.pollTimer = setTimeout(() => {
+          procUI.pollTimer = null;
+          procPollJob();
+        }, PROC_POLL_MS);
+      }
+
+      // Schedule silent background reconnect attempts when a poll hiccups during an active run.
+      function procScheduleAutoReconnect() {
+        if (procUI.reconnectTimer || procUI.reconnectTries >= 12) return;
+        procUI.reconnectTries += 1;
+        procUI.reconnectTimer = setTimeout(async () => {
+          procUI.reconnectTimer = null;
+          if (!procTabVisible() || procIsEnabled()) {
+            procUI.reconnectTries = 0;
+            return;
+          }
+          if (typeof launcherPing === "function") {
+            const ok = await launcherPing();
+            if (ok) {
+              procUI.reconnectTries = 0;
+              await procRefreshBackend(false);
+              return;
+            }
+          }
+          if (procUI.activeJob && (procUI.activeJob.status === "queued" || procUI.activeJob.status === "running")) {
+            procScheduleAutoReconnect();
+          }
+        }, 2500);
+      }
+
+      // Poll incremental logs and status of `procUI.activeJob`; auto-load output when status becomes "done".
+      async function procPollJob() {
+        if (!procUI.activeJob || !procIsEnabled() || procUI.polling) return;
+        procUI.polling = true;
+        try {
+          const jobId = procUI.activeJob.job_id;
+          const got = await launcherRequest("/api/proc/job", { id: jobId, offset: procUI.logOffset }, "json");
+          if (!got.ok || !got.data || !got.data.ok) {
+            procUI.error = got.text || "Lost contact with processing job.";
+            procRenderPanel();
+            if (got.code === "gone") procScheduleAutoReconnect();
+            return;
+          }
+          procUI.reconnectTries = 0;
+          const snap = got.data;
+          const existingLines = Array.isArray(procUI.activeJob.log_lines) ? procUI.activeJob.log_lines : [];
+          const newLines = Array.isArray(snap.log_lines) ? snap.log_lines : [];
+          snap.log_lines = existingLines.concat(newLines);
+          procUI.logOffset = snap.log_next_offset || snap.log_lines.length;
+          procUI.activeJob = snap;
+          procRenderPanel();
+
+          if (snap.status === "queued" || snap.status === "running") {
+            procSchedulePoll();
+            return;
+          }
+          if (snap.status === "done") {
+            await procHandleJobCompleted(snap);
+          } else if (snap.status === "failed") {
+            procUI.error = snap.error || `${snap.tool_name} failed.`;
+            showToast(`${snap.tool_name} failed: ${procUI.error}`);
+            procRenderPanel();
+          } else if (snap.status === "cancelled") {
+            showToast(`${snap.tool_name} cancelled.`);
+            procRenderPanel();
+          }
+        } finally {
+          procUI.polling = false;
+        }
+      }
+
+      // Cancel the currently running job via `POST /api/proc/cancel`.
+      async function procCancelActiveJob() {
+        if (!procUI.activeJob) return;
+        const res = await procPostJson("/api/proc/cancel", { job_id: procUI.activeJob.job_id }, { id: procUI.activeJob.job_id });
+        if (!res.ok) {
+          procUI.error = res.error || "Could not cancel job.";
+          procRenderPanel();
+          return;
+        }
+        showToast("Stopping running container…");
+        procSchedulePoll();
+      }
+
+      // Derive the companion binary raw-ensemble filename shown beside a `microSAM_neun` AIS filename.
+      function procDeriveNeunRawName(aisName) {
+        const { stem, ext } = procSplitNeuroName(aisName || "output_microsam_neun_ais.mnc");
+        const rawStem = stem.toLowerCase().endsWith("_ais") ? `${stem.slice(0, -4)}_raw` : `${stem}_raw`;
+        return `${rawStem}${ext}`;
+      }
+
+      // Return the normalized list of outputs for `job` (1 item for single-output tools; 2 for microSAM_neun).
+      function procJobOutputsList(job) {
+        if (!job) return [];
+        if (Array.isArray(job.outputs) && job.outputs.length) {
+          return job.outputs.map((item, idx) => ({
+            index: Number.isInteger(item.index) ? item.index : idx,
+            path: String(item.path || job.output_path || ""),
+            name: String(item.name || procSplitDirAndName(item.path || job.output_path || "").name || "output.nii.gz"),
+            role: item.role === "labels" ? "labels" : "volume",
+            label: String(item.label || ""),
+          }));
+        }
+        if (!job.output_path) return [];
+        return [
+          {
+            index: 0,
+            path: String(job.output_path),
+            name: String(job.output_name || procSplitDirAndName(job.output_path).name || "output.nii.gz"),
+            role: job.output_role === "labels" ? "labels" : "volume",
+            label: "",
+          },
+        ];
+      }
+
+      // Fetch and open one output item from a completed job as a new layer in MARVIN (without reopening MARVIN).
+      // Uses `GET /api/proc/output?id=<job_id>&index=<k>` directly so browser tracker blockers
+      // (e.g. uBlock Origin Lite blocking `/api/stat?`) never trigger a false disconnect when auto-opening outputs.
+      async function procOpenSingleOutput(job, outItem) {
+        if (!job || !outItem || !outItem.path) return null;
+        let loadedLayer = null;
+        try {
+          let fileObj = null;
+          let resolvedPath = outItem.path;
+          let loadErrText = "";
+          if (job.job_id) {
+            const direct = await launcherRequest("/api/proc/output", { id: job.job_id, index: outItem.index }, "file");
+            if (direct.ok && direct.data) {
+              fileObj = new File([direct.data], outItem.name);
+            } else if (direct.status === 404) {
+              // Compatibility fallback if talking to an older launcher without `/api/proc/output`.
+              const found = await launcherFindPath(outItem.path);
+              if (found && found.file) {
+                fileObj = found.file;
+                resolvedPath = found.path || outItem.path;
+              } else {
+                loadErrText = (found && found.text) || direct.text || "unavailable";
+              }
+            } else {
+              loadErrText = direct.text || "unavailable";
+            }
+          } else {
+            const found = await launcherFindPath(outItem.path);
+            if (found && found.file) {
+              fileObj = found.file;
+              resolvedPath = found.path || outItem.path;
+            } else {
+              loadErrText = (found && found.text) || "unavailable";
+            }
+          }
+          if (fileObj) {
+            const beforeIds = new Set(layers.map((L) => L.id));
+            await openFiles(
+              [{ file: fileObj, role: outItem.role === "labels" ? "labels" : "volume", path: resolvedPath }],
+              { replace: false, keepGoing: true },
+            );
+            loadedLayer = layers.find((L) => !beforeIds.has(L.id)) || layers[layers.length - 1] || null;
+          } else {
+            procUI.error = `Output written to ${outItem.path}, but MARVIN could not load it (${loadErrText || "unavailable"}).`;
+          }
+        } catch (err) {
+          procUI.error = `Output written to ${outItem.path}, but loading failed: ${(err && err.message) || err}`;
+        }
+        return loadedLayer;
+      }
+
+      // Fetch and open EVERY output produced by `job` (1 volume/mask for standard tools; BOTH raw binary + AIS watershed for microSAM_neun).
+      async function procOpenJobOutputs(job) {
+        const outList = procJobOutputsList(job);
+        const results = [];
+        for (const outItem of outList) {
+          const loaded = await procOpenSingleOutput(job, outItem);
+          results.push({ output: outItem, layerId: loaded ? loaded.id : null, layer: loaded });
+        }
+        return results;
+      }
+
+      // Auto-load all finished container output volume(s)/mask(s) directly into MARVIN's open layers.
+      async function procHandleJobCompleted(job) {
+        // Avoid double-loading if a late poll arrives for an already recorded job.
+        if (procUI.history.some((h) => h.job && h.job.job_id === job.job_id)) return;
+        const wasInProcess = typeof ui50 === "object" && ui50 && ui50.ws === "process";
+        const outList = procJobOutputsList(job);
+        let openedList = outList.map((output) => ({ output, layerId: null, layer: null }));
+        if (procUI.autoOpen) {
+          openedList = await procOpenJobOutputs(job);
+        }
+        const loadedEntries = openedList.filter((x) => x.layer);
+        const primaryLoaded = loadedEntries.length ? loadedEntries[loadedEntries.length - 1].layer : null;
+        procUI.history.unshift({
+          job,
+          layerId: primaryLoaded ? primaryLoaded.id : null,
+          outputLayers: openedList.map((x) => ({ output: x.output, layerId: x.layerId })),
+        });
+        // Keep Processing Tools visible and unfolded after loading the new output layer(s).
+        if (wasInProcess && procTabVisible()) {
+          if (typeof leftBar === "object" && leftBar && leftBar.open && !leftBar.open.proc && typeof setLeftSection === "function") {
+            setLeftSection("proc", true);
+          }
+          if (typeof dpcLayout === "object" && dpcLayout) {
+            dpcLayout.dockHidden = false;
+            if (typeof dpcRefresh === "function") dpcRefresh();
+          }
+        }
+        if (loadedEntries.length > 1) {
+          const names = loadedEntries.map((x) => `#${layerSlot(x.layer)} ${x.layer.name}`).join(" + ");
+          showToast(`${job.tool_name} finished (${job.elapsed_seconds} s) — loaded ${names}`);
+        } else if (primaryLoaded) {
+          showToast(`${job.tool_name} finished (${job.elapsed_seconds} s) — loaded as #${layerSlot(primaryLoaded)} ${primaryLoaded.name}`);
+        } else if (!procUI.autoOpen) {
+          showToast(`${job.tool_name} finished (${job.elapsed_seconds} s) — saved to ${job.output_name}`);
+        }
+        procRenderPanel();
+      }
+
+      // Set a freshly created volume layer as the next step's input (e.g. FONDUE -> RAVEN -> GOUHFI).
+      function procUseLayerAsNextInput(layerId) {
+        const L = findLayer(Number(layerId));
+        if (!L || L.kind !== "volume") {
+          showToast("That layer is no longer open.");
+          return;
+        }
+        procUI.inputLayerId = L.id;
+        procUI.userEditedName = false;
+        const diskPath = procLayerDiskPath(L);
+        if (diskPath && !procUI.userEditedDir) procUI.outputDir = procSplitDirAndName(diskPath).dir;
+        const tool = procSelectedTool();
+        if (tool) procUI.outputName = procBuildSuggestedOutputName(L, tool);
+        procRenderPanel();
+        showToast(`Next input set to #${layerSlot(L)} ${L.name}`);
+      }
+
+      // Switch straight to Display and open MARVIN's editable segmentation tools on the predicted mask layer.
+      function procFineTuneLayerInDisplay(layerId) {
+        const L = findLayer(Number(layerId));
+        if (!L) {
+          showToast("That label layer is no longer open.");
+          return;
+        }
+        setWorkspaceMode("display");
+        if (typeof openNewSegmentationDialog === "function") {
+          openNewSegmentationDialog({ from: L });
+        }
+      }
+
+      // Render the inline workstation file/folder picker when `procUI.browse` is open.
+      function procBrowseHtml() {
+        if (!procUI.browse) return "";
+        const { kind, data } = procUI.browse;
+        const titles = {
+          out_dir: "Choose output folder",
+          sif: "Locate existing .sif container",
+          checkpoint: "Select local checkpoint (.pt)",
+          weights_dir: "Select model weights folder",
+        };
+        if (!data) return `<div class="dp-proc-card text-fs10 text-slate-400">Loading workstation folders…</div>`;
+        if (!data.ok) return `<div class="dp-proc-card text-fs10 text-rose-300">${escapeHtml(data.error || data.text || "Cannot browse folder.")}</div>`;
+        const roots = (data.roots || [])
+          .map((r) => `<button type="button" class="dp-ss-chip ${r === data.dir ? "dp-on" : ""}" data-proc-bnav="${escapeHtml(r)}">${escapeHtml(r)}</button>`)
+          .join("");
+        const up = data.parent ? `<button type="button" class="dp-ss-bitem" data-proc-bnav="${escapeHtml(data.parent)}">↑ Parent folder</button>` : "";
+        const entries = (data.entries || [])
+          .map((e) => {
+            if (e.is_dir) {
+              return `<button type="button" class="dp-ss-bitem" data-proc-bnav="${escapeHtml(e.path)}">▸ ${escapeHtml(e.name)}/</button>`;
+            }
+            if (kind === "out_dir" || kind === "weights_dir") return "";
+            return `<button type="button" class="dp-ss-bitem flex justify-between gap-2 text-slate-100" data-proc-bpick="${escapeHtml(e.path)}"><span class="truncate">${escapeHtml(e.name)}</span><span class="font-mono-tech text-fs10 text-slate-400">${fmtBytes(e.size || 0)}</span></button>`;
+          })
+          .filter(Boolean)
+          .join("");
+        const pickDirBtn =
+          (kind === "out_dir" || kind === "weights_dir") && data.dir
+            ? `<button type="button" class="dp-btn dp-btn-primary py-0 text-fs10" data-proc-bpick="${escapeHtml(data.dir)}">Use this folder</button>`
+            : "";
+        return `<div class="dp-proc-card" data-proc-browse>
+          <div class="flex items-center justify-between gap-1">
+            <span class="font-semibold text-slate-200">${escapeHtml(titles[kind] || "Browse")}</span>
+            <div class="flex items-center gap-1">${pickDirBtn}<button type="button" class="dp-btn py-0 text-fs10" data-proc-act="bclose">Close</button></div>
+          </div>
+          ${data.dir ? `<div class="font-mono-tech text-fs10 text-slate-300 break-all">${escapeHtml(data.dir)}</div>` : ""}
+          ${roots ? `<div class="dp-ss-chips">${roots}</div>` : `<div class="text-fs10 text-slate-400">Pass --tools-dir DIR or --root DIR to marvin to browse additional folders.</div>`}
+          <div class="dp-ss-blist">${up}${entries || (data.dir ? '<div class="text-slate-400 px-2 py-1 text-fs10">No matching files here.</div>' : "")}</div>
+        </div>`;
+      }
+
+      // Render dynamic parameter controls for `tool`.
+      function procToolParamsHtml(tool) {
+        const params = tool.params || [];
+        if (!params.length) return "";
+        const bag = procUI.paramsByTool[tool.id] || {};
+        const rows = [];
+        for (const p of params) {
+          const val = bag[p.id] !== undefined ? bag[p.id] : p.default;
+          const help = p.help ? `<div class="text-fs10 text-slate-400">${escapeHtml(p.help)}</div>` : "";
+          if (p.type === "select") {
+            const opts = (p.options || [])
+              .map((o) => {
+                const lbl = (p.option_labels && p.option_labels[o]) || o;
+                return `<option value="${escapeHtml(o)}"${String(val) === String(o) ? " selected" : ""}>${escapeHtml(lbl)}</option>`;
+              })
+              .join("");
+            rows.push(`<label class="flex flex-col gap-0.5"><span class="text-fs10 text-slate-300 font-medium">${escapeHtml(p.label)}</span><select class="dp-input text-fs11" data-proc-param="${escapeHtml(p.id)}">${opts}</select>${help}</label>`);
+          } else if (p.type === "bool") {
+            rows.push(`<label class="flex items-start gap-2 cursor-pointer"><input type="checkbox" data-proc-param="${escapeHtml(p.id)}" data-proc-ptype="bool"${val ? " checked" : ""} /><span><span class="text-fs11 text-slate-200">${escapeHtml(p.label)}</span>${help}</span></label>`);
+          } else if (p.type === "int" || p.type === "float") {
+            const step = p.type === "int" ? "1" : "0.05";
+            rows.push(`<label class="flex flex-col gap-0.5"><span class="text-fs10 text-slate-300 font-medium">${escapeHtml(p.label)}</span><input type="number" step="${step}" min="${p.min ?? ""}" max="${p.max ?? ""}" value="${escapeHtml(val)}" class="dp-input text-fs11 font-mono-tech" data-proc-param="${escapeHtml(p.id)}" data-proc-ptype="${p.type}" />${help}</label>`);
+          } else if (p.type === "file_checkpoint" || p.type === "file_optional" || p.type === "dir_optional") {
+            const bkind = p.type === "dir_optional" ? "weights_dir" : "checkpoint";
+            const cfgCkptCount = Array.isArray(tool.configured_checkpoints) ? tool.configured_checkpoints.length : 0;
+            const placeholder =
+              p.id === "folds_dir" && cfgCkptCount > 0
+                ? `(using ${cfgCkptCount} configured fold checkpoints from tools.json)`
+                : p.type === "dir_optional"
+                  ? "(default cache folder)"
+                  : "(optional: leave blank for default embedded/public weights)";
+            rows.push(`<div class="flex flex-col gap-0.5"><span class="text-fs10 text-slate-300 font-medium">${escapeHtml(p.label)}</span><div class="flex gap-1"><input type="text" value="${escapeHtml(val || "")}" placeholder="${escapeHtml(placeholder)}" class="dp-input text-fs10 font-mono-tech flex-1 min-w-0" data-proc-param="${escapeHtml(p.id)}" /><button type="button" class="dp-btn py-0 text-fs10 shrink-0" data-proc-browse-kind="${bkind}" data-proc-browse-param="${escapeHtml(p.id)}">Browse…</button></div>${help}</div>`);
+          } else {
+            rows.push(`<label class="flex flex-col gap-0.5"><span class="text-fs10 text-slate-300 font-medium">${escapeHtml(p.label)}</span><input type="text" value="${escapeHtml(val || "")}" class="dp-input text-fs11 font-mono-tech" data-proc-param="${escapeHtml(p.id)}" />${help}</label>`);
+          }
+        }
+        return rows.join("");
+      }
+
+      // Render the entire `#procPanelBody` UI inside the Inspector dock.
+      function procRenderPanel() {
+        const body = document.getElementById("procPanelBody");
+        const info = document.getElementById("secInfo_proc");
+        if (!body) return;
+        const readyCount = procUI.tools.filter((t) => t.available).length;
+        if (info) {
+          info.textContent = procUI.activeJob && (procUI.activeJob.status === "running" || procUI.activeJob.status === "queued")
+            ? `Running ${procUI.activeJob.tool_name}`
+            : procUI.loaded
+              ? `${readyCount}/${procUI.tools.length} ready`
+              : "";
+        }
+        if (!procIsEnabled()) {
+          if (procTabVisible()) {
+            body.innerHTML = `<div class="dp-proc-card border-amber-500/60 bg-amber-950/30 text-amber-200">
+              <div class="font-semibold">Terminal launcher disconnected</div>
+              <div class="text-fs10 text-amber-100/90">${escapeHtml((typeof launcherUI === "object" && launcherUI.error) || "Lost contact with marvin_open.py. Keep the terminal open and click Reconnect.")}</div>
+              <div class="flex gap-1.5 pt-1"><button type="button" class="dp-btn dp-btn-primary py-0 text-fs10" data-proc-act="reconnect">Reconnect launcher</button></div>
+            </div>`;
+          } else {
+            body.innerHTML = `<div class="dp-proc-card text-slate-400">Processing Tools are only active when MARVIN is opened from the terminal launcher (<code>marvin</code>).</div>`;
+          }
+          return;
+        }
+
+        const st = procUI.status;
+        const rt = st && st.runtime;
+        const gpus = (st && st.gpus) || [];
+        const hasGpu = gpus.length > 0;
+        const rtBadge = !st
+          ? `<span class="dp-proc-badge dp-proc-badge-off">Checking…</span>`
+          : rt && rt.available
+            ? `<span class="dp-proc-badge dp-proc-badge-ok">${escapeHtml(rt.version || rt.kind)}</span>`
+            : `<span class="dp-proc-badge dp-proc-badge-err">No Apptainer / Singularity</span>`;
+        const gpuBadge = !st
+          ? ""
+          : hasGpu
+            ? `<span class="dp-proc-badge dp-proc-badge-ok">GPU: ${escapeHtml(gpus[0].name)} (${Math.round((gpus[0].memory_free_mib || 0) / 102.4) / 10}/${Math.round((gpus[0].memory_total_mib || 0) / 102.4) / 10} GiB free)</span>`
+            : `<span class="dp-proc-badge dp-proc-badge-warn">CPU only (${st.cpu_count || 1} threads)</span>`;
+
+        const vols = procOpenVolumeLayers();
+        const inputLayer = vols.find((L) => L.id === procUI.inputLayerId) || null;
+        const inputPath = procLayerDiskPath(inputLayer);
+        const inputCanStage = !!(inputLayer && !inputPath && typeof Blob !== "undefined" && inputLayer.sourceFile instanceof Blob);
+        const inputReady = procLayerCanRun(inputLayer);
+        const tool = procSelectedTool();
+        const isRunning = !!(procUI.activeJob && (procUI.activeJob.status === "queued" || procUI.activeJob.status === "running"));
+
+        // 1. Hardware banner
+        let html = `<div class="dp-proc-card">
+          <div class="flex items-center justify-between gap-1">
+            <span class="font-semibold text-slate-200">Local Engine</span>
+            <button type="button" class="dp-btn py-0 text-fs10" data-proc-act="refresh" title="Re-check GPU, Apptainer and local .sif folders">${procUI.loading ? "Refreshing…" : "Refresh"}</button>
+          </div>
+          <div class="flex flex-wrap gap-1">${rtBadge}${gpuBadge}</div>
+        </div>`;
+
+        if (procUI.error) {
+          html += `<div class="dp-proc-card border-rose-500/60 bg-rose-950/40 text-rose-200 text-fs10">
+            <div class="flex items-start justify-between gap-2">
+              <span class="break-words">${escapeHtml(procUI.error)}</span>
+              <button type="button" class="dp-btn py-0 text-fs10 shrink-0" data-proc-act="clearerr">✕</button>
+            </div>
+          </div>`;
+        }
+
+        // 2. Input volume picker
+        const isMinc1Input = !!(inputLayer && inputLayer.meta && /^MINC\s*1/i.test(String(inputLayer.meta.format || "")));
+        const minc1PreNotice = isMinc1Input
+          ? `<div class="text-fs10 text-amber-200 bg-amber-950/35 border border-amber-500/40 rounded px-2 py-1" data-proc-minc1-notice><strong>MINC 1 (NetCDF) detected:</strong> SimpleITK containers (FONDUE, RAVEN, microSAM) require MINC 2 (HDF5). MARVIN will transparently convert a temporary copy to MINC 2 before running (via host <code>mincconvert -2</code> if available, or built-in Python <code>nibabel → SimpleITK</code> inside the container). Your original file is never modified; the output will be saved as MINC 2.</div>`
+          : "";
+        const volOpts = vols
+          .map((L) => `<option value="${L.id}"${inputLayer && L.id === inputLayer.id ? " selected" : ""}>#${layerSlot(L)} ${escapeHtml(L.name)} (${L.dims.join("×")})</option>`)
+          .join("");
+        html += `<div class="dp-proc-card">
+          <div class="flex items-center justify-between gap-1">
+            <span class="font-semibold text-slate-200">1. Input File</span>
+            <button type="button" class="dp-btn py-0 text-fs10" data-proc-act="openfiles">Open file…</button>
+          </div>
+          ${
+            vols.length
+              ? `<select id="procInputSelect" class="dp-input text-fs11" data-proc-input-layer>${volOpts}</select>
+                 <div class="font-mono-tech text-fs10 ${inputPath ? "text-slate-400" : inputCanStage ? "text-sky-300" : "text-amber-300"} break-all">${escapeHtml(
+                   inputPath ||
+                     (inputCanStage
+                       ? "Dropped/picked in browser: MARVIN will stage a private local copy automatically when you click Run."
+                       : "No host disk path or browser file handle available."),
+                 )}</div>${minc1PreNotice}`
+              : `<div class="text-fs10 text-slate-400">Open or drag-and-drop a MINC (.mnc) or NIfTI (.nii / .nii.gz) volume first.</div>`
+          }
+        </div>`;
+
+        // 3. Method list + selected tool info, license, citation, and manual install / locate
+        const toolButtons = procUI.tools
+          .map((t) => {
+            const on = tool && t.id === tool.id;
+            const badge = t.available
+              ? `<span class="dp-proc-badge dp-proc-badge-ok">Ready</span>`
+              : `<span class="dp-proc-badge dp-proc-badge-off">Not installed</span>`;
+            return `<button type="button" class="dp-proc-toolbtn${on ? " dp-on" : ""}" data-proc-select-tool="${escapeHtml(t.id)}">
+              <span class="min-w-0 truncate"><strong class="text-fs11">${escapeHtml(t.name)}</strong> <span class="text-fs10 text-slate-400">· ${escapeHtml(t.category)}</span></span>
+              ${badge}
+            </button>`;
+          })
+          .join("");
+
+        html += `<div class="dp-proc-card">
+          <span class="font-semibold text-slate-200">2. Method (${readyCount}/${procUI.tools.length} ready)</span>
+          <div class="dp-proc-toollist">${toolButtons || '<div class="text-fs10 text-slate-400">Loading catalog…</div>'}</div>
+        </div>`;
+
+        if (tool) {
+          const citesHtml = (tool.citations || [])
+            .map(
+              (c, idx) => `<div class="text-fs10 text-slate-300 flex flex-col gap-0.5">
+                <span>${escapeHtml(c.text)}</span>
+                <div class="flex flex-wrap items-center gap-2">
+                  ${c.doi ? `<a href="${escapeHtml(c.doi)}" target="_blank" rel="noopener" class="text-sky-400 underline">${escapeHtml(c.doi)}</a>` : ""}
+                  ${c.bibtex ? `<button type="button" class="dp-btn py-0 text-fs10" data-proc-copy-bib="${idx}">Copy BibTeX</button>` : ""}
+                </div>
+              </div>`,
+            )
+            .join("");
+
+          const installBlock = tool.available
+            ? `<div class="text-fs10 text-emerald-300 font-mono-tech break-all">Container: ${escapeHtml(tool.sif_path)}</div>`
+            : `<div class="flex flex-col gap-1.5 pt-1 border-t border-slate-800">
+                <div class="text-fs10 text-amber-300">Not installed locally. MARVIN never downloads containers automatically — run this in your terminal, or locate an existing <code>.sif</code>:</div>
+                <div class="dp-proc-cmd"><span>${escapeHtml(tool.download_command)}</span><button type="button" class="dp-btn py-0 text-fs10 shrink-0" data-proc-copy-cmd="${escapeHtml(tool.download_command)}">Copy</button></div>
+                <div class="dp-proc-cmd"><span>${escapeHtml(tool.register_command)}</span><button type="button" class="dp-btn py-0 text-fs10 shrink-0" data-proc-copy-cmd="${escapeHtml(tool.register_command)}">Copy</button></div>
+                <div class="flex flex-wrap gap-1"><button type="button" class="dp-btn py-0 text-fs10" data-proc-browse-kind="sif">Locate existing .sif…</button></div>
+              </div>`;
+
+          html += `<div class="dp-proc-card">
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-semibold text-slate-100">${escapeHtml(tool.name)}</span>
+              <span class="text-fs10 text-slate-400">${escapeHtml(tool.modality)} · ${escapeHtml(tool.estimated_gb)}</span>
+            </div>
+            <div class="text-fs10 text-slate-300">${escapeHtml(tool.description)}</div>
+            <div class="text-fs10 text-slate-400"><strong class="text-slate-300">Authors:</strong> ${escapeHtml(tool.authors)}</div>
+            <div class="text-fs10 text-slate-400"><strong class="text-slate-300">License:</strong> ${escapeHtml(tool.license)}</div>
+            ${citesHtml}
+            ${installBlock}
+          </div>`;
+
+          // 4. Parameters, device & output destination
+          const canRun = !isRunning && !procUI.staging && !!rt && rt.available && tool.available && inputReady;
+          const runTip = !tool.available
+            ? "Install or locate the .sif container first"
+            : !inputReady
+              ? "Open or drag-and-drop a volume first"
+              : procUI.staging
+                ? "Staging dropped file locally…"
+                : isRunning
+                  ? "Wait for the active job to finish or cancel it"
+                  : `Run ${tool.name} locally`;
+
+          html += `<div class="dp-proc-card">
+            <span class="font-semibold text-slate-200">3. Options &amp; Output</span>
+            ${procToolParamsHtml(tool)}
+            <label class="flex items-center gap-2 cursor-pointer pt-1 border-t border-slate-800">
+              <input id="procUseGpu" type="checkbox" data-proc-use-gpu${procUI.useGpu && hasGpu ? " checked" : ""}${hasGpu ? "" : " disabled"} />
+              <span class="text-fs11 ${hasGpu ? "text-slate-200" : "text-slate-500"}">${hasGpu ? "Use GPU (--nv, recommended)" : "GPU unavailable (will run on CPU)"}</span>
+            </label>
+            <div class="flex flex-col gap-0.5">
+              <span class="text-fs10 text-slate-300 font-medium">Output folder</span>
+              <div class="flex gap-1">
+                <input id="procOutDir" type="text" value="${escapeHtml(procUI.outputDir)}" class="dp-input text-fs10 font-mono-tech flex-1 min-w-0" data-proc-outdir />
+                <button type="button" class="dp-btn py-0 text-fs10 shrink-0" data-proc-browse-kind="out_dir">Browse…</button>
+              </div>
+            </div>
+            <div class="flex flex-col gap-0.5">
+              <span class="text-fs10 text-slate-300 font-medium">${tool.id === "microsam_neun" ? "AIS watershed output filename" : "Output filename"}</span>
+              <input id="procOutName" type="text" value="${escapeHtml(procUI.outputName)}" class="dp-input text-fs11 font-mono-tech" data-proc-outname />
+              ${tool.id === "microsam_neun" ? `<div class="text-fs10 text-sky-300/90" data-proc-dual-out-hint>Also writes &amp; auto-opens binary raw ensemble: <span class="font-mono-tech">${escapeHtml(procDeriveNeunRawName(procUI.outputName))}</span></div>` : ""}
+            </div>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="procAutoOpen" type="checkbox" data-proc-autoopen${procUI.autoOpen ? " checked" : ""} />
+              <span class="text-fs10 text-slate-300">Open generated output in MARVIN automatically</span>
+            </label>
+            <label class="flex items-center gap-2 cursor-pointer">
+              <input id="procOverwrite" type="checkbox" data-proc-overwrite${procUI.overwrite ? " checked" : ""} />
+              <span class="text-fs10 text-slate-300">Overwrite existing output file</span>
+            </label>
+            <div class="flex items-center gap-1.5 pt-1">
+              <button id="btnProcRun" type="button" class="dp-btn dp-btn-primary flex-1 justify-center" data-proc-act="run"${canRun ? "" : " disabled"} title="${escapeHtml(runTip)}">${procUI.staging ? "Staging dropped file…" : isRunning ? `Running ${escapeHtml(procUI.activeJob.tool_name)}…` : `Run ${escapeHtml(tool.name)}`}</button>
+              ${isRunning ? `<button id="btnProcCancel" type="button" class="dp-btn border-rose-500/60 text-rose-300" data-proc-act="cancel">Cancel</button>` : ""}
+            </div>
+          </div>`;
+        }
+
+        // Inline browser if currently open
+        if (procUI.browse) html += procBrowseHtml();
+
+        // 5. Active / latest job progress and log viewer
+        if (procUI.activeJob) {
+          const j = procUI.activeJob;
+          const stClass =
+            j.status === "done"
+              ? "dp-proc-badge-ok"
+              : j.status === "failed"
+                ? "dp-proc-badge-err"
+                : j.status === "cancelled"
+                  ? "dp-proc-badge-warn"
+                  : "dp-proc-badge-warn";
+          const logText = (j.log_lines || []).join("\n");
+          const jobNoticesHtml = (Array.isArray(j.notices) ? j.notices : [])
+            .map((note) => `<div class="text-fs10 text-amber-200 bg-amber-950/35 border border-amber-500/40 rounded px-2 py-1">${escapeHtml(note)}</div>`)
+            .join("");
+          html += `<div class="dp-proc-card" data-proc-job-card>
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-semibold text-slate-200">${escapeHtml(j.tool_name)}</span>
+              <span class="dp-proc-badge ${stClass}">${escapeHtml(j.status.toUpperCase())} · ${Number(j.elapsed_seconds || 0).toFixed(1)} s</span>
+            </div>
+            <div class="flex items-center justify-between gap-1 text-fs10 text-slate-400">
+              <span>${j.use_gpu ? "GPU (--nv)" : "CPU"} · ${escapeHtml(j.output_name || "")}</span>
+              <button type="button" class="dp-btn py-0 text-fs10" data-proc-act="togglelog">${procUI.showLog ? "Hide log" : "Show log"}</button>
+            </div>
+            ${jobNoticesHtml}
+            ${procUI.showLog ? `<pre id="procJobLog" class="dp-proc-log">${escapeHtml(logText || "Waiting for container output…")}</pre>` : ""}
+          </div>`;
+        }
+
+        // 6. Session outputs (instant chaining, Open in MARVIN, Fine-tune in Display, Compare in Register, BibTeX export)
+        if (procUI.history.length) {
+          const itemsHtml = procUI.history
+            .map((entry, idx) => {
+              const j = entry.job;
+              const outRows = Array.isArray(entry.outputLayers) && entry.outputLayers.length
+                ? entry.outputLayers
+                : procJobOutputsList(j).map((output) => ({ output, layerId: entry.layerId }));
+              const histNoticesHtml = (Array.isArray(j.notices) ? j.notices : [])
+                .map((note) => `<div class="text-fs10 text-amber-300/90">${escapeHtml(note)}</div>`)
+                .join("");
+              const subItemsHtml = outRows
+                .map((sub, subIdx) => {
+                  const L = sub.layerId != null ? findLayer(sub.layerId) : null;
+                  const openBtn = !L
+                    ? `<button type="button" class="dp-btn dp-btn-primary py-0 text-fs10" data-proc-open-hist="${idx}" data-proc-open-sub="${subIdx}">Open in MARVIN</button>`
+                    : "";
+                  const chainBtn =
+                    L && L.kind === "volume"
+                      ? `<button type="button" class="dp-btn py-0 text-fs10" data-proc-chain="${L.id}">Use as next input</button>`
+                      : "";
+                  const editBtn =
+                    L && L.kind === "labels"
+                      ? `<button type="button" class="dp-btn dp-btn-primary py-0 text-fs10" data-proc-finetune="${L.id}">Fine-tune in Display</button>`
+                      : "";
+                  const cmpBtn = L ? `<button type="button" class="dp-btn py-0 text-fs10" data-proc-act="register">Compare in Register</button>` : "";
+                  const labelTag = sub.output.label
+                    ? `<span class="text-fs10 text-sky-300 font-medium">${escapeHtml(sub.output.label)}:</span> `
+                    : "";
+                  return `<div class="flex flex-col gap-0.5 ${subIdx > 0 ? "pt-1 border-t border-slate-800/70" : ""}">
+                    ${outRows.length > 1 ? `<div class="text-fs10 text-slate-200 truncate">${labelTag}<span class="font-mono-tech">${escapeHtml(sub.output.name)}</span></div>` : ""}
+                    <div class="font-mono-tech text-fs10 text-slate-400 break-all">${escapeHtml(sub.output.path)}</div>
+                    <div class="flex flex-wrap gap-1">${openBtn}${editBtn}${chainBtn}${cmpBtn}</div>
+                  </div>`;
+                })
+                .join("");
+              return `<div class="flex flex-col gap-1 pt-1.5 border-t border-slate-800">
+                <div class="flex items-center justify-between gap-1">
+                  <span class="font-medium text-slate-100 truncate">${escapeHtml(j.tool_name)}: ${escapeHtml(outRows.length > 1 ? `${outRows.length} outputs` : j.output_name)}</span>
+                  <span class="text-fs10 text-slate-400">${Number(j.elapsed_seconds || 0).toFixed(1)} s</span>
+                </div>
+                ${histNoticesHtml}
+                ${subItemsHtml}
+              </div>`;
+            })
+            .join("");
+          html += `<div class="dp-proc-card" data-proc-history>
+            <div class="flex items-center justify-between gap-1">
+              <span class="font-semibold text-slate-200">Session Results (${procUI.history.length})</span>
+              <button type="button" class="dp-btn py-0 text-fs10" data-proc-act="copyallbib">Copy all citations</button>
+            </div>
+            ${itemsHtml}
+          </div>`;
+        }
+
+        body.innerHTML = html;
+        const logEl = document.getElementById("procJobLog");
+        if (logEl) logEl.scrollTop = logEl.scrollHeight;
+      }
+
+      // Attach delegated click/change/input listeners on `#procPanelBody` once.
+      function procBindEvents() {
+        if (procUI.bound) return;
+        const body = document.getElementById("procPanelBody");
+        if (!body) return;
+        procUI.bound = true;
+
+        body.addEventListener("click", (e) => {
+          const btn = e.target.closest("button");
+          if (!btn) return;
+          const act = btn.dataset.procAct;
+          if (act === "refresh") return procRefreshBackend(true);
+          if (act === "reconnect") {
+            return (async () => {
+              if (typeof launcherPing === "function") {
+                const ok = await launcherPing();
+                if (ok) await procRefreshBackend(true);
+                else procRenderPanel();
+              }
+            })();
+          }
+          if (act === "clearerr") {
+            procUI.error = "";
+            return procRenderPanel();
+          }
+          if (act === "openfiles") return openFilesDialog();
+          if (act === "run") return procRunSelectedTool();
+          if (act === "cancel") return procCancelActiveJob();
+          if (act === "togglelog") {
+            procUI.showLog = !procUI.showLog;
+            return procRenderPanel();
+          }
+          if (act === "bclose") {
+            procUI.browse = null;
+            return procRenderPanel();
+          }
+          if (act === "register") return setWorkspaceMode("register");
+          if (act === "copyallbib") return procCopySessionBibtex();
+
+          if (btn.dataset.procSelectTool) {
+            procUI.selectedToolId = btn.dataset.procSelectTool;
+            procUI.userEditedName = false;
+            procUI.browse = null;
+            procSyncInputSelection();
+            return procRenderPanel();
+          }
+          if (btn.dataset.procCopyCmd) return procCopyText(btn.dataset.procCopyCmd, "terminal command");
+          if (btn.dataset.procCopyBib !== undefined) {
+            const tool = procSelectedTool();
+            const cite = tool && tool.citations && tool.citations[Number(btn.dataset.procCopyBib)];
+            if (cite && cite.bibtex) return procCopyText(cite.bibtex, `${tool.name} BibTeX`);
+          }
+          if (btn.dataset.procBrowseKind) {
+            return procOpenBrowse(btn.dataset.procBrowseKind, btn.dataset.procBrowseParam || "");
+          }
+          if (btn.dataset.procBnav) return procBrowseNavigate(btn.dataset.procBnav);
+          if (btn.dataset.procBpick) return procBrowseSelect(btn.dataset.procBpick);
+          if (btn.dataset.procOpenHist !== undefined) {
+            return (async () => {
+              const entry = procUI.history[Number(btn.dataset.procOpenHist)];
+              if (!entry || !entry.job) return;
+              const subIdx = btn.dataset.procOpenSub !== undefined ? Number(btn.dataset.procOpenSub) : 0;
+              const subEntry = Array.isArray(entry.outputLayers) ? entry.outputLayers[subIdx] : null;
+              const outItem = (subEntry && subEntry.output) || procJobOutputsList(entry.job)[subIdx] || procJobOutputsList(entry.job)[0];
+              if (!outItem) return;
+              const loaded = await procOpenSingleOutput(entry.job, outItem);
+              if (loaded) {
+                if (subEntry) subEntry.layerId = loaded.id;
+                if (outItem.path === entry.job.output_path || !entry.layerId) entry.layerId = loaded.id;
+                showToast(`Opened #${layerSlot(loaded)} ${loaded.name}`);
+              }
+              procRenderPanel();
+            })();
+          }
+          if (btn.dataset.procChain) return procUseLayerAsNextInput(btn.dataset.procChain);
+          if (btn.dataset.procFinetune) return procFineTuneLayerInDisplay(btn.dataset.procFinetune);
+        });
+
+        body.addEventListener("change", (e) => {
+          const t = e.target;
+          if (!t) return;
+          if (t.hasAttribute("data-proc-input-layer")) {
+            procUI.inputLayerId = Number(t.value);
+            procUI.userEditedDir = false;
+            procUI.userEditedName = false;
+            procSyncInputSelection();
+            return procRenderPanel();
+          }
+          if (t.hasAttribute("data-proc-use-gpu")) {
+            procUI.useGpu = !!t.checked;
+            procUI.gpuTouched = true;
+            return;
+          }
+          if (t.hasAttribute("data-proc-autoopen")) {
+            procUI.autoOpen = !!t.checked;
+            return;
+          }
+          if (t.hasAttribute("data-proc-overwrite")) {
+            procUI.overwrite = !!t.checked;
+            return;
+          }
+          if (t.hasAttribute("data-proc-param")) {
+            const tool = procSelectedTool();
+            if (!tool) return;
+            if (!procUI.paramsByTool[tool.id]) procUI.paramsByTool[tool.id] = {};
+            const ptype = t.dataset.procPtype || "";
+            if (ptype === "bool") procUI.paramsByTool[tool.id][t.dataset.procParam] = !!t.checked;
+            else if (ptype === "int") procUI.paramsByTool[tool.id][t.dataset.procParam] = parseInt(t.value, 10) || 1;
+            else if (ptype === "float") procUI.paramsByTool[tool.id][t.dataset.procParam] = parseFloat(t.value);
+            else procUI.paramsByTool[tool.id][t.dataset.procParam] = t.value;
+          }
+        });
+
+        body.addEventListener("input", (e) => {
+          const t = e.target;
+          if (!t) return;
+          if (t.hasAttribute("data-proc-outdir")) {
+            procUI.outputDir = t.value;
+            procUI.userEditedDir = true;
+          } else if (t.hasAttribute("data-proc-outname")) {
+            procUI.outputName = t.value;
+            procUI.userEditedName = true;
+          } else if (t.hasAttribute("data-proc-param") && t.tagName === "INPUT" && t.type === "text") {
+            const tool = procSelectedTool();
+            if (tool) {
+              if (!procUI.paramsByTool[tool.id]) procUI.paramsByTool[tool.id] = {};
+              procUI.paramsByTool[tool.id][t.dataset.procParam] = t.value;
+            }
           }
         });
       }

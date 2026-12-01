@@ -40,24 +40,29 @@
       function setWorkspaceMode(ws, opts = {}) {
         // MARVIN 1.5: flush any in-progress drag or debounced slider step before switching workspaces.
         if (typeof recFlushPending === "function") recFlushPending();
-        ws = ws === "register" ? "register" : "display";
+        // MARVIN 1.6: accept "process" (Processing Tools) only when the terminal launcher enabled it.
+        const procAllowed =
+          typeof procTabVisible === "function" ? procTabVisible() : typeof procIsEnabled === "function" && procIsEnabled();
+        if (ws === "process" && !procAllowed) ws = "display";
+        ws = ws === "register" ? "register" : ws === "process" ? "process" : "display";
         const was = ui50.ws;
-        if (was === "display" && ws === "register") ui50.displayTool = currentTool();
+        if (was !== "register" && ws === "register") ui50.displayTool = currentTool();
         ui50.ws = ws;
         document.body.dataset.ws = ws;
         for (const [id, w] of [
           ["wsDisplay", "display"],
           ["wsRegister", "register"],
+          ["wsProcess", "process"],
         ]) {
           const b = dpEl(id);
           if (b) b.setAttribute("aria-selected", String(w === ws));
         }
         if (!opts.fromAlign) {
           if (ws === "register" && !alignUI.open && layers.length) openAlignPanel();
-          if (ws === "display" && alignUI.open) closeAlignPanel();
+          if (ws !== "register" && alignUI.open) closeAlignPanel();
         }
-        if (ws === "register") dismissStartScreen();
-        if (ws === "display" && was === "register") {
+        if (ws === "register" || ws === "process") dismissStartScreen();
+        if (ws !== "register" && was === "register") {
           const t = ui50.displayTool;
           ui50.displayTool = null;
           if (t && t !== "move" && t !== "rotate" && (!SEG_TOOL_RE.test(t) || labelVolume)) pickTool(t, { quiet: true });
@@ -72,9 +77,11 @@
         }
         // v5.0d (stage D, WP6): each workspace has its own pinned cards (34_canvasplus.js)
         if (typeof dpcWorkspaceChanged === "function") dpcWorkspaceChanged();
+        // MARVIN 1.6: entering Processing Tools ensures the panel is open and refreshes hardware/catalog state.
+        if (ws === "process" && typeof procWorkspaceActivated === "function") procWorkspaceActivated();
       }
       function toggleWorkspaceMode() {
-        setWorkspaceMode(ui50.ws === "register" ? "display" : "register");
+        setWorkspaceMode(ui50.ws === "register" ? "display" : ui50.ws === "process" ? "display" : "register");
       }
       // Guiding text at the top of the Transform section while Register has too few files
       function renderWorkspaceGuide() {

@@ -228,7 +228,14 @@ import argparse
 # `csv` reads comma-separated files correctly, including quoted fields that contain commas.
 import csv
 
-# `hashlib.sha256` computes the SHA-256 checksum of a downloaded update (section 13b).
+# `datetime` formats UTC ISO-8601 timestamps recorded inside MARVIN 1.6 `.marvin_proc.json` provenance sidecars.
+import datetime
+
+# `fnmatch` matches shell-style filename globs (e.g. "fondue_v1_6.sif", "gouhfi*.sif") when discovering local
+# containers in configured tool search folders (MARVIN 1.6).
+import fnmatch
+
+# `hashlib.sha256` computes the SHA-256 checksum of a downloaded update (section 13b) and container fingerprints.
 import hashlib
 
 # `hmac.compare_digest` compares two byte strings in constant time, so the time an answer takes does not
@@ -253,6 +260,9 @@ import os
 
 # `pathlib.Path.as_uri` turns an absolute file path into a correct file:/// address.
 import pathlib
+
+# `re` validates strict safe parameter patterns (for example numeric voxel sizes and tool identifiers in MARVIN 1.6).
+import re
 
 # `secrets.token_urlsafe` makes the random key from the operating system's secure random source.
 import secrets
@@ -281,8 +291,11 @@ import tarfile
 # `sys` gives the command-line arguments (sys.argv), the output streams and sys.exit.
 import sys
 
-# `tempfile.mkdtemp` makes a new private folder (mode 700) for the redirect page.
+# `tempfile.mkdtemp` makes a new private folder (mode 700) for the redirect page and dropped-file staging.
 import tempfile
+
+# `traceback.print_exc` logs unexpected server-side errors to stderr so a handler never drops a socket silently.
+import traceback
 
 # `urllib.parse` decodes the query part of a request (?key=...&p=...) and %XX escapes in file:/// addresses.
 import urllib.parse
@@ -301,7 +314,7 @@ import zlib
 # `typing` provides names for type hints (List[str] = a list of strings, Optional[X] = X or None,
 # Tuple[a, b] = a pair, Dict[k, v] = a dictionary, Iterable[bytes] = anything a for loop can walk that
 # gives bytes). The hints only document the code; Python does not enforce them.
-from typing import Callable, Dict, Iterable, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 # `threading` runs code in parallel threads. MARVIN 1.1 (--png): an Event (a flag that one thread sets
 # and another one waits for) tells the main program that the picture was written; a Lock (only one thread
@@ -323,7 +336,7 @@ APP_NAME = "marvin_open"
 # The MARVIN release this program belongs to (the same number as CITATION.cff; src/make_release.py
 # refuses to build a release when they differ, and src/check_launcher.py checks it). `marvin --version`
 # prints it, and the update check (section 13b) compares it with the newest release.
-MARVIN_VERSION = "1.5"
+MARVIN_VERSION = "1.6"
 
 # Section 13b (updates). The newest release's information file. GitHub answers an address of the form
 # .../releases/latest/download/<file name> with a redirection to that file of the newest release, so this
@@ -424,9 +437,12 @@ PER_FILE_OPTIONS = ("--lut", "--colormap", "--opacity")
 
 # The options that take a value. Section 5 needs them to tell option values from PATHs when it rebuilds
 # the command-line order. Keep this tuple in step with build_argument_parser().
-# MARVIN 1.1: --view and --png added. MARVIN 1.3: --save-root added. The role flags and the per-file
-# options also take a value; section 5 reads those itself, because they are part of the order it rebuilds.
-OPTIONS_WITH_A_VALUE = ("--page", "--port", "--browser", "--root", "--save-root", "--list", "--view", "--png")
+# MARVIN 1.1: --view and --png added. MARVIN 1.3: --save-root added. MARVIN 1.6: --tools-dir added.
+# The role flags and the per-file options also take a value; section 5 reads those itself, because they
+# are part of the order it rebuilds.
+OPTIONS_WITH_A_VALUE = (
+    "--page", "--port", "--browser", "--root", "--save-root", "--list", "--view", "--png", "--tools-dir"
+)
 
 # MARVIN 1.1: size limits.
 #   A saved view (--view) is a few hundred bytes of JSON; 1 MiB is far above any real one and keeps a
@@ -473,6 +489,25 @@ ALLOWED_HISTORY_EXTENSIONS = (
     ".json", ".jsonl", ".xfm", ".tag", ".txt",
     ".nii", ".nii.gz", ".mnc", ".mnc.gz",
 )
+
+# MARVIN 1.6: Processing Tools configuration, cache defaults, and strict request/extension guards.
+#   DEFAULT_TOOLS_CONFIG_REL: user/lab JSON file storing registered local .sif paths, custom checkpoints,
+#                             and extra container search directories (never pushed to public git).
+#                             Override with MARVIN_TOOLS_CONFIG for isolated tests.
+#   DEFAULT_TOOLS_CACHE_REL:  where manual `marvin --download-tools` places pulled .sif files by default.
+#                             Override with MARVIN_TOOLS_CACHE for isolated tests.
+#   MAX_PROC_REQUEST_BYTES:   1 MiB cap for JSON payloads posted to /api/proc/* endpoints.
+#   MAX_PROC_LOG_LINES:       ring-buffer cap for live terminal lines held in memory per job.
+DEFAULT_TOOLS_CONFIG_REL = os.path.join(".config", "marvin", "tools.json")
+DEFAULT_TOOLS_CACHE_REL = os.path.join(".cache", "marvin", "containers")
+DEFAULT_WEIGHTS_CACHE_REL = os.path.join(".cache", "marvin", "weights")
+MAX_PROC_REQUEST_BYTES = 1 << 20
+# Maximum byte size accepted by POST /api/proc/stage_input when staging a browser-dropped volume (2 GiB, streamed).
+MAX_PROC_STAGE_BYTES = 2 << 30
+MAX_PROC_LOG_LINES = 4000
+PROC_ALLOWED_SIF_EXTENSIONS = (".sif", ".simg")
+PROC_ALLOWED_CKPT_EXTENSIONS = (".pt", ".pth", ".ckpt", ".onnx", ".h5")
+PROC_ALLOWED_VOLUME_EXTENSIONS = (".mnc", ".mnc.gz", ".nii", ".nii.gz", ".mgz", ".mgh")
 
 # The kind and version that a saved-view file must carry (written by the page's Save view, 36_viewstate.js).
 VIEW_FILE_KIND = "marvin-view"
@@ -1978,7 +2013,9 @@ class LauncherState:
     def __init__(self, files: List[ServedFile], roots: List[ServedRoot], key: str, page_path: str,
                  port: int, wsl: Optional[bool] = None, tables: Optional[List[ServedTable]] = None,
                  view_bytes: Optional[bytes] = None, png_target: Optional["PngTarget"] = None,
-                 allow_save: bool = True) -> None:
+                 allow_save: bool = True, allow_processing: bool = True,
+                 proc_tools_dirs: Optional[List[str]] = None, strict_roots: bool = False,
+                 proc_working_dir: str = "") -> None:
         # `list(...)` copies each list, so later changes to the caller's lists do not change the state.
         self.files = list(files)
         self.roots = list(roots)
@@ -1994,6 +2031,24 @@ class LauncherState:
         self.png_target = png_target
         # MARVIN 1.2: allow POST /api/save into opened-file directories or --root folders.
         self.allow_save = bool(allow_save)
+        # MARVIN 1.6: Processing Tools tab & local container runner (enabled by default in terminal launcher;
+        # disabled with --no-processing). `proc_tools_dirs` holds extra search folders from --tools-dir.
+        self.allow_processing = bool(allow_processing)
+        self.proc_tools_dirs: List[str] = list(proc_tools_dirs) if proc_tools_dirs is not None else []
+        # When True (--strict-roots), Processing Tools output/browse paths stay confined strictly to --root folders.
+        # By default (False), the local workstation user may browse and write outputs to any existing writable folder.
+        self.strict_roots = bool(strict_roots)
+        # Default working directory used as fallback output folder when processing browser-dropped files.
+        self.proc_working_dir = proc_working_dir or os.getcwd()
+        # Private mode-700 session folder created lazily for staging browser-dropped volumes, cleaned up on exit.
+        self.proc_staging_dir: Optional[str] = None
+        self.proc_staging_lock = threading.Lock()
+        # Lazily initialized ProcessingManager holding background job state and thread lock.
+        self.proc_manager: Optional["ProcessingManager"] = None
+        # Verified output files written by completed MARVIN 1.6 processing jobs (comparison key -> real path),
+        # allowing GET /api/stat and GET /api/path to load finished outputs back into MARVIN immediately.
+        self.proc_outputs_by_real_path: Dict[str, str] = {}
+        self.proc_outputs_lock = threading.Lock()
         # MARVIN 1.1 (--png): `threading.Lock()` makes a lock; `with self.png_lock:` lets one request thread
         # at a time decide about a picture, so two pictures sent at once cannot both be written.
         self.png_lock = threading.Lock()
@@ -2048,10 +2103,13 @@ class LauncherState:
             return "outside", None
         # All decisions use the real path (links followed, ".." applied).
         real_path = resolved.real_path
-        # Is it one of the listed files?
-        is_listed = path_comparison_key(real_path, self.wsl) in self.listed_by_real_path
-        # Listed files are allowed wherever they are; everything else must be below a root.
-        if not is_listed and not self.is_below_a_root(real_path):
+        # Is it one of the listed files or a verified output written by MARVIN 1.6 Processing Tools?
+        path_key = path_comparison_key(real_path, self.wsl)
+        is_listed = path_key in self.listed_by_real_path
+        with self.proc_outputs_lock:
+            is_proc_output = path_key in self.proc_outputs_by_real_path
+        # Listed files and verified processing outputs are allowed wherever they are; everything else must be below a root.
+        if not is_listed and not is_proc_output and not self.is_below_a_root(real_path):
             return "outside", resolved
         # Allowed place, but nothing there.
         if not os.path.exists(real_path):
@@ -2061,6 +2119,14 @@ class LauncherState:
             return "not a file", resolved
         # DEBUG CHECK: verdict "allowed" only for a listed file or a regular file below a root.
         return "allowed", resolved
+
+    def cleanup_proc_staging(self) -> None:
+        """Remove the private session staging directory created for browser-dropped volumes (if any)."""
+        with self.proc_staging_lock:
+            staging_dir = self.proc_staging_dir
+            self.proc_staging_dir = None
+        if staging_dir and os.path.isdir(staging_dir):
+            shutil.rmtree(staging_dir, ignore_errors=True)
 
 
 def new_launcher_key() -> str:
@@ -3336,9 +3402,11 @@ def history_discover_response(
     opened_paths = {path_comparison_key(f.real_path, state.wsl) for f in state.files}
     opened_names = {f.name for f in state.files}
     for idx_entry in load_history_index():
-        sdir = idx_entry.get("session_dir", "")
-        bdir = idx_entry.get("base_dir", os.path.dirname(sdir))
-        if not sdir or not os.path.isdir(sdir):
+        if not isinstance(idx_entry, dict):
+            continue
+        sdir = str(idx_entry.get("session_dir") or "").strip()
+        bdir = str(idx_entry.get("base_dir") or "").strip() or os.path.dirname(sdir)
+        if not sdir or not os.path.isdir(sdir) or not bdir:
             continue
         allowed = save_folder_is_allowed(state, bdir)
         if not allowed:
@@ -3389,6 +3457,3016 @@ def history_read_response(
     return file_response(target_path, ctype, os.path.basename(target_path), lowered_headers.get("range"))
 
 
+# =====================================================================================================
+# SECTION 10d. MARVIN 1.6 — Deep-Learning Processing Tools Catalog, Manual CLI & Container Runner
+# =====================================================================================================
+#
+# PURPOSE
+#   Provide an on-demand, local Apptainer/Singularity deep-learning processing backend inside
+#   `marvin_open.py` (preserving the 7-file MARVIN self-updater archive contract):
+#     - Hybrid tool catalog (Option A): pulls third-party tools directly from their original authors'
+#       official registries / Zenodo DOIs on explicit manual user request (`marvin --download-tools`),
+#       hosts cleared lab tools via GHCR/Zenodo recipes, and resolves private/lab-local containers
+#       and checkpoints strictly from local paths (`~/.config/marvin/tools.json`, `--tools-dir`,
+#       `$MARVIN_TOOLS_DIR`) without ever uploading private files or forcing automatic downloads.
+#     - Exact 7 initial methods: FONDUE v1.6, RAVEN v1.6 (histogram matching disabled), GOUHFI,
+#       FastSurferVINN (`--seg_only`, no FreeSurfer license key required), SynthSeg (standalone
+#       Apache-2.0), BISON, and microSAM (`.mnc` inputs with optional local `.pt` checkpoint).
+#     - GPU auto-detection (`nvidia-smi` + `--nv`) with safe CPU fallback, `--cleanenv`, minimal
+#       read-only/read-write `-B` bind mounts, `shell=False` fixed argv lists, mode-600 logs and
+#       `.marvin_proc.json` provenance sidecars, live log streaming, and process-group cancellation.
+#
+# PRIVACY & LICENSING
+#   - Never bundles third-party models, weights, or restricted binaries inside MARVIN.
+#   - Never auto-downloads containers during installation or normal viewer startup.
+#   - Every tool exposes authors, license identifier, repository link, and paper citations/BibTeX.
+
+# Exact built-in tool catalog (7 tools). Each entry is plain JSON-serializable data so `/api/proc/tools`
+# and `marvin --list-tools` share one single source of truth.
+PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
+    {
+        "id": "fondue",
+        "name": "FONDUE v1.6",
+        "category": "Denoising",
+        "modality": "MRI",
+        "description": "Resolution-invariant anatomical MRI denoising using Nested UNets (v1.6 with fixed 7-slice stack loader).",
+        "output_role": "volume",
+        "output_suffix": "_fondue",
+        "native_extensions": [".mnc", ".mnc.gz", ".nii", ".nii.gz"],
+        "minc_bridge_supported": False,
+        "sif_filenames": ["fondue_v1_6.sif", "fondue*.sif"],
+        "estimated_gb": "~4.4 GB",
+        "license": "Check waadgo/FONDUE repository (MIT/Apache-2.0 planned; FastSurfer loader notice applies)",
+        "license_url": "https://github.com/waadgo/FONDUE",
+        "repo_url": "https://github.com/waadgo/FONDUE",
+        "authors": "Walter Adame-Gonzalez, Aliza Brzezinski-Rittner, Yashar Zeighami, M. Mallar Chakravarty, Reza Farivar, Mahsa Dadar",
+        "citations": [
+            {
+                "text": "Adame-Gonzalez W, Brzezinski-Rittner A, Zeighami Y, Chakravarty MM, Farivar R, Dadar M. FONDUE: Robust resolution-invariant denoising of MR images using Nested UNets. Imaging Neuroscience. 2024.",
+                "doi": "https://doi.org/10.1162/imag_a_00374",
+                "bibtex": (
+                    "@article{adamegonzalez2024fondue,\n"
+                    "  title={FONDUE: Robust resolution-invariant denoising of MR images using Nested UNets},\n"
+                    "  author={Adame-Gonzalez, Walter and Brzezinski-Rittner, Aliza and Zeighami, Yashar and Chakravarty, M. Mallar and Farivar, Reza and Dadar, Mahsa},\n"
+                    "  journal={Imaging Neuroscience},\n"
+                    "  year={2024},\n"
+                    "  doi={10.1162/imag_a_00374}\n"
+                    "}"
+                ),
+            }
+        ],
+        "download_spec": {
+            "kind": "local_or_uri",
+            "uri": "",
+            "target_filename": "fondue_v1_6.sif",
+            "notes": (
+                "Register an existing local fondue_v1_6.sif via `marvin --register-tool fondue /path/to/fondue_v1_6.sif` "
+                "or `--tools-dir /path/to/containers`. Official weights live at https://zenodo.org/records/11403900."
+            ),
+        },
+        "params": [
+            {
+                "id": "name",
+                "label": "Model",
+                "type": "select",
+                "default": "FONDUE_LT",
+                "options": ["FONDUE_LT", "FONDUE_A_BN", "FONDUE_B_BN", "FONDUE_LT_X2"],
+                "help": "FONDUE_LT is embedded in fondue_v1_6.sif; other architectures require a matching local .pt checkpoint below.",
+            },
+            {
+                "id": "model_path",
+                "label": "Custom weights (.pt, optional)",
+                "type": "file_optional",
+                "default": "",
+                "help": "Leave blank for embedded FONDUE_LT.pt; pick a local .pt file from Zenodo 11403900 for other FONDUE models.",
+            },
+            {
+                "id": "axis",
+                "label": "Denoising planes (--axis)",
+                "type": "select",
+                "default": "all",
+                "options": ["all", "first", "second", "third", "first second", "first third", "second third"],
+                "option_labels": {
+                    "all": "all (all 3 orthogonal planes, default)",
+                    "first": "first (1st plane only)",
+                    "second": "second (2nd plane only)",
+                    "third": "third (3rd plane only)",
+                    "first second": "first + second planes",
+                    "first third": "first + third planes",
+                    "second third": "second + third planes",
+                },
+                "help": "Which anatomical planes FONDUE processes and averages (--axis).",
+            },
+            {
+                "id": "batch_size",
+                "label": "Batch size (--batch_size)",
+                "type": "int",
+                "default": 1,
+                "min": 1,
+                "max": 64,
+                "help": "Slices processed per forward pass (default 1; higher values speed up GPU inference if VRAM allows).",
+            },
+            {
+                "id": "intensity_range_mode",
+                "label": "Output intensity range",
+                "type": "select",
+                "default": "0",
+                "options": ["0", "1", "2"],
+                "option_labels": {"0": "0: [0-255] standard (recommended)", "1": "1: [0-1] normalized", "2": "2: original scale"},
+                "help": "FONDUE --intensity_range_mode (0 is recommended for downstream pipelines).",
+            },
+            {
+                "id": "robust_rescale_input",
+                "label": "Robust input rescaling",
+                "type": "bool",
+                "default": True,
+                "help": "Use histogram-based robust intensity rescaling before denoising.",
+            },
+        ],
+    },
+    {
+        "id": "raven",
+        "name": "RAVEN v1.6",
+        "category": "Super-Resolution",
+        "modality": "MRI",
+        "description": "Multi-resolution structural MRI super-resolution (RAVEN v1.6) with two-step local affine intensity correction and histogram matching disabled.",
+        "output_role": "volume",
+        "output_suffix": "_raven",
+        "native_extensions": [".mnc", ".mnc.gz", ".nii", ".nii.gz"],
+        "minc_bridge_supported": False,
+        "sif_filenames": ["raven_v1_6.sif", "raven_v1_*.sif"],
+        "estimated_gb": "~5.5 GB",
+        "license": "Academic research (RAVEN v1.6; register your local .sif container)",
+        "license_url": "https://doi.org/10.1101/2025.09.22.677945",
+        "repo_url": "https://doi.org/10.1101/2025.09.22.677945",
+        "authors": "Walter Adame-Gonzalez, Roqaie Moqadam, Yashar Zeighami, Mahsa Dadar",
+        "citations": [
+            {
+                "text": "Adame-Gonzalez W, Moqadam R, Zeighami Y, Dadar M. RAVEN: Robust, generalizable, multi-resolution structural MRI upsampling using Autoencoders. bioRxiv. 2025.",
+                "doi": "https://doi.org/10.1101/2025.09.22.677945",
+                "bibtex": (
+                    "@article{adamegonzalez2025raven,\n"
+                    "  title={RAVEN: Robust, generalizable, multi-resolution structural MRI upsampling using Autoencoders},\n"
+                    "  author={Adame-Gonzalez, Walter and Moqadam, Roqaie and Zeighami, Yashar and Dadar, Mahsa},\n"
+                    "  journal={bioRxiv},\n"
+                    "  year={2025},\n"
+                    "  doi={10.1101/2025.09.22.677945}\n"
+                    "}"
+                ),
+            }
+        ],
+        "download_spec": {
+            "kind": "local_or_uri",
+            "uri": "",
+            "target_filename": "raven_v1_6.sif",
+            "notes": (
+                "Register your local RAVEN v1.6 container via `marvin --register-tool raven /path/to/raven_v1_6.sif` "
+                "or `--tools-dir /path/to/containers`."
+            ),
+        },
+        "params": [
+            {
+                "id": "target_voxel_size_xyz",
+                "label": "Target voxel size (mm)",
+                "type": "text",
+                "default": "0.5",
+                "help": "Isotropic mm (e.g. 0.5 or 0.3) or X,Y,Z (e.g. 0.5,0.5,0.5). Histogram matching is always kept off.",
+            },
+            {
+                "id": "intensity_correction",
+                "label": "Intensity correction",
+                "type": "select",
+                "default": "local_affine",
+                "options": ["local_affine", "none"],
+                "option_labels": {"local_affine": "local_affine (v1.6 blended patch + 2 mm local affine default)", "none": "none (raw network output, disables both steps)"},
+                "help": "v1.6 applies post-hoc per-patch blended correction (--affine_patch_mode blended) + 2 mm smooth local affine by default.",
+            },
+            {
+                "id": "save_uncorrected",
+                "label": "Also save uncorrected SR",
+                "type": "bool",
+                "default": False,
+                "help": "Write <out>_uncorrected beside the corrected super-resolved output.",
+            },
+        ],
+    },
+    {
+        "id": "gouhfi",
+        "name": "GOUHFI",
+        "category": "MRI Segmentation",
+        "modality": "MRI",
+        "description": "Contrast- and resolution-agnostic whole-brain subcortical & cortical (DKT) MRI segmentation optimized for 1.5T–9.4T scans (nnU-Netv2).",
+        "output_role": "labels",
+        "output_suffix": "_gouhfi",
+        "native_extensions": [".nii", ".nii.gz"],
+        "minc_bridge_supported": True,
+        "sif_filenames": ["gouhfi.sif", "gouhfi*.sif"],
+        "estimated_gb": "~6.5 GB (container + Zenodo weights)",
+        "license": "Apache-2.0 (mafortin/GOUHFI; ANTsPyNet cache stored separately)",
+        "license_url": "https://github.com/mafortin/GOUHFI",
+        "repo_url": "https://github.com/mafortin/GOUHFI",
+        "authors": "Marc-Antoine Fortin et al.",
+        "citations": [
+            {
+                "text": "Fortin M-A et al. GOUHFI: Generalized and Optimized segmentation tool for Ultra-High Field Images. GitHub & Zenodo (doi:10.5281/zenodo.15255556).",
+                "doi": "https://doi.org/10.5281/zenodo.15255556",
+                "bibtex": (
+                    "@software{fortin_gouhfi,\n"
+                    "  title={GOUHFI: Generalized and Optimized segmentation tool for Ultra-High Field Images},\n"
+                    "  author={Fortin, Marc-Antoine},\n"
+                    "  url={https://github.com/mafortin/GOUHFI},\n"
+                    "  doi={10.5281/zenodo.15255556}\n"
+                    "}"
+                ),
+            }
+        ],
+        "download_spec": {
+            "kind": "docker",
+            "uri": "docker://mafortin30/gouhfi:latest",
+            "target_filename": "gouhfi.sif",
+            "weights_info": "Download official trained_model weights from https://zenodo.org/records/15255556 into ~/.cache/marvin/weights/gouhfi/trained_model",
+            "notes": "Pulled directly from Marc-Antoine Fortin's official Docker Hub image (mafortin30/gouhfi).",
+        },
+        "params": [
+            {
+                "id": "weights_dir",
+                "label": "Trained model folder",
+                "type": "dir_optional",
+                "default": "",
+                "help": "Folder containing GOUHFI trained_model weights (defaults to ~/.cache/marvin/weights/gouhfi/trained_model).",
+            },
+        ],
+    },
+    {
+        "id": "fastsurfervinn",
+        "name": "FastSurferVINN",
+        "category": "MRI Segmentation",
+        "modality": "MRI",
+        "description": "Fast whole-brain anatomical MRI segmentation (95 structures, DKT atlas) at native resolution down to 0.7 mm via --seg_only (no external license file needed).",
+        "output_role": "labels",
+        "output_suffix": "_fastsurfervinn",
+        "native_extensions": [".nii", ".nii.gz", ".mgz", ".mgh"],
+        "minc_bridge_supported": True,
+        "sif_filenames": ["fastsurfervinn.sif", "fastsurfer*.sif"],
+        "estimated_gb": "~7.5 GB",
+        "license": "Apache-2.0 (FastSurfer code; official Deep-MI container pulled directly from deepmi/fastsurfer, run strictly with --seg_only)",
+        "license_url": "https://github.com/Deep-MI/FastSurfer/blob/stable/LICENSE",
+        "repo_url": "https://github.com/Deep-MI/FastSurfer",
+        "authors": "Leonie Henschel, Sailesh Conjeti, Santiago Estrada, Kersten Diers, Bruce Fischl, Martin Reuter (Deep-MI Lab)",
+        "citations": [
+            {
+                "text": "Henschel L, Kuegler D, Reuter M. FastSurferVINN: Building resolution-independence into deep learning segmentation methods — A solution for HighRes brain MRI. NeuroImage. 2022;251:118933.",
+                "doi": "https://doi.org/10.1016/j.neuroimage.2022.118933",
+                "bibtex": (
+                    "@article{henschel2022fastsurfervinn,\n"
+                    "  title={FastSurferVINN: Building resolution-independence into deep learning segmentation methods -- A solution for HighRes brain MRI},\n"
+                    "  author={Henschel, Leonie and K{\\\"u}gler, David and Reuter, Martin},\n"
+                    "  journal={NeuroImage},\n"
+                    "  volume={251},\n"
+                    "  pages={118933},\n"
+                    "  year={2022},\n"
+                    "  doi={10.1016/j.neuroimage.2022.118933}\n"
+                    "}"
+                ),
+            },
+            {
+                "text": "Henschel L, Conjeti S, Estrada S, Diers K, Fischl B, Reuter M. FastSurfer — A fast and accurate deep learning based neuroimaging pipeline. NeuroImage. 2020;219:117012.",
+                "doi": "https://doi.org/10.1016/j.neuroimage.2020.117012",
+                "bibtex": (
+                    "@article{henschel2020fastsurfer,\n"
+                    "  title={FastSurfer -- A fast and accurate deep learning based neuroimaging pipeline},\n"
+                    "  author={Henschel, Leonie and Conjeti, Sailesh and Estrada, Santiago and Diers, Kersten and Fischl, Bruce and Reuter, Martin},\n"
+                    "  journal={NeuroImage},\n"
+                    "  volume={219},\n"
+                    "  pages={117012},\n"
+                    "  year={2020},\n"
+                    "  doi={10.1016/j.neuroimage.2020.117012}\n"
+                    "}"
+                ),
+            },
+        ],
+        "download_spec": {
+            "kind": "docker",
+            "uri": "docker://deepmi/fastsurfer:gpu-latest",
+            "target_filename": "fastsurfervinn.sif",
+            "notes": "Pulled directly from the official Deep-MI Docker Hub image (deepmi/fastsurfer). MARVIN always passes --seg_only.",
+        },
+        "params": [
+            {
+                "id": "vox_size",
+                "label": "Voxel resolution",
+                "type": "select",
+                "default": "min",
+                "options": ["min", "0.7", "0.8", "1.0"],
+                "option_labels": {"min": "min (native down to 0.7 mm)", "0.7": "0.7 mm", "0.8": "0.8 mm", "1.0": "1.0 mm"},
+                "help": "Internal FastSurferVINN resolution (--vox_size).",
+            },
+            {
+                "id": "threads",
+                "label": "CPU threads",
+                "type": "int",
+                "default": 4,
+                "min": 1,
+                "max": 32,
+                "help": "Number of CPU threads passed to --threads.",
+            },
+        ],
+    },
+    {
+        "id": "synthseg",
+        "name": "SynthSeg (Apache 2.0)",
+        "category": "MRI Segmentation",
+        "modality": "MRI",
+        "description": "Contrast- and resolution-agnostic brain MRI segmentation built from standalone Apache-2.0 BBillot/SynthSeg (no MGH binary license required).",
+        "output_role": "labels",
+        "output_suffix": "_synthseg",
+        "native_extensions": [".nii", ".nii.gz"],
+        "minc_bridge_supported": True,
+        "sif_filenames": ["synthseg_apache.sif", "synthseg*.sif"],
+        "estimated_gb": "~4.8 GB",
+        "license": "Apache-2.0 (BBillot/SynthSeg standalone code and weights)",
+        "license_url": "https://github.com/BBillot/SynthSeg/blob/master/LICENSE.txt",
+        "repo_url": "https://github.com/BBillot/SynthSeg",
+        "authors": "Benjamin Billot, Douglas N. Greve, Oula Puonti, Axel Thielscher, Koen Van Leemput, Bruce Fischl, Adrian V. Dalca, Juan Eugenio Iglesias",
+        "citations": [
+            {
+                "text": "Billot B, Greve DN, Puonti O, Thielscher A, Van Leemput K, Fischl B, Dalca AV, Iglesias JE. SynthSeg: Segmentation of brain MRI scans of any contrast and resolution without retraining. Medical Image Analysis. 2023;86:102789.",
+                "doi": "https://doi.org/10.1016/j.media.2023.102789",
+                "bibtex": (
+                    "@article{billot2023synthseg,\n"
+                    "  title={SynthSeg: Segmentation of brain MRI scans of any contrast and resolution without retraining},\n"
+                    "  author={Billot, Benjamin and Greve, Douglas N. and Puonti, Oula and Thielscher, Axel and Van Leemput, Koen and Fischl, Bruce and Dalca, Adrian V. and Iglesias, Juan Eugenio},\n"
+                    "  journal={Medical Image Analysis},\n"
+                    "  volume={86},\n"
+                    "  pages={102789},\n"
+                    "  year={2023},\n"
+                    "  doi={10.1016/j.media.2023.102789}\n"
+                    "}"
+                ),
+            },
+            {
+                "text": "Billot B, Magdamo C, Cheng Y, Arnold SE, Das S, Iglesias JE. Robust machine learning segmentation for large-scale analysis of heterogeneous clinical brain MRI datasets. PNAS. 2023;120(9):e2216399120.",
+                "doi": "https://doi.org/10.1073/pnas.2216399120",
+                "bibtex": (
+                    "@article{billot2023synthseg_robust,\n"
+                    "  title={Robust machine learning segmentation for large-scale analysis of heterogeneous clinical brain MRI datasets},\n"
+                    "  author={Billot, Benjamin and Magdamo, Colin and Cheng, You and Arnold, Steven E. and Das, Sudeshna and Iglesias, Juan Eugenio},\n"
+                    "  journal={Proceedings of the National Academy of Sciences},\n"
+                    "  volume={120},\n"
+                    "  number={9},\n"
+                    "  pages={e2216399120},\n"
+                    "  year={2023},\n"
+                    "  doi={10.1073/pnas.2216399120}\n"
+                    "}"
+                ),
+            },
+        ],
+        "download_spec": {
+            "kind": "recipe",
+            "uri": "",
+            "recipe_rel": os.path.join("recipes", "synthseg_apache.def"),
+            "target_filename": "synthseg_apache.sif",
+            "notes": (
+                "Build locally from the Apache-2.0 recipe `recipes/synthseg_apache.def` with "
+                "`apptainer build --fakeroot ~/.cache/marvin/containers/synthseg_apache.sif recipes/synthseg_apache.def`, "
+                "or register an existing standalone SynthSeg .sif via `marvin --register-tool synthseg /path/to/synthseg.sif`."
+            ),
+        },
+        "params": [
+            {
+                "id": "robust",
+                "label": "Robust mode (SynthSeg 2.0)",
+                "type": "bool",
+                "default": True,
+                "help": "Higher robustness on clinical / low-resolution scans (--robust).",
+            },
+            {
+                "id": "parc",
+                "label": "Include cortical parcellation",
+                "type": "bool",
+                "default": True,
+                "help": "Add cortical parcellation labels (--parc).",
+            },
+            {
+                "id": "fast",
+                "label": "Fast mode",
+                "type": "bool",
+                "default": False,
+                "help": "Faster inference with slightly reduced precision (--fast).",
+            },
+            {
+                "id": "threads",
+                "label": "CPU threads",
+                "type": "int",
+                "default": 4,
+                "min": 1,
+                "max": 32,
+                "help": "CPU threads used when running on CPU (--threads).",
+            },
+        ],
+    },
+    {
+        "id": "bison",
+        "name": "BISON",
+        "category": "MRI Segmentation",
+        "modality": "MRI",
+        "description": "Brain tissue (GM/WM/CSF) and white matter hyperintensity (WMH) segmentation from structural MRI (VANDAlab / MNI).",
+        "output_role": "labels",
+        "output_suffix": "_bison",
+        "native_extensions": [".mnc", ".mnc.gz", ".nii", ".nii.gz"],
+        "minc_bridge_supported": False,
+        "sif_filenames": ["bison.sif", "bison*.sif"],
+        "estimated_gb": "~2.5 GB",
+        "license": "BSD-style academic license (LICENCE-BISON.txt, VANDAlab)",
+        "license_url": "https://github.com/VANDAlab",
+        "repo_url": "https://github.com/VANDAlab",
+        "authors": "Mahsa Dadar, D. Louis Collins (VANDAlab, McGill University)",
+        "citations": [
+            {
+                "text": "Dadar M, Collins DL. BISON: Brain tISsue segmentatiON pipeline using T1-weighted magnetic resonance images and a random forest classifier. Magnetic Resonance in Medicine. 2021;85(4):1881-1894.",
+                "doi": "https://doi.org/10.1002/mrm.28547",
+                "bibtex": (
+                    "@article{dadar2021bison,\n"
+                    "  title={BISON: Brain tISsue segmentatiON pipeline using T1-weighted magnetic resonance images and a random forest classifier},\n"
+                    "  author={Dadar, Mahsa and Collins, D. Louis},\n"
+                    "  journal={Magnetic Resonance in Medicine},\n"
+                    "  volume={85},\n"
+                    "  number={4},\n"
+                    "  pages={1881--1894},\n"
+                    "  year={2021},\n"
+                    "  doi={10.1002/mrm.28547}\n"
+                    "}"
+                ),
+            },
+            {
+                "text": "Dadar M, Pascoal TA, Manitsirikul S, Misquitta K, Fonov VS, Tartaglia MC, Breitner J, Rosa-Neto P, Carmichael OT, Decarli C, Collins DL. Validation of a regression technique for segmentation of white matter hyperintensities in Alzheimer's disease. IEEE TMI. 2017;36(8):1758-1768.",
+                "doi": "https://doi.org/10.1109/TMI.2017.2693978",
+                "bibtex": (
+                    "@article{dadar2017wmh,\n"
+                    "  title={Validation of a regression technique for segmentation of white matter hyperintensities in Alzheimer's disease},\n"
+                    "  author={Dadar, Mahsa and Pascoal, Tharick A. and Manitsirikul, Sulantha and Misquitta, Karen and Fonov, Vladimir S. and Tartaglia, M. Carmela and Breitner, John and Rosa-Neto, Pedro and Carmichael, Owen T. and Decarli, Charles and Collins, D. Louis},\n"
+                    "  journal={IEEE Transactions on Medical Imaging},\n"
+                    "  volume={36},\n"
+                    "  number={8},\n"
+                    "  pages={1758--1768},\n"
+                    "  year={2017},\n"
+                    "  doi={10.1109/TMI.2017.2693978}\n"
+                    "}"
+                ),
+            },
+        ],
+        "download_spec": {
+            "kind": "local_or_uri",
+            "uri": "",
+            "target_filename": "bison.sif",
+            "notes": (
+                "Register your local VANDAlab BISON container via `marvin --register-tool bison /path/to/bison.sif` "
+                "(or set an official container URL in ~/.config/marvin/tools.json once confirmed with VANDAlab)."
+            ),
+        },
+        "params": [
+            {
+                "id": "mode",
+                "label": "Classification mode",
+                "type": "select",
+                "default": "t1w",
+                "options": ["t1w", "t1w_wmh"],
+                "option_labels": {"t1w": "Tissue (GM / WM / CSF)", "t1w_wmh": "Tissue + WMH"},
+                "help": "Tissue-only or Tissue + White Matter Hyperintensities.",
+            },
+        ],
+    },
+    {
+        "id": "microsam",
+        "name": "microSAM (.mnc)",
+        "category": "Microscopy Segmentation",
+        "modality": "Microscopy (.mnc)",
+        "description": "Automatic cell segmentation on MINC (.mnc) microscopy stacks using micro-sam (supports released public models or any local fine-tuned .pt checkpoint, such as NeuN weights).",
+        "output_role": "labels",
+        "output_suffix": "_microsam",
+        "native_extensions": [".mnc", ".mnc.gz"],
+        "minc_bridge_supported": False,
+        "sif_filenames": ["microsam_minc.sif", "microsam*.sif", "micro-sam*.sif"],
+        "estimated_gb": "~5.2 GB",
+        "license": "MIT (computational-cell-analytics/micro-sam) + Apache-2.0 (Meta Segment Anything)",
+        "license_url": "https://github.com/computational-cell-analytics/micro-sam/blob/master/LICENSE",
+        "repo_url": "https://github.com/computational-cell-analytics/micro-sam",
+        "authors": "Anwai Archit, Luca Freckmann, Sushmita Nair, Nabeel Khalid, Paul Hilt, Vikas Rajashekar, Marei Freitag, Constantin Pape (and local fine-tuned weights if selected)",
+        "citations": [
+            {
+                "text": "Archit A, Freckmann L, Nair S, Khalid N, Hilt P, Rajashekar V, Freitag M, Teuber C, Buckley G, von Haaren S, Gupta S, Dengel A, Ahmed S, Pape C. Segment Anything for Microscopy. Nature Methods. 2025.",
+                "doi": "https://doi.org/10.1038/s41592-024-02580-4",
+                "bibtex": (
+                    "@article{archit2025microsam,\n"
+                    "  title={Segment Anything for Microscopy},\n"
+                    "  author={Archit, Anwai and Freckmann, Luca and Nair, Sushmita and Khalid, Nabeel and Hilt, Paul and Rajashekar, Vikas and Freitag, Marei and Pape, Constantin},\n"
+                    "  journal={Nature Methods},\n"
+                    "  year={2025},\n"
+                    "  doi={10.1038/s41592-024-02580-4}\n"
+                    "}"
+                ),
+            },
+            {
+                "text": "Kirillov A, Mintun E, Ravi N, Mao H, Rolland C, Gustafson L, Xiao T, Whitehead S, Berg AC, Lo W-Y, Dollár P, Girshick R. Segment Anything. ICCV. 2023.",
+                "doi": "https://doi.org/10.1109/ICCV51070.2023.00371",
+                "bibtex": (
+                    "@inproceedings{kirillov2023sam,\n"
+                    "  title={Segment Anything},\n"
+                    "  author={Kirillov, Alexander and Mintun, Eric and Ravi, Nikhila and Mao, Hanzi and Rolland, Chloe and Gustafson, Laura and Xiao, Tete and Whitehead, Spencer and Berg, Alexander C. and Lo, Wan-Yen and Doll{\\'a}r, Piotr and Girshick, Ross},\n"
+                    "  booktitle={IEEE/CVF International Conference on Computer Vision (ICCV)},\n"
+                    "  year={2023},\n"
+                    "  doi={10.1109/ICCV51070.2023.00371}\n"
+                    "}"
+                ),
+            },
+        ],
+        "download_spec": {
+            "kind": "recipe",
+            "uri": "",
+            "recipe_rel": os.path.join("recipes", "microsam_minc.def"),
+            "target_filename": "microsam_minc.sif",
+            "notes": (
+                "Build the public micro-sam + .mnc wrapper container locally from `recipes/microsam_minc.def` "
+                "(MIT + Apache-2.0, zero private weights embedded). Select any private/local fine-tuned `.pt` "
+                "checkpoint at runtime without ever uploading it."
+            ),
+        },
+        "params": [
+            {
+                "id": "model_type",
+                "label": "Backbone model",
+                "type": "select",
+                "default": "vit_b_lm",
+                "options": ["vit_b_lm", "vit_l_lm", "vit_t_lm"],
+                "option_labels": {"vit_b_lm": "vit_b_lm (default NeuN backbone)", "vit_l_lm": "vit_l_lm (larger)", "vit_t_lm": "vit_t_lm (fast/light)"},
+                "help": "micro-sam model architecture (must match the custom checkpoint if one is chosen).",
+            },
+            {
+                "id": "plane_mode",
+                "label": "Focal planes",
+                "type": "select",
+                "default": "middle",
+                "options": ["middle", "all_planes"],
+                "option_labels": {"middle": "Middle plane only (standard 3-plane NeuN .mnc)", "all_planes": "Segment every slice in stack"},
+                "help": "For 3-plane NeuN MINC stacks, 'middle' segments plane 1 and preserves exact 3D MINC header.",
+            },
+            {
+                "id": "scale",
+                "label": "Inference scale",
+                "type": "float",
+                "default": 0.5,
+                "min": 0.1,
+                "max": 2.0,
+                "help": "Resize factor before tiling (0.5 matches standard 60X/100X NeuN histology pipelines; mask resized back).",
+            },
+            {
+                "id": "checkpoint_path",
+                "label": "Local custom checkpoint (.pt, optional)",
+                "type": "file_checkpoint",
+                "default": "",
+                "help": "Optional local fine-tuned .pt file on disk (leave blank for native released micro-sam). Mounted read-only; never uploaded.",
+            },
+        ],
+    },
+    {
+        "id": "microsam_neun",
+        "name": "microSAM_neun (.mnc, 5-fold)",
+        "category": "Microscopy Segmentation",
+        "modality": "Microscopy (.mnc)",
+        "description": "5-fold fine-tuned human NeuN micro-sam ensemble (vit_b_lm): averages all 5 fold UNETR decoder maps and opens BOTH the binary thresholded raw ensemble prediction and the AIS watershed-separated instance mask.",
+        "output_role": "labels",
+        "output_suffix": "_microsam_neun_ais",
+        "native_extensions": [".mnc", ".mnc.gz"],
+        "minc_bridge_supported": False,
+        "sif_filenames": ["microsam_minc.sif", "microsam*.sif", "micro-sam*.sif"],
+        "shared_sif_tool_id": "microsam",
+        "estimated_gb": "~5.2 GB (shared microsam_minc.sif + local 5-fold .pt weights)",
+        "license": "MIT (computational-cell-analytics/micro-sam) + Apache-2.0 (Meta Segment Anything); local fine-tuned NeuN checkpoints stay private",
+        "license_url": "https://github.com/computational-cell-analytics/micro-sam/blob/master/LICENSE",
+        "repo_url": "https://github.com/computational-cell-analytics/micro-sam",
+        "authors": "Walter Adame-Gonzalez et al. (human NeuN 5-fold fine-tuning); Archit et al. (micro-sam, Nature Methods 2025)",
+        "citations": [
+            {
+                "text": "Archit A, Freckmann L, Nair S, Khalid N, Hilt P, Rajashekar V, Freitag M, Teuber C, Buckley G, von Haaren S, Gupta S, Dengel A, Ahmed S, Pape C. Segment Anything for Microscopy. Nature Methods. 2025.",
+                "doi": "https://doi.org/10.1038/s41592-024-02580-4",
+                "bibtex": (
+                    "@article{archit2025microsam,\n"
+                    "  title={Segment Anything for Microscopy},\n"
+                    "  author={Archit, Anwai and Freckmann, Luca and Nair, Sushmita and Khalid, Nabeel and Hilt, Paul and Rajashekar, Vikas and Freitag, Marei and Pape, Constantin},\n"
+                    "  journal={Nature Methods},\n"
+                    "  year={2025},\n"
+                    "  doi={10.1038/s41592-024-02580-4}\n"
+                    "}"
+                ),
+            },
+            {
+                "text": "Kirillov A, Mintun E, Ravi N, Mao H, Rolland C, Gustafson L, Xiao T, Whitehead S, Berg AC, Lo W-Y, Dollár P, Girshick R. Segment Anything. ICCV. 2023.",
+                "doi": "https://doi.org/10.1109/ICCV51070.2023.00371",
+                "bibtex": (
+                    "@inproceedings{kirillov2023sam,\n"
+                    "  title={Segment Anything},\n"
+                    "  author={Kirillov, Alexander and Mintun, Eric and Ravi, Nikhila and Mao, Hanzi and Rolland, Chloe and Gustafson, Laura and Xiao, Tete and Whitehead, Spencer and Berg, Alexander C. and Lo, Wan-Yen and Doll{\\'a}r, Piotr and Girshick, Ross},\n"
+                    "  booktitle={IEEE/CVF International Conference on Computer Vision (ICCV)},\n"
+                    "  year={2023},\n"
+                    "  doi={10.1109/ICCV51070.2023.00371}\n"
+                    "}"
+                ),
+            },
+        ],
+        "download_spec": {
+            "kind": "recipe",
+            "uri": "",
+            "recipe_rel": os.path.join("recipes", "microsam_minc.def"),
+            "target_filename": "microsam_minc.sif",
+            "notes": (
+                "Shares the weight-free `microsam_minc.sif` container built from `recipes/microsam_minc.def`. "
+                "Point the 5-fold checkpoints folder (or private `tools.json` checkpoints list) at your 5 local "
+                "fine-tuned NeuN `best.pt` folds; MARVIN mounts them read-only and auto-opens both binary raw "
+                "ensemble and AIS watershed outputs."
+            ),
+        },
+        "params": [
+            {
+                "id": "folds_dir",
+                "label": "5-fold checkpoints folder",
+                "type": "dir_optional",
+                "default": "",
+                "help": "Folder containing the 5 fine-tuned fold .pt checkpoints (fold0..fold4), mounted read-only. Leave blank if checkpoints are configured in ~/.config/marvin/tools.json.",
+            },
+            {
+                "id": "plane_mode",
+                "label": "Focal planes",
+                "type": "select",
+                "default": "middle",
+                "options": ["middle", "all_planes"],
+                "option_labels": {"middle": "Middle plane only (standard 3-plane NeuN .mnc)", "all_planes": "Segment every slice in stack"},
+                "help": "Matches the 5-fold NeuN human training pipeline (middle focal plane by default).",
+            },
+            {
+                "id": "scale",
+                "label": "Inference scale",
+                "type": "float",
+                "default": 0.5,
+                "min": 0.1,
+                "max": 2.0,
+                "help": "Anti-aliased resize factor before 768+128 tiled inference (0.5 matches human 60X NeuN training).",
+            },
+            {
+                "id": "foreground_threshold",
+                "label": "Foreground threshold",
+                "type": "float",
+                "default": 0.5,
+                "min": 0.05,
+                "max": 0.95,
+                "help": "Probability threshold for BOTH the binary raw ensemble mask (_raw) and AIS watershed (_ais). Default 0.5.",
+            },
+        ],
+    },
+)
+
+# Fast O(1) lookup table from tool_id -> catalog dictionary.
+PROCESSING_TOOLS_BY_ID: Dict[str, Dict[str, Any]] = {tool["id"]: tool for tool in PROCESSING_TOOLS_CATALOG}
+
+
+def json_status_response(status: int, document: dict) -> Tuple[int, List[Tuple[str, str]], List[bytes]]:
+    """Return an HTTP response with custom `status` and a UTF-8 JSON body (MARVIN 1.6)."""
+    # Encode the dictionary as UTF-8 JSON bytes while keeping Unicode characters readable.
+    body_bytes = json.dumps(document, ensure_ascii=False).encode("utf-8")
+    # Standard JSON headers plus MARVIN's security COMMON_HEADERS (no CORS, no sniffing).
+    headers = [("Content-Type", "application/json; charset=utf-8"), ("Content-Length", str(len(body_bytes)))]
+    return status, headers + COMMON_HEADERS, [body_bytes]
+
+
+def tools_config_path() -> str:
+    """Return the path to the persistent user/lab Processing Tools JSON config (~/.config/marvin/tools.json).
+
+    Overridden by environment variable `MARVIN_TOOLS_CONFIG` for isolated unit and browser tests.
+    """
+    # Explicit environment override takes precedence so tests never touch the user's real config.
+    override = os.environ.get("MARVIN_TOOLS_CONFIG", "").strip()
+    if override:
+        return override
+    return os.path.join(os.path.expanduser("~"), DEFAULT_TOOLS_CONFIG_REL)
+
+
+def tools_cache_dir() -> str:
+    """Return the default directory where `marvin --download-tools` saves pulled `.sif` containers.
+
+    Overridden by environment variable `MARVIN_TOOLS_CACHE` for isolated tests.
+    """
+    override = os.environ.get("MARVIN_TOOLS_CACHE", "").strip()
+    if override:
+        return override
+    return os.path.join(os.path.expanduser("~"), DEFAULT_TOOLS_CACHE_REL)
+
+
+def weights_cache_dir() -> str:
+    """Return the default directory where external model weights (e.g. GOUHFI Zenodo weights) are cached."""
+    override = os.environ.get("MARVIN_WEIGHTS_CACHE", "").strip()
+    if override:
+        return override
+    return os.path.join(os.path.expanduser("~"), DEFAULT_WEIGHTS_CACHE_REL)
+
+
+def load_tools_config() -> Dict[str, Any]:
+    """Read `~/.config/marvin/tools.json`, returning a clean default structure if missing or unreadable."""
+    # Always return fresh copies of nested dicts/lists so callers can mutate safely.
+    default_cfg: Dict[str, Any] = {"version": 1, "search_dirs": [], "tools": {}}
+    cfg_path = tools_config_path()
+    if not os.path.isfile(cfg_path):
+        return default_cfg
+    try:
+        with open(cfg_path, mode="r", encoding="utf-8") as cfg_file:
+            raw = json.load(cfg_file)
+    except (OSError, ValueError):
+        return default_cfg
+    if not isinstance(raw, dict):
+        return default_cfg
+    search_dirs = [str(p) for p in raw.get("search_dirs", []) if isinstance(p, str) and p.strip()]
+    tools_map: Dict[str, Dict[str, Any]] = {}
+    raw_tools = raw.get("tools", {})
+    if isinstance(raw_tools, dict):
+        for tool_id, entry in raw_tools.items():
+            if isinstance(tool_id, str) and isinstance(entry, dict):
+                tools_map[tool_id] = dict(entry)
+    return {"version": 1, "search_dirs": search_dirs, "tools": tools_map}
+
+
+def save_tools_config(config: Dict[str, Any]) -> str:
+    """Atomically save `config` to `~/.config/marvin/tools.json` with mode 700/600 privacy permissions."""
+    cfg_path = tools_config_path()
+    cfg_dir = os.path.dirname(os.path.abspath(cfg_path))
+    os.makedirs(cfg_dir, exist_ok=True)
+    if os.name == "posix":
+        try:
+            os.chmod(cfg_dir, 0o700)
+        except OSError:
+            pass
+    tmp_path = f"{cfg_path}.tmp.{os.getpid()}.{threading.get_ident()}"
+    with open(tmp_path, mode="w", encoding="utf-8") as out_file:
+        json.dump(config, out_file, indent=2, ensure_ascii=False)
+        out_file.write("\n")
+        out_file.flush()
+        os.fsync(out_file.fileno())
+    if os.name == "posix":
+        try:
+            os.chmod(tmp_path, 0o600)
+        except OSError:
+            pass
+    os.replace(tmp_path, cfg_path)
+    return cfg_path
+
+
+def collect_tool_search_dirs(extra_dirs: Optional[List[str]] = None,
+                             config: Optional[Dict[str, Any]] = None) -> List[str]:
+    """Return deduplicated real paths of folders searched for local `.sif` container files.
+
+    Search priority order:
+      1. `--tools-dir` command-line folders passed to this `marvin` launch;
+      2. `$MARVIN_TOOLS_DIR` environment variable (colon-separated on Linux/macOS);
+      3. `search_dirs` saved in `~/.config/marvin/tools.json`;
+      4. Default user cache `~/.cache/marvin/containers`.
+    """
+    candidates: List[str] = []
+    if extra_dirs:
+        candidates.extend(extra_dirs)
+    env_dirs_raw = os.environ.get("MARVIN_TOOLS_DIR", "").strip()
+    if env_dirs_raw:
+        for item in env_dirs_raw.split(os.pathsep):
+            if item.strip():
+                candidates.append(item.strip())
+    if config is None:
+        config = load_tools_config()
+    candidates.extend(config.get("search_dirs", []))
+    candidates.append(tools_cache_dir())
+
+    resolved_dirs: List[str] = []
+    seen: set = set()
+    for raw_dir in candidates:
+        expanded = os.path.expanduser(str(raw_dir).strip())
+        if not expanded:
+            continue
+        real_dir = os.path.realpath(expanded)
+        if real_dir not in seen and os.path.isdir(real_dir):
+            seen.add(real_dir)
+            resolved_dirs.append(real_dir)
+    return resolved_dirs
+
+
+def detect_container_runtime() -> Dict[str, Any]:
+    """Detect Apptainer or Singularity (or test override `MARVIN_PROC_RUNTIME`) without blocking.
+
+    Returns a dictionary:
+      {"available": bool, "kind": "apptainer"|"singularity"|"mock"|"none", "path": str, "version": str}
+    """
+    # Deterministic override for unit tests and offline browser tests (never used unless explicitly set).
+    override = os.environ.get("MARVIN_PROC_RUNTIME", "").strip()
+    if override:
+        if override.lower() == "none":
+            return {"available": False, "kind": "none", "path": "", "version": ""}
+        if os.path.isfile(override) and os.access(override, os.X_OK):
+            return {"available": True, "kind": "mock", "path": os.path.realpath(override), "version": "mock-test-runtime"}
+    for kind in ("apptainer", "singularity"):
+        binary = shutil.which(kind)
+        if not binary:
+            continue
+        version_text = kind
+        try:
+            completed = subprocess.run(
+                [binary, "--version"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                timeout=3.0,
+                check=False,
+            )
+            first_line = (completed.stdout or "").strip().splitlines()
+            if first_line:
+                version_text = first_line[0].strip()
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return {"available": True, "kind": kind, "path": binary, "version": version_text}
+    return {"available": False, "kind": "none", "path": "", "version": ""}
+
+
+def parse_nvidia_smi_csv(csv_text: str) -> List[Dict[str, Any]]:
+    """Parse `nvidia-smi --query-gpu=index,name,memory.total,memory.free,utilization.gpu --format=csv,noheader,nounits`."""
+    gpus: List[Dict[str, Any]] = []
+    for raw_line in csv_text.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        parts = [part.strip() for part in line.split(",")]
+        if len(parts) < 5:
+            continue
+        try:
+            gpu_index = int(parts[0])
+            gpu_name = parts[1]
+            mem_total = int(float(parts[2]))
+            mem_free = int(float(parts[3]))
+            util_pct = int(float(parts[4])) if parts[4].replace(".", "", 1).isdigit() else 0
+        except ValueError:
+            continue
+        gpus.append({
+            "index": gpu_index,
+            "name": gpu_name,
+            "memory_total_mib": mem_total,
+            "memory_free_mib": mem_free,
+            "utilization_pct": util_pct,
+        })
+    return gpus
+
+
+def detect_nvidia_gpus() -> List[Dict[str, Any]]:
+    """Detect local NVIDIA GPUs via `nvidia-smi` (3 s timeout; returns [] cleanly when unavailable)."""
+    # Test override: MARVIN_PROC_FAKE_GPU="none" forces CPU-only; JSON list injects mock GPUs for CI.
+    fake_gpu = os.environ.get("MARVIN_PROC_FAKE_GPU", "").strip()
+    if fake_gpu:
+        if fake_gpu.lower() == "none":
+            return []
+        try:
+            parsed = json.loads(fake_gpu)
+            if isinstance(parsed, list):
+                return parsed
+        except ValueError:
+            return []
+    nvidia_smi = shutil.which("nvidia-smi")
+    if not nvidia_smi:
+        return []
+    try:
+        completed = subprocess.run(
+            [
+                nvidia_smi,
+                "--query-gpu=index,name,memory.total,memory.free,utilization.gpu",
+                "--format=csv,noheader,nounits",
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=3.0,
+            check=False,
+        )
+        if completed.returncode != 0:
+            return []
+        return parse_nvidia_smi_csv(completed.stdout)
+    except (OSError, subprocess.SubprocessError):
+        return []
+
+
+def discover_sif_for_tool(tool_spec: Dict[str, Any], config: Dict[str, Any],
+                          search_dirs: List[str]) -> Tuple[Optional[str], str]:
+    """Find the local `.sif` path for `tool_spec`, returning `(real_path_or_None, source_label)`.
+
+    Priority:
+      1. Explicit `sif_path` registered in `~/.config/marvin/tools.json`;
+      2. First matching filename pattern (`sif_filenames`) inside `search_dirs` in priority order.
+    """
+    tool_id = tool_spec["id"]
+    cfg_entry = config.get("tools", {}).get(tool_id, {})
+    registered_path = str(cfg_entry.get("sif_path", "")).strip()
+    if registered_path:
+        expanded = os.path.realpath(os.path.expanduser(registered_path))
+        if os.path.isfile(expanded):
+            return expanded, "registered"
+    # Optional shared container fallback (e.g. `microsam_neun` reuses `microsam`'s registered `microsam_minc.sif`).
+    shared_id = str(tool_spec.get("shared_sif_tool_id", "")).strip()
+    if shared_id:
+        shared_entry = config.get("tools", {}).get(shared_id, {})
+        shared_path = str(shared_entry.get("sif_path", "")).strip()
+        if shared_path:
+            expanded_shared = os.path.realpath(os.path.expanduser(shared_path))
+            if os.path.isfile(expanded_shared):
+                return expanded_shared, "registered"
+    patterns = tool_spec.get("sif_filenames", [])
+    for folder in search_dirs:
+        try:
+            entries = sorted(os.listdir(folder), reverse=True)
+        except OSError:
+            continue
+        for pattern in patterns:
+            for entry_name in entries:
+                if entry_name.startswith("."):
+                    continue
+                if fnmatch.fnmatch(entry_name.lower(), pattern.lower()):
+                    candidate = os.path.realpath(os.path.join(folder, entry_name))
+                    if os.path.isfile(candidate):
+                        return candidate, "discovered"
+    return None, "missing"
+
+
+def resolve_tool_descriptor(tool_spec: Dict[str, Any], config: Dict[str, Any],
+                            search_dirs: List[str]) -> Dict[str, Any]:
+    """Merge static catalog metadata with live local availability and manual CLI hints."""
+    tool_id = tool_spec["id"]
+    sif_path, source_kind = discover_sif_for_tool(tool_spec, config, search_dirs)
+    cfg_entry = config.get("tools", {}).get(tool_id, {})
+    default_ckpt = str(cfg_entry.get("default_checkpoint", "")).strip()
+    if default_ckpt and not os.path.isfile(os.path.realpath(os.path.expanduser(default_ckpt))):
+        default_ckpt = ""
+    weights_dir = str(cfg_entry.get("weights_dir", "")).strip()
+    if not weights_dir and tool_id == "gouhfi":
+        candidate_weights = os.path.join(weights_cache_dir(), "gouhfi", "trained_model")
+        if os.path.isdir(candidate_weights):
+            weights_dir = candidate_weights
+    # Optional explicit multi-fold checkpoint list (used by `microsam_neun` when stored in private `tools.json`).
+    raw_ckpts = cfg_entry.get("checkpoints", [])
+    configured_ckpts: List[str] = []
+    if isinstance(raw_ckpts, list):
+        for item in raw_ckpts:
+            expanded = os.path.realpath(os.path.expanduser(str(item).strip())) if str(item).strip() else ""
+            if expanded and os.path.isfile(expanded):
+                configured_ckpts.append(expanded)
+    sif_size = None
+    if sif_path is not None:
+        try:
+            sif_size = os.path.getsize(sif_path)
+        except OSError:
+            sif_size = None
+    descriptor = dict(tool_spec)
+    descriptor["available"] = sif_path is not None
+    descriptor["sif_path"] = sif_path or ""
+    descriptor["sif_source"] = source_kind
+    descriptor["sif_size_bytes"] = sif_size
+    descriptor["default_checkpoint"] = default_ckpt
+    descriptor["weights_dir"] = weights_dir
+    descriptor["configured_checkpoints"] = configured_ckpts
+    descriptor["download_command"] = f"marvin --download-tools {tool_id}"
+    descriptor["register_command"] = (
+        f"marvin --register-tool {tool_id} /path/to/{tool_spec['download_spec']['target_filename']}"
+    )
+    return descriptor
+
+
+def derive_microsam_neun_raw_path(ais_output_path: str) -> str:
+    """Derive the companion binary raw-ensemble output path next to a `microSAM_neun` AIS output path.
+
+    Examples:
+        `/data/slide_microsam_neun_ais.mnc` -> `/data/slide_microsam_neun_raw.mnc`
+        `/data/slide_microsam_neun.mnc`     -> `/data/slide_microsam_neun_raw.mnc`
+    """
+    parent_dir = os.path.dirname(ais_output_path)
+    base_name = os.path.basename(ais_output_path)
+    stem, ext = split_neuro_stem_and_ext(base_name)
+    if stem.lower().endswith("_ais"):
+        raw_stem = stem[:-4] + "_raw"
+    else:
+        raw_stem = stem + "_raw"
+    return os.path.join(parent_dir, f"{raw_stem}{ext}")
+
+
+def split_neuro_stem_and_ext(filename: str) -> Tuple[str, str]:
+    """Split a neuroimaging filename into `(stem, ext)`, preserving double extensions like `.nii.gz` and `.mnc.gz`."""
+    lower = filename.lower()
+    for ext in (".nii.gz", ".mnc.gz", ".nii", ".mnc", ".mgz", ".mgh"):
+        if lower.endswith(ext):
+            return filename[: len(filename) - len(ext)], filename[len(filename) - len(ext) :]
+    stem, ext = os.path.splitext(filename)
+    return stem, ext
+
+
+def validate_proc_output_filename(raw_name: str) -> Optional[str]:
+    """Return None if `raw_name` is a safe plain neuroimaging output filename, else a plain error reason."""
+    if not raw_name or raw_name.strip() != raw_name:
+        return "Output filename must not be empty or have leading/trailing spaces."
+    if "\x00" in raw_name or "/" in raw_name or "\\" in raw_name or raw_name in (".", "..") or raw_name.startswith("."):
+        return "Output filename must be a plain filename without path separators or leading dots."
+    if not raw_name.lower().endswith(PROC_ALLOWED_VOLUME_EXTENSIONS):
+        return "Output filename must end with .mnc, .mnc.gz, .nii, .nii.gz, .mgz, or .mgh."
+    return None
+
+
+def validate_voxel_size_xyz(raw_value: Any) -> Tuple[Optional[str], Optional[str]]:
+    """Validate RAVEN target voxel size (`'0.5'` or `'0.5,0.5,0.5'`) and return `(normalized_xyz, error)`."""
+    text = str(raw_value or "").strip()
+    if not text:
+        return None, "Target voxel size must not be empty (example: 0.5 or 0.5,0.5,0.5)."
+    parts = [p.strip() for p in text.split(",")]
+    if len(parts) == 1:
+        parts = [parts[0], parts[0], parts[0]]
+    if len(parts) != 3:
+        return None, "Target voxel size must be 1 number (isotropic) or 3 comma-separated numbers (X,Y,Z)."
+    nums: List[str] = []
+    for part in parts:
+        try:
+            val = float(part)
+        except ValueError:
+            return None, f"Invalid voxel size number: {part!r}."
+        if not (0.05 <= val <= 10.0):
+            return None, f"Voxel size must be between 0.05 and 10.0 mm (got {val})."
+        nums.append(f"{val:g}")
+    return ",".join(nums), None
+
+
+def detect_minc_format(file_path: str) -> str:
+    """Inspect the magic bytes of a `.mnc` or `.mnc.gz` file and return `'minc2'`, `'minc1'`, or `'unknown'`.
+
+    Parameters:
+        file_path: absolute path to a MINC file (uncompressed `.mnc` or gzip-compressed `.mnc.gz`).
+    Returns:
+        `'minc2'` when the header starts with HDF5 magic bytes (`\\x89HDF`),
+        `'minc1'` when the header starts with NetCDF classic/64-bit magic (`CDF\\x01` or `CDF\\x02`),
+        or `'unknown'` if unreadable or unrecognized.
+
+    MINC 2 files use HDF5 and are readable natively by SimpleITK inside FONDUE, RAVEN, and microSAM
+    containers. Legacy MINC 1 files use NetCDF, which ITK/SimpleITK's `MINCImageIO` cannot open directly
+    without converting a temporary copy to MINC 2 first.
+    """
+    # `try ... except OSError` safely returns "unknown" if the file vanished or is unreadable.
+    try:
+        # Open the file in binary read mode (`"rb"`) so raw header bytes are read without UTF-8 decoding.
+        with open(file_path, mode="rb") as raw_file:
+            # Read only the first 8 bytes (enough for gzip 2-byte magic, HDF5 4-byte magic, and NetCDF 4-byte magic).
+            head = raw_file.read(8)
+        # `b"\x1f\x8b"` is the standard gzip header magic; if present, peek inside the compressed stream.
+        if head.startswith(b"\x1f\x8b"):
+            # `gzip` is Python's standard-library gzip decompressor (imported lazily so non-MINC runs pay zero cost).
+            import gzip
+            # `gzip.open(..., mode="rb")` streams the uncompressed leading bytes without writing a temporary file.
+            with gzip.open(file_path, mode="rb") as gz_file:
+                head = gz_file.read(8)
+    except OSError:
+        return "unknown"
+    # HDF5 (MINC 2) files always begin with the 4 bytes `\x89HDF`.
+    if head.startswith(b"\x89HDF"):
+        return "minc2"
+    # NetCDF v1 (`CDF\x01`) and v2 (`CDF\x02`) identify legacy MINC 1 files.
+    if head.startswith((b"CDF\x01", b"CDF\x02")):
+        return "minc1"
+    # DEBUG CHECK: valid MINC files return either "minc1" or "minc2"; any other format returns "unknown".
+    return "unknown"
+
+
+def find_minc_binary(binary_name: str) -> Optional[str]:
+    """Locate a minc-toolkit binary (`mincconvert`, `mnc2nii`, `nii2mnc`) via PATH or portable env/standard dirs.
+
+    Parameters:
+        binary_name: executable name without directory prefix (e.g. `"mincconvert"`).
+    Returns:
+        Absolute path to an executable binary if found, or `None`.
+    """
+    # Check `$PATH` first via `shutil.which` so module-loaded or user-preferred toolkits always win.
+    found = shutil.which(binary_name)
+    if found:
+        return found
+    # Build a portable list of standard and environment-configured MINC binary folders (never hardcoding site paths).
+    candidate_dirs: List[str] = []
+    # Check optional user-defined environment variables that point directly to a MINC `bin/` folder.
+    for env_key in ("MINC_BIN_DIR", "DP_MINC_BIN"):
+        env_val = os.environ.get(env_key, "").strip()
+        if env_val:
+            candidate_dirs.append(env_val)
+    # `$MINC_TOOLKIT` is the standard environment variable exported by `minc-toolkit-config.sh`.
+    toolkit_root = os.environ.get("MINC_TOOLKIT", "").strip()
+    if toolkit_root:
+        candidate_dirs.append(os.path.join(toolkit_root, "bin"))
+    # Standard system installation paths on Linux and macOS workstations.
+    candidate_dirs.extend(["/opt/minc/bin", "/usr/local/minc/bin"])
+    # Also check versioned subdirectories under `/opt/minc/<version>/bin` (newest lexical version first).
+    for root in ("/opt/minc",):
+        if os.path.isdir(root):
+            try:
+                for sub in sorted(os.listdir(root), reverse=True):
+                    candidate_dirs.append(os.path.join(root, sub, "bin"))
+            except OSError:
+                pass
+    # Return the first candidate path that is both an existing file and executable (`os.X_OK`).
+    for folder in candidate_dirs:
+        cand = os.path.join(folder, binary_name)
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+# Verified RAS-preserving Python converter from legacy MINC 1 (NetCDF, optionally gzipped) to MINC 2 (HDF5).
+# Action: reads voxel data + RAS affine via `nibabel.load` (native NetCDF MINC 1 support), converts big-endian
+# NetCDF arrays to native contiguous float32, preserves exact RAS physical world coordinates (and flips the last
+# axis when `det(direction) < 0` so ITK keeps a right-handed direction matrix), and writes MINC 2 via `SimpleITK`.
+# Scientific verification on ref.mnc, ref_PSR.mnc (det=-1, negative step), mov.mnc, and tps_moving.mnc confirmed
+# 0.0 max physical-space voxel difference against official `mincconvert -2`.
+MINC1_TO_MINC2_PYTHON_SCRIPT = (
+    "import gzip, os, shutil, sys, tempfile, numpy as np, nibabel as nib, SimpleITK as sitk\n"
+    "src, dst = sys.argv[1], sys.argv[2]\n"
+    "tmp_unpacked = None\n"
+    "try:\n"
+    "    # Decompress gzipped .mnc.gz MINC 1 inputs into a temporary .mnc so scipy.io.netcdf_file can seek freely.\n"
+    "    with open(src, 'rb') as fh:\n"
+    "        is_gz = fh.read(2) == b'\\x1f\\x8b'\n"
+    "    load_path = src\n"
+    "    if is_gz:\n"
+    "        fd, tmp_unpacked = tempfile.mkstemp(suffix='.mnc', dir=os.path.dirname(os.path.realpath(dst)))\n"
+    "        os.close(fd)\n"
+    "        with gzip.open(src, 'rb') as gz_in, open(tmp_unpacked, 'wb') as raw_out:\n"
+    "            shutil.copyfileobj(gz_in, raw_out)\n"
+    "        load_path = tmp_unpacked\n"
+    "    # Load MINC 1 volume and convert from big-endian NetCDF storage to native contiguous float32.\n"
+    "    nb = nib.load(load_path)\n"
+    "    data = np.ascontiguousarray(np.asarray(nb.dataobj, dtype=np.float32))\n"
+    "    if data.ndim != 3:\n"
+    "        raise ValueError(f'Expected 3D MINC 1 volume, got shape {data.shape}')\n"
+    "    # nibabel Minc1Image stores data in file order (n0, n1, n2) and affine maps (i0, i1, i2, 1) -> RAS mm.\n"
+    "    # SimpleITK GetImageFromArray interprets array axes as (k, j, i), and ITK MINCImageIO uses RAS directly.\n"
+    "    aff_ras_ijk = nb.affine.astype(np.float64)[:, [2, 1, 0, 3]]\n"
+    "    spacing = np.linalg.norm(aff_ras_ijk[:3, :3], axis=0)\n"
+    "    direction = aff_ras_ijk[:3, :3] / spacing[None, :]\n"
+    "    origin = aff_ras_ijk[:3, 3]\n"
+    "    # Keep a right-handed direction cosine matrix (det > 0) for ITK while preserving exact world coordinates.\n"
+    "    if float(np.linalg.det(direction)) < 0.0:\n"
+    "        data = np.ascontiguousarray(data[:, :, ::-1])\n"
+    "        origin = origin + (data.shape[2] - 1) * aff_ras_ijk[:3, 0]\n"
+    "        direction[:, 0] = -direction[:, 0]\n"
+    "    img = sitk.GetImageFromArray(data)\n"
+    "    img.SetSpacing(tuple(float(x) for x in spacing))\n"
+    "    img.SetOrigin(tuple(float(x) for x in origin))\n"
+    "    img.SetDirection(tuple(float(x) for x in direction.reshape(-1)))\n"
+    "    sitk.WriteImage(img, dst)\n"
+    "finally:\n"
+    "    if tmp_unpacked and os.path.exists(tmp_unpacked):\n"
+    "        try:\n"
+    "            os.remove(tmp_unpacked)\n"
+    "        except OSError:\n"
+    "            pass\n"
+)
+
+
+def convert_minc1_to_minc2(
+    src_path: str,
+    dst_path: str,
+    runtime: Dict[str, Any],
+    sif_path: str,
+    log_cb: Callable[[str], None],
+) -> Dict[str, Any]:
+    """Convert a legacy MINC 1 (NetCDF) volume into a temporary MINC 2 (HDF5) file transparently.
+
+    Parameters:
+        src_path: absolute path to the user's original MINC 1 input (mounted/read strictly read-only).
+        dst_path: absolute path inside the temporary job working folder where the MINC 2 copy is written.
+        runtime:  container runtime descriptor dict from `detect_container_runtime()`.
+        sif_path: absolute path to the selected Apptainer/Singularity `.sif` image.
+        log_cb:   callback invoked with every `[marvin] NOTICE:` log line for live transparency.
+    Returns:
+        Metadata dictionary describing the conversion (`converted`, `method`, `source_format`,
+        `target_format`, `original_input_modified`, `summary`), recorded in job notices and provenance.
+    Raises:
+        RuntimeError if none of the three conversion strategies succeeds.
+
+    Strategy (in order of preference, always leaving the original MINC 1 file untouched):
+      1. Official `mincconvert -2` on host PATH / `$MINC_BIN_DIR` / `$MINC_TOOLKIT` (preserves all MINC history).
+      2. Verified Python `nibabel -> SimpleITK` converter executed inside the tool's own Apptainer `.sif`
+         container (zero extra installs needed for `fondue_v1_6.sif`, `raven_v1_6.sif`, `microsam_minc.sif`).
+      3. Host Python `nibabel -> SimpleITK` fallback if installed in the host interpreter.
+    """
+    # Strategy 1: Official MNI `mincconvert -2` if available on the host.
+    mincconvert_bin = find_minc_binary("mincconvert")
+    if mincconvert_bin:
+        # Log two explicit NOTICE lines so the user sees the exact converter and knows the original stays untouched.
+        log_cb(f"[marvin] NOTICE: Input '{os.path.basename(src_path)}' is legacy MINC 1 (NetCDF).")
+        log_cb(f"[marvin] NOTICE: Converting temporary copy to MINC 2 (HDF5) via `{mincconvert_bin} -2` (original file is NOT modified).")
+        # Run `mincconvert -2 <src> <dst>` directly without a shell (`shell=False`) so spaces/special chars are safe.
+        conv_res = subprocess.run(
+            [mincconvert_bin, "-2", src_path, dst_path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+        # Verify both exit code 0 and a non-empty MINC 2 output file before returning success metadata.
+        if conv_res.returncode == 0 and os.path.isfile(dst_path) and os.path.getsize(dst_path) > 0:
+            # DEBUG CHECK: `detect_minc_format(dst_path)` should now return "minc2".
+            return {
+                "converted": True,
+                "method": "mincconvert -2",
+                "source_format": "minc1",
+                "target_format": "minc2",
+                "original_input_modified": False,
+                "summary": "Converted legacy MINC 1 (NetCDF) input to temporary MINC 2 (HDF5) via mincconvert -2 (original untouched; output saved as MINC 2).",
+            }
+        # If host `mincconvert` failed (e.g. missing shared library), record a short note and fall through cleanly.
+        log_cb(f"[marvin] Note: host mincconvert failed (exit {conv_res.returncode}); trying built-in Python nibabel+SimpleITK converter.")
+
+    # Strategy 2: Built-in verified Python `nibabel -> SimpleITK` converter inside the tool's Apptainer container.
+    if runtime.get("available") and runtime.get("kind") in ("apptainer", "singularity") and sif_path and os.path.isfile(sif_path):
+        # Resolve parent folders for minimal read-only input bind and read-write temporary output bind.
+        src_dir = os.path.dirname(os.path.realpath(src_path))
+        dst_dir = os.path.dirname(os.path.realpath(dst_path))
+        # Deduplicate bind mounts so same-directory binds upgrade cleanly to `:rw`.
+        conv_binds = deduplicate_bind_mounts([f"{src_dir}:{src_dir}:ro", f"{dst_dir}:{dst_dir}:rw"])
+        # Use `apptainer exec --cleanenv` (not `run`) so we invoke the container's `python3` directly.
+        cmd = [runtime["path"], "exec", "--cleanenv"]
+        for bspec in conv_binds:
+            cmd.extend(["--bind", bspec])
+        cmd.extend([sif_path, "python3", "-c", MINC1_TO_MINC2_PYTHON_SCRIPT, src_path, dst_path])
+        # Emit explicit NOTICE lines into both live UI log and `.marvin_proc.log`.
+        log_cb(f"[marvin] NOTICE: Input '{os.path.basename(src_path)}' is legacy MINC 1 (NetCDF).")
+        log_cb(
+            f"[marvin] NOTICE: Converting temporary copy to MINC 2 (HDF5) via Python (nibabel -> SimpleITK) "
+            f"inside {os.path.basename(sif_path)} (original file is NOT modified)."
+        )
+        # Execute the conversion synchronously before launching the main processing container.
+        conv_res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+        if conv_res.returncode == 0 and os.path.isfile(dst_path) and os.path.getsize(dst_path) > 0:
+            # DEBUG CHECK: `detect_minc_format(dst_path)` should now return "minc2".
+            return {
+                "converted": True,
+                "method": f"python_nibabel_simpleitk ({os.path.basename(sif_path)})",
+                "source_format": "minc1",
+                "target_format": "minc2",
+                "original_input_modified": False,
+                "summary": (
+                    f"Converted legacy MINC 1 (NetCDF) input to temporary MINC 2 (HDF5) via Python "
+                    f"(nibabel -> SimpleITK inside {os.path.basename(sif_path)}); original file untouched; output saved as MINC 2."
+                ),
+            }
+        # Capture only the last diagnostic line to keep logs readable before trying Strategy 3.
+        container_err = (conv_res.stdout or "").strip().splitlines()
+        tail = container_err[-1] if container_err else f"exit {conv_res.returncode}"
+        log_cb(f"[marvin] Note: in-container MINC 1 -> MINC 2 converter unavailable ({tail}); trying host Python.")
+
+    # Strategy 3: Host Python fallback (when `nibabel` and `SimpleITK` exist in the host Python environment).
+    host_res = subprocess.run(
+        [sys.executable, "-c", MINC1_TO_MINC2_PYTHON_SCRIPT, src_path, dst_path],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+    if host_res.returncode == 0 and os.path.isfile(dst_path) and os.path.getsize(dst_path) > 0:
+        log_cb(f"[marvin] NOTICE: Converted legacy MINC 1 (NetCDF) input to temporary MINC 2 (HDF5) via host Python (nibabel -> SimpleITK).")
+        return {
+            "converted": True,
+            "method": "python_nibabel_simpleitk (host)",
+            "source_format": "minc1",
+            "target_format": "minc2",
+            "original_input_modified": False,
+            "summary": "Converted legacy MINC 1 (NetCDF) input to temporary MINC 2 (HDF5) via host Python (nibabel -> SimpleITK); original file untouched; output saved as MINC 2.",
+        }
+
+    # All three strategies failed: raise an actionable error explaining the exact manual `mincconvert -2` command.
+    raise RuntimeError(
+        f"Input '{os.path.basename(src_path)}' is a legacy MINC 1 (NetCDF) file, which SimpleITK cannot open directly, "
+        "and neither `mincconvert` nor `nibabel + SimpleITK` succeeded in converting it to MINC 2. "
+        "Load minc-toolkit (so `mincconvert` is on PATH) or convert once with: mincconvert -2 input.mnc input_v2.mnc"
+    )
+
+
+def find_minc_nifti_bridge() -> Dict[str, Any]:
+    """Detect available host converters for transparent `.mnc <-> .nii.gz` bridging."""
+    mnc2nii_bin = find_minc_binary("mnc2nii")
+    nii2mnc_bin = find_minc_binary("nii2mnc")
+    if mnc2nii_bin and nii2mnc_bin:
+        return {"available": True, "kind": "minc-toolkit", "mnc2nii": mnc2nii_bin, "nii2mnc": nii2mnc_bin}
+    # Fallback: check if current Python interpreter has SimpleITK installed (reads/writes MINC2 and NIfTI).
+    try:
+        probe = subprocess.run(
+            [sys.executable, "-c", "import SimpleITK"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=3.0,
+            check=False,
+        )
+        if probe.returncode == 0:
+            return {"available": True, "kind": "simpleitk", "python": sys.executable}
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return {"available": False, "kind": "none"}
+
+
+def convert_volume_format(src_path: str, dst_path: str, is_label: bool, bridge: Dict[str, Any],
+                          log_cb: Callable[[str], None]) -> None:
+    """Convert `src_path` to `dst_path` (`.mnc` <-> `.nii.gz`) preserving spatial headers and integer labels."""
+    src_lower = src_path.lower()
+    dst_lower = dst_path.lower()
+    src_is_mnc = src_lower.endswith((".mnc", ".mnc.gz"))
+    dst_is_mnc = dst_lower.endswith((".mnc", ".mnc.gz"))
+    log_cb(f"[marvin] Converting volume format ({bridge['kind']}): {os.path.basename(src_path)} -> {os.path.basename(dst_path)}")
+    if bridge["kind"] == "minc-toolkit":
+        if src_is_mnc and not dst_is_mnc:
+            # mnc2nii writes uncompressed .nii cleanly; gzip afterwards if .nii.gz requested.
+            raw_nii = dst_path[:-3] if dst_lower.endswith(".nii.gz") else dst_path
+            cmd = [bridge["mnc2nii"], "-quiet", src_path, raw_nii]
+            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+            if res.returncode != 0 or not os.path.isfile(raw_nii):
+                raise RuntimeError(f"mnc2nii failed (exit {res.returncode}): {(res.stdout or '').strip()}")
+            if dst_lower.endswith(".nii.gz"):
+                import gzip
+                with open(raw_nii, "rb") as f_in, gzip.open(dst_path, "wb") as f_out:
+                    shutil.copyfileobj(f_in, f_out)
+                try:
+                    os.remove(raw_nii)
+                except OSError:
+                    pass
+            return
+        if not src_is_mnc and dst_is_mnc:
+            cmd = [bridge["nii2mnc"], "-quiet"]
+            if is_label:
+                cmd.extend(["-unsigned", "-short"])
+            cmd.extend([src_path, dst_path])
+            res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False)
+            if res.returncode != 0 or not os.path.isfile(dst_path):
+                raise RuntimeError(f"nii2mnc failed (exit {res.returncode}): {(res.stdout or '').strip()}")
+            return
+    if bridge["kind"] == "simpleitk":
+        script = (
+            "import sys, SimpleITK as sitk\n"
+            "img = sitk.ReadImage(sys.argv[1])\n"
+            "if sys.argv[3] == '1':\n"
+            "    img = sitk.Cast(sitk.Round(img), sitk.sitkUInt16)\n"
+            "sitk.WriteImage(img, sys.argv[2])\n"
+        )
+        res = subprocess.run(
+            [bridge["python"], "-c", script, src_path, dst_path, "1" if is_label else "0"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0 or not os.path.isfile(dst_path):
+            raise RuntimeError(f"SimpleITK format conversion failed (exit {res.returncode}): {(res.stdout or '').strip()}")
+        return
+    raise RuntimeError(
+        "MINC <-> NIfTI conversion requires minc-toolkit (mnc2nii/nii2mnc) or SimpleITK on the host."
+    )
+
+
+def deduplicate_bind_mounts(bind_specs: List[str]) -> List[str]:
+    """Deduplicate Apptainer `src:dst:mode` bind mounts by container destination `dst`.
+
+    Why this is required: when an input volume and its output volume live in the same folder
+    (`in_dir == out_dir`, the common default), passing BOTH `--bind /dir:/dir:ro` and
+    `--bind /dir:/dir:rw` causes Apptainer to keep the first read-only mount and reject writes.
+    Whenever the same container destination is requested with both `ro` and `rw`, this helper
+    emits a single `:rw` mount while preserving mount order.
+    """
+    # Map container destination path -> (host_source_path, mode) in insertion order.
+    by_destination: Dict[str, Tuple[str, str]] = {}
+    # Walk every requested bind specification sequentially.
+    for raw_spec in bind_specs:
+        # Split from the right into 3 parts: host source, container destination, and access mode (`ro`/`rw`).
+        parts = raw_spec.rsplit(":", 2)
+        if len(parts) != 3:
+            # Unexpected syntax (e.g. a two-part bind); preserve verbatim keyed by itself.
+            if raw_spec not in by_destination:
+                by_destination[raw_spec] = ("", "")
+            continue
+        host_src, container_dst, access_mode = parts
+        if container_dst not in by_destination:
+            by_destination[container_dst] = (host_src, access_mode)
+        else:
+            prev_src, prev_mode = by_destination[container_dst]
+            # Upgrade `ro` -> `rw` when write access is also requested for the exact same destination.
+            if prev_mode != "rw" and access_mode == "rw":
+                by_destination[container_dst] = (host_src, "rw")
+            else:
+                by_destination[container_dst] = (prev_src, prev_mode)
+    # Rebuild the final ordered list of `--bind` argument strings.
+    merged_specs: List[str] = []
+    for container_dst, (host_src, access_mode) in by_destination.items():
+        if host_src == "" and access_mode == "":
+            merged_specs.append(container_dst)
+        else:
+            merged_specs.append(f"{host_src}:{container_dst}:{access_mode}")
+    # DEBUG CHECK: every destination path appears at most once, and `in_dir == out_dir` yields `:rw`.
+    return merged_specs
+
+
+def build_tool_container_command(
+    tool_spec: Dict[str, Any],
+    runtime: Dict[str, Any],
+    sif_path: str,
+    input_path: str,
+    output_path: str,
+    work_dir: str,
+    params: Dict[str, Any],
+    use_gpu: bool,
+    overwrite: bool,
+) -> Tuple[List[str], Dict[str, Any]]:
+    """Build a safe, fixed `argv` list (`shell=False`) for running `tool_spec` via Apptainer/Singularity.
+
+    Returns `(argv, plan_info)` where `plan_info` records the staged container output path if the tool
+    writes into a structured subfolder (such as GOUHFI or FastSurferVINN) and must be moved afterward.
+    """
+    tool_id = tool_spec["id"]
+    in_dir = os.path.dirname(os.path.realpath(input_path))
+    out_dir = os.path.dirname(os.path.realpath(output_path))
+    real_work_dir = os.path.realpath(work_dir)
+    plan_info: Dict[str, Any] = {
+        "staged_output_path": output_path,
+        "bind_mounts": [],
+        "extra_mounts": [],
+        "extra_outputs": [],
+    }
+
+    # Test mock runtime: delegates straight to the deterministic test script without requiring Apptainer.
+    if runtime["kind"] == "mock":
+        mock_argv = [
+            runtime["path"],
+            "--tool", tool_id,
+            "--sif", sif_path,
+            "--in", input_path,
+            "--out", output_path,
+            "--device", "gpu" if use_gpu else "cpu",
+            "--params-json", json.dumps(params, sort_keys=True),
+        ]
+        if tool_id == "microsam_neun":
+            raw_out = derive_microsam_neun_raw_path(output_path)
+            mock_argv.extend(["--out-raw", raw_out])
+            plan_info["extra_outputs"] = [
+                {"path": raw_out, "name": os.path.basename(raw_out), "role": "labels", "label": "Raw ensemble (binary)"},
+            ]
+            plan_info["primary_label"] = "AIS watershed"
+        return mock_argv, plan_info
+
+    # Base Apptainer / Singularity flags: clean environment, optional --nv GPU passthrough, explicit binds.
+    # Input folder starts `:ro`, output folder `:rw`; skip adding a nested `:ro` bind when `in_dir` already lies
+    # inside `out_dir` (for example a temporary converted `input_minc2.mnc` inside `out_dir/.marvin_proc_work_*`),
+    # so Apptainer never sees a nested `:ro` mount overlaying a `:rw` parent mount.
+    in_inside_out = in_dir == out_dir or in_dir.startswith(out_dir + os.sep)
+    binds: List[str] = [f"{out_dir}:{out_dir}:rw"] if in_inside_out else [f"{in_dir}:{in_dir}:ro", f"{out_dir}:{out_dir}:rw"]
+    # Only bind `work_dir` separately when it is neither equal to nor already nested inside `out_dir`.
+    work_inside_out = real_work_dir == out_dir or real_work_dir.startswith(out_dir + os.sep)
+    if not work_inside_out:
+        binds.append(f"{real_work_dir}:{real_work_dir}:rw")
+    base_prefix = [runtime["path"]]
+
+    def _finish(subcommand: str, extra_binds: List[str], inner_args: List[str]) -> Tuple[List[str], Dict[str, Any]]:
+        all_binds = deduplicate_bind_mounts(list(binds) + list(extra_binds))
+        plan_info["bind_mounts"] = all_binds
+        cmd = list(base_prefix) + [subcommand, "--cleanenv"]
+        if use_gpu:
+            cmd.append("--nv")
+        for bind_spec in all_binds:
+            cmd.extend(["--bind", bind_spec])
+        cmd.append(sif_path)
+        cmd.extend(inner_args)
+        return cmd, plan_info
+
+    if tool_id == "fondue":
+        # Validate the FONDUE architecture name against the 4 known models supported by `fondue_eval_simpleitk_v3.py`.
+        model_name = str(params.get("name", "FONDUE_LT")).strip()
+        if model_name not in ("FONDUE_LT", "FONDUE_A_BN", "FONDUE_B_BN", "FONDUE_LT_X2"):
+            raise ValueError(f"Unsupported FONDUE model name: {model_name!r}")
+        # Parse `--axis` (which `fondue_eval_simpleitk_v3.py` accepts with `nargs='+'`, e.g. `"first third"` -> `["first", "third"]`).
+        axis_raw = str(params.get("axis", "all")).strip().lower() or "all"
+        axis_tokens = axis_raw.split()
+        # Allowlist every axis token strictly so arbitrary flags or paths can never be injected into `argv`.
+        valid_axes = ("first", "second", "third", "all")
+        if not axis_tokens or any(tok not in valid_axes for tok in axis_tokens):
+            raise ValueError(f"Unsupported FONDUE --axis value: {axis_raw!r}")
+        # If `"all"` appears alongside individual axes, normalize to `["all"]` to match FONDUE's own expectation.
+        if "all" in axis_tokens and len(axis_tokens) > 1:
+            axis_tokens = ["all"]
+        # Validate `--batch_size` as an integer in `[1, 64]` (guards GPU VRAM against accidental huge values).
+        try:
+            batch_size = int(params.get("batch_size", 1))
+        except (TypeError, ValueError):
+            raise ValueError(f"FONDUE --batch_size must be an integer between 1 and 64 (got {params.get('batch_size')!r}).")
+        if not (1 <= batch_size <= 64):
+            raise ValueError(f"FONDUE --batch_size must be between 1 and 64 (got {batch_size}).")
+        # Validate `--intensity_range_mode` (`"0"` keep original, `"1"` [0, 100], `"2"` [0, 255]).
+        intensity_mode = str(params.get("intensity_range_mode", "0")).strip()
+        if intensity_mode not in ("0", "1", "2"):
+            raise ValueError(f"Unsupported FONDUE intensity_range_mode: {intensity_mode!r}")
+        # FONDUE expects the literal strings `"True"` or `"False"` for `--robust_rescale_input`.
+        robust_flag = "True" if bool(params.get("robust_rescale_input", True)) else "False"
+        extra_binds: List[str] = []
+        # Assemble the fixed argument vector passed inside `fondue_v1_6.sif` (`*axis_tokens` expands multi-axis cleanly).
+        # DEBUG CHECK: `inner` contains `--axis` followed by 1 or 2 valid axis tokens and `--batch_size <int>`.
+        inner = [
+            "--in_name", input_path,
+            "--out_name", output_path,
+            "--name", model_name,
+            "--axis", *axis_tokens,
+            "--batch_size", str(batch_size),
+            "--intensity_range_mode", intensity_mode,
+            "--robust_rescale_input", robust_flag,
+        ]
+        # Optional local .pt checkpoint (required when selecting an architecture other than embedded FONDUE_LT).
+        ckpt_raw = str(params.get("model_path", "")).strip()
+        if ckpt_raw:
+            ckpt_real = os.path.realpath(os.path.expanduser(ckpt_raw))
+            if not os.path.isfile(ckpt_real):
+                raise ValueError(f"Custom FONDUE checkpoint file not found: {ckpt_real}")
+            if not ckpt_real.lower().endswith(PROC_ALLOWED_CKPT_EXTENSIONS):
+                raise ValueError("Custom FONDUE checkpoint must end with .pt, .pth, .ckpt, .onnx, or .h5.")
+            ckpt_dir = os.path.dirname(ckpt_real)
+            extra_binds.append(f"{ckpt_dir}:{ckpt_dir}:ro")
+            inner.extend(["--model_path", ckpt_real])
+        elif model_name != "FONDUE_LT":
+            raise ValueError(
+                f"FONDUE model {model_name} is not embedded inside fondue_v1_6.sif. "
+                "Select FONDUE_LT (embedded default) or provide the matching local .pt file in Custom weights."
+            )
+        if not use_gpu:
+            inner.append("--no_cuda")
+        return _finish("run", extra_binds, inner)
+
+    if tool_id == "raven":
+        voxel_xyz, vox_err = validate_voxel_size_xyz(params.get("target_voxel_size_xyz", "0.5"))
+        if vox_err is not None or voxel_xyz is None:
+            raise ValueError(vox_err or "Invalid RAVEN target voxel size.")
+        corr_mode = str(params.get("intensity_correction", "local_affine")).strip()
+        if corr_mode not in ("local_affine", "none"):
+            raise ValueError(f"Unsupported RAVEN intensity_correction: {corr_mode!r}")
+        # Scientific invariant (Walter's rule): RAVEN never uses histogram matching.
+        inner = [
+            "--in_name", input_path,
+            "--out_name", output_path,
+            "--target_voxel_size_xyz", voxel_xyz,
+            "--histogram_matching_mode", "none",
+            "--intensity_correction", corr_mode,
+        ]
+        if bool(params.get("save_uncorrected", False)):
+            inner.append("--save_uncorrected")
+        if overwrite:
+            inner.append("--overwrite")
+        if not use_gpu:
+            inner.append("--no_cuda")
+        return _finish("run", [], inner)
+
+    if tool_id == "gouhfi":
+        gouhfi_in = os.path.join(work_dir, "gouhfi_in")
+        gouhfi_out = os.path.join(work_dir, "gouhfi_out")
+        os.makedirs(gouhfi_in, exist_ok=True)
+        os.makedirs(gouhfi_out, exist_ok=True)
+        staged_in = os.path.join(gouhfi_in, "subject_0000.nii.gz")
+        shutil.copy2(input_path, staged_in)
+        weights_dir = str(params.get("weights_dir", "")).strip() or os.path.join(weights_cache_dir(), "gouhfi", "trained_model")
+        weights_real = os.path.realpath(os.path.expanduser(weights_dir))
+        if not os.path.isdir(weights_real):
+            raise ValueError(
+                f"GOUHFI trained_model folder not found at {weights_real}. "
+                f"Download weights from https://zenodo.org/records/15255556 first."
+            )
+        keras_cache = os.path.join(weights_cache_dir(), "gouhfi", "keras_cache")
+        os.makedirs(keras_cache, exist_ok=True)
+        extra_binds = [
+            f"{gouhfi_in}:/input:ro",
+            f"{gouhfi_out}:/output:rw",
+            f"{weights_real}:/opt/gouhfi/trained_model:ro",
+            f"{keras_cache}:/opt/keras-cache:rw",
+        ]
+        plan_info["staged_output_dir"] = gouhfi_out
+        plan_info["staged_output_path"] = ""
+        inner = ["run_gouhfi", "-i", "/input", "-o", "/output"]
+        if not use_gpu:
+            inner.extend(["--device", "cpu"])
+        return _finish("exec", extra_binds, inner)
+
+    if tool_id == "fastsurfervinn":
+        vox_size = str(params.get("vox_size", "min")).strip()
+        if vox_size not in ("min", "0.7", "0.8", "1.0"):
+            raise ValueError(f"Unsupported FastSurferVINN vox_size: {vox_size!r}")
+        try:
+            threads = int(params.get("threads", 4))
+        except (TypeError, ValueError):
+            threads = 4
+        threads = max(1, min(32, threads))
+        fs_sd = os.path.join(work_dir, "fastsurfer_sd")
+        os.makedirs(fs_sd, exist_ok=True)
+        sid = "marvin_subject"
+        expected_seg = os.path.join(fs_sd, sid, "mri", "aparc.DKTatlas+aseg.deep.mgz")
+        plan_info["staged_output_path"] = expected_seg
+        plan_info["staged_output_dir"] = os.path.join(fs_sd, sid, "mri")
+        # Licensing invariant: ALWAYS pass --seg_only so only Apache-2.0 FastSurferVINN runs (no license file needed).
+        inner = [
+            "/fastsurfer/run_fastsurfer.sh",
+            "--t1", input_path,
+            "--sid", sid,
+            "--sd", fs_sd,
+            "--seg_only",
+            "--vox_size", vox_size,
+            "--threads", str(threads),
+            "--device", "cuda" if use_gpu else "cpu",
+        ]
+        return _finish("exec", [], inner)
+
+    if tool_id == "synthseg":
+        try:
+            threads = int(params.get("threads", 4))
+        except (TypeError, ValueError):
+            threads = 4
+        threads = max(1, min(32, threads))
+        inner = [
+            "python3", "/opt/SynthSeg/scripts/commands/SynthSeg_predict.py",
+            "--i", input_path,
+            "--o", output_path,
+            "--threads", str(threads),
+        ]
+        if bool(params.get("robust", True)):
+            inner.append("--robust")
+        if bool(params.get("parc", True)):
+            inner.append("--parc")
+        if bool(params.get("fast", False)):
+            inner.append("--fast")
+        if not use_gpu:
+            inner.append("--cpu")
+        return _finish("exec", [], inner)
+
+    if tool_id == "bison":
+        mode = str(params.get("mode", "t1w")).strip()
+        if mode not in ("t1w", "t1w_wmh"):
+            raise ValueError(f"Unsupported BISON mode: {mode!r}")
+        inner = ["--in_name", input_path, "--out_name", output_path, "--mode", mode]
+        if not use_gpu:
+            inner.append("--no_cuda")
+        return _finish("run", [], inner)
+
+    if tool_id == "microsam":
+        # Validate native microSAM parameters (`model_type`, `plane_mode`, `scale`, optional single `.pt`).
+        model_type = str(params.get("model_type", "vit_b_lm")).strip()
+        if model_type not in ("vit_b_lm", "vit_l_lm", "vit_t_lm"):
+            raise ValueError(f"Unsupported microSAM model_type: {model_type!r}")
+        plane_mode = str(params.get("plane_mode", "middle")).strip()
+        if plane_mode not in ("middle", "all_planes"):
+            raise ValueError(f"Unsupported microSAM plane_mode: {plane_mode!r}")
+        try:
+            scale_val = float(params.get("scale", 0.5))
+        except (TypeError, ValueError):
+            raise ValueError("microSAM scale must be a number between 0.1 and 2.0.")
+        if not (0.1 <= scale_val <= 2.0):
+            raise ValueError(f"microSAM scale must be between 0.1 and 2.0 (got {scale_val}).")
+        # Mount a persistent local cache directory so released public micro-sam weights persist across `--cleanenv` runs.
+        ms_cache_dir = os.path.realpath(os.path.join(weights_cache_dir(), "microsam"))
+        os.makedirs(ms_cache_dir, exist_ok=True)
+        extra_binds: List[str] = [f"{ms_cache_dir}:{ms_cache_dir}:rw"]
+        inner = [
+            "--in_name", input_path,
+            "--out_name", output_path,
+            "--model_type", model_type,
+            "--plane_mode", plane_mode,
+            "--scale", f"{scale_val:g}",
+            "--cache_dir", ms_cache_dir,
+            "--device", "cuda" if use_gpu else "cpu",
+        ]
+        if overwrite:
+            inner.append("--overwrite")
+        ckpt_raw = str(params.get("checkpoint_path", "")).strip()
+        if ckpt_raw:
+            ckpt_real = os.path.realpath(os.path.expanduser(ckpt_raw))
+            if not os.path.isfile(ckpt_real):
+                raise ValueError(f"Custom microSAM checkpoint file not found: {ckpt_real}")
+            if not ckpt_real.lower().endswith(PROC_ALLOWED_CKPT_EXTENSIONS):
+                raise ValueError("Custom checkpoint must end with .pt, .pth, .ckpt, .onnx, or .h5.")
+            ckpt_dir = os.path.dirname(ckpt_real)
+            extra_binds.append(f"{ckpt_dir}:{ckpt_dir}:ro")
+            inner.extend(["--checkpoint", ckpt_real])
+        return _finish("run", extra_binds, inner)
+
+    if tool_id == "microsam_neun":
+        # Validate 5-fold fine-tuned NeuN microSAM parameters (`plane_mode`, `scale`, `foreground_threshold`).
+        plane_mode = str(params.get("plane_mode", "middle")).strip()
+        if plane_mode not in ("middle", "all_planes"):
+            raise ValueError(f"Unsupported microSAM_neun plane_mode: {plane_mode!r}")
+        try:
+            scale_val = float(params.get("scale", 0.5))
+        except (TypeError, ValueError):
+            raise ValueError("microSAM_neun scale must be a number between 0.1 and 2.0.")
+        if not (0.1 <= scale_val <= 2.0):
+            raise ValueError(f"microSAM_neun scale must be between 0.1 and 2.0 (got {scale_val}).")
+        try:
+            fg_thresh = float(params.get("foreground_threshold", 0.5))
+        except (TypeError, ValueError):
+            raise ValueError("microSAM_neun foreground_threshold must be a number between 0.05 and 0.95.")
+        if not (0.05 <= fg_thresh <= 0.95):
+            raise ValueError(f"microSAM_neun foreground_threshold must be between 0.05 and 0.95 (got {fg_thresh}).")
+
+        # Derive companion binary raw-ensemble output path right beside the AIS watershed output path.
+        raw_out_path = derive_microsam_neun_raw_path(output_path)
+        plan_info["extra_outputs"] = [
+            {
+                "path": raw_out_path,
+                "name": os.path.basename(raw_out_path),
+                "role": "labels",
+                "label": "Raw ensemble (binary)",
+            }
+        ]
+        plan_info["primary_label"] = "AIS watershed"
+
+        # Resolve fold checkpoints from either UI `folds_dir` or private `~/.config/marvin/tools.json`.
+        extra_binds = []
+        folds_dir_raw = str(params.get("folds_dir", "")).strip()
+        cfg_entry = load_tools_config().get("tools", {}).get("microsam_neun", {})
+        if not folds_dir_raw:
+            folds_dir_raw = str(cfg_entry.get("weights_dir", "")).strip()
+        explicit_ckpts = params.get("checkpoints")
+        if not explicit_ckpts and not folds_dir_raw:
+            explicit_ckpts = cfg_entry.get("checkpoints")
+
+        inner = [
+            "--in_name", input_path,
+            "--out_name", output_path,
+            "--out_raw_name", raw_out_path,
+            "--model_type", "vit_b_lm",
+            "--plane_mode", plane_mode,
+            "--scale", f"{scale_val:g}",
+            "--tile_size", "768",
+            "--halo", "128",
+            "--foreground_threshold", f"{fg_thresh:g}",
+            "--device", "cuda" if use_gpu else "cpu",
+        ]
+        if overwrite:
+            inner.append("--overwrite")
+
+        if folds_dir_raw:
+            real_folds_dir = os.path.realpath(os.path.expanduser(folds_dir_raw))
+            if not os.path.isdir(real_folds_dir):
+                raise ValueError(f"microSAM_neun 5-fold checkpoints folder not found: {real_folds_dir}")
+            extra_binds.append(f"{real_folds_dir}:{real_folds_dir}:ro")
+            inner.extend(["--folds_dir", real_folds_dir])
+        elif isinstance(explicit_ckpts, list) and len(explicit_ckpts) >= 1:
+            resolved_ckpts: List[str] = []
+            for raw_item in explicit_ckpts:
+                cpath = os.path.realpath(os.path.expanduser(str(raw_item).strip()))
+                if not os.path.isfile(cpath):
+                    raise ValueError(f"Configured microSAM_neun fold checkpoint not found: {cpath}")
+                if not cpath.lower().endswith(PROC_ALLOWED_CKPT_EXTENSIONS):
+                    raise ValueError(f"Configured microSAM_neun checkpoint must end with .pt/.pth/.ckpt: {cpath}")
+                cdir = os.path.dirname(cpath)
+                extra_binds.append(f"{cdir}:{cdir}:ro")
+                resolved_ckpts.append(cpath)
+            inner.append("--checkpoints")
+            inner.extend(resolved_ckpts)
+        else:
+            raise ValueError(
+                "microSAM_neun requires your local 5-fold fine-tuned checkpoints: choose the 5-fold checkpoints "
+                "folder in the UI or configure `tools.microsam_neun.checkpoints` in ~/.config/marvin/tools.json."
+            )
+        return _finish("run", extra_binds, inner)
+
+    raise ValueError(f"Unknown processing tool: {tool_id!r}")
+
+
+class ProcessingJob:
+    """State of one background deep-learning container execution managed by `ProcessingManager`."""
+
+    def __init__(self, job_id: str, tool_spec: Dict[str, Any], input_path: str, output_path: str,
+                 use_gpu: bool, sif_path: str, params: Dict[str, Any]) -> None:
+        self.job_id = job_id
+        self.tool_id = tool_spec["id"]
+        self.tool_name = tool_spec["name"]
+        self.output_role = tool_spec["output_role"]
+        self.tool_spec = tool_spec
+        self.input_path = input_path
+        self.output_path = output_path
+        # Multi-output list (`outputs[0]` is primary unless extra companion outputs are ordered first for stacking).
+        self.outputs: List[Dict[str, Any]] = [
+            {
+                "index": 0,
+                "path": output_path,
+                "name": os.path.basename(output_path),
+                "role": self.output_role,
+                "label": "",
+            }
+        ]
+        self.use_gpu = use_gpu
+        self.sif_path = sif_path
+        self.params = dict(params)
+        self.status = "queued"  # queued | running | done | failed | cancelled
+        self.exit_code: Optional[int] = None
+        self.error: str = ""
+        self.argv: List[str] = []
+        self.started_at: float = time.monotonic()
+        self.ended_at: Optional[float] = None
+        self.started_utc: str = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        self.ended_utc: str = ""
+        self.log_lines: List[str] = []
+        self.notices: List[str] = []
+        self.minc1_conversion: Optional[Dict[str, Any]] = None
+        self.log_path: str = ""
+        self.provenance_path: str = ""
+        self.process: Optional[subprocess.Popen] = None
+        self.cancel_requested: bool = False
+        self.lock = threading.Lock()
+
+    def append_log(self, line: str) -> None:
+        """Append one stripped terminal line to the bounded in-memory log buffer."""
+        clean = line.rstrip("\r\n")
+        with self.lock:
+            self.log_lines.append(clean)
+            if len(self.log_lines) > MAX_PROC_LOG_LINES:
+                self.log_lines = self.log_lines[-MAX_PROC_LOG_LINES:]
+
+    def snapshot(self, offset: int = 0) -> Dict[str, Any]:
+        """Return a JSON-serializable snapshot of job progress and incremental log lines from `offset`."""
+        with self.lock:
+            end_time = self.ended_at if self.ended_at is not None else time.monotonic()
+            elapsed = max(0.0, end_time - self.started_at)
+            safe_offset = max(0, min(offset, len(self.log_lines)))
+            return {
+                "ok": True,
+                "job_id": self.job_id,
+                "tool_id": self.tool_id,
+                "tool_name": self.tool_name,
+                "output_role": self.output_role,
+                "status": self.status,
+                "exit_code": self.exit_code,
+                "error": self.error,
+                "input_path": self.input_path,
+                "output_path": self.output_path,
+                "output_name": os.path.basename(self.output_path),
+                "outputs": [dict(item) for item in self.outputs],
+                "use_gpu": self.use_gpu,
+                "sif_path": self.sif_path,
+                "elapsed_seconds": round(elapsed, 2),
+                "started_utc": self.started_utc,
+                "ended_utc": self.ended_utc,
+                "log_offset": safe_offset,
+                "log_next_offset": len(self.log_lines),
+                "log_lines": self.log_lines[safe_offset:],
+                "notices": list(self.notices),
+                "minc1_conversion": self.minc1_conversion,
+                "log_path": self.log_path,
+                "provenance_path": self.provenance_path,
+                "citations": self.tool_spec.get("citations", []),
+                "license": self.tool_spec.get("license", ""),
+                "authors": self.tool_spec.get("authors", ""),
+            }
+
+
+class ProcessingManager:
+    """Thread-safe coordinator for MARVIN 1.6 background container runs (at most one active job)."""
+
+    def __init__(self, state: LauncherState) -> None:
+        self.state = state
+        self.lock = threading.Lock()
+        self.active_job_id: Optional[str] = None
+        self.last_job_id: Optional[str] = None
+        self.jobs: Dict[str, ProcessingJob] = {}
+        self.job_order: List[str] = []
+
+    def get_active_job(self) -> Optional[ProcessingJob]:
+        with self.lock:
+            if self.active_job_id is None:
+                return None
+            return self.jobs.get(self.active_job_id)
+
+    def get_latest_job(self) -> Optional[ProcessingJob]:
+        """Return the currently active job, or the most recently finished job (for post-reconnect auto-open)."""
+        with self.lock:
+            jid = self.active_job_id or self.last_job_id
+            if jid is None:
+                return None
+            return self.jobs.get(jid)
+
+    def get_job(self, job_id: str) -> Optional[ProcessingJob]:
+        with self.lock:
+            return self.jobs.get(job_id)
+
+    def start_job(
+        self,
+        tool_spec: Dict[str, Any],
+        runtime: Dict[str, Any],
+        sif_path: str,
+        input_path: str,
+        output_path: str,
+        use_gpu: bool,
+        overwrite: bool,
+        params: Dict[str, Any],
+    ) -> ProcessingJob:
+        """Reserve the single active job slot and launch the container in a daemon worker thread."""
+        with self.lock:
+            if self.active_job_id is not None:
+                current = self.jobs.get(self.active_job_id)
+                if current is not None and current.status in ("queued", "running"):
+                    raise RuntimeError(f"Another processing job is already running ({current.job_id}: {current.tool_name}).")
+            job_id = f"proc_{secrets.token_hex(6)}"
+            job = ProcessingJob(job_id, tool_spec, input_path, output_path, use_gpu, sif_path, params)
+            self.jobs[job_id] = job
+            self.job_order.append(job_id)
+            if len(self.job_order) > 30:
+                oldest = self.job_order.pop(0)
+                if oldest != job_id:
+                    self.jobs.pop(oldest, None)
+            self.active_job_id = job_id
+            self.last_job_id = job_id
+
+        worker = threading.Thread(
+            target=self._run_worker,
+            args=(job, runtime, overwrite),
+            daemon=True,
+        )
+        worker.start()
+        return job
+
+    def _run_worker(self, job: ProcessingJob, runtime: Dict[str, Any], overwrite: bool) -> None:
+        """Background thread: prepare optional MINC bridge, run container, verify output, write provenance."""
+        out_dir = os.path.dirname(os.path.realpath(job.output_path))
+        out_stem, out_ext = split_neuro_stem_and_ext(os.path.basename(job.output_path))
+        log_path = os.path.join(out_dir, f"{out_stem}.marvin_proc.log")
+        job.log_path = log_path
+        work_dir = tempfile.mkdtemp(prefix=".marvin_proc_work_", dir=out_dir)
+        if os.name == "posix":
+            try:
+                os.chmod(work_dir, 0o700)
+            except OSError:
+                pass
+
+        log_handle = None
+        try:
+            log_handle = open(log_path, mode="w", encoding="utf-8")
+            if os.name == "posix":
+                try:
+                    os.chmod(log_path, 0o600)
+                except OSError:
+                    pass
+
+            def emit(text: str) -> None:
+                job.append_log(text)
+                if log_handle is not None:
+                    log_handle.write(text + "\n")
+                    log_handle.flush()
+
+            with job.lock:
+                job.status = "running"
+
+            emit(f"[marvin] Starting {job.tool_name} ({job.job_id})")
+            emit(f"[marvin] Input:  {job.input_path}")
+            emit(f"[marvin] Output: {job.output_path}")
+            emit(f"[marvin] Device: {'GPU (--nv)' if job.use_gpu else 'CPU'}")
+            emit(f"[marvin] Image:  {job.sif_path}")
+
+            # Optional transparent MINC <-> NIfTI bridge when a NIfTI-only tool receives a .mnc input.
+            effective_input = job.input_path
+            effective_output = job.output_path
+            need_in_bridge = False
+            need_out_bridge = False
+            bridge_info: Optional[Dict[str, Any]] = None
+            in_is_mnc = job.input_path.lower().endswith((".mnc", ".mnc.gz"))
+            out_is_mnc = job.output_path.lower().endswith((".mnc", ".mnc.gz"))
+            native_exts = tuple(e.lower() for e in job.tool_spec.get("native_extensions", []))
+            # Detect legacy MINC 1 (NetCDF) inputs before invoking SimpleITK-based containers (which require MINC 2 HDF5).
+            if runtime["kind"] != "mock" and in_is_mnc and job.tool_id in ("fondue", "raven", "microsam", "microsam_neun"):
+                if detect_minc_format(effective_input) == "minc1":
+                    converted_mnc2 = os.path.join(work_dir, "input_minc2.mnc")
+                    conv_info = convert_minc1_to_minc2(
+                        src_path=effective_input,
+                        dst_path=converted_mnc2,
+                        runtime=runtime,
+                        sif_path=job.sif_path,
+                        log_cb=emit,
+                    )
+                    effective_input = converted_mnc2
+                    with job.lock:
+                        job.minc1_conversion = conv_info
+                        job.notices.append(conv_info["summary"])
+            if runtime["kind"] != "mock" and job.tool_spec.get("minc_bridge_supported"):
+                if in_is_mnc and ".mnc" not in native_exts:
+                    need_in_bridge = True
+                if out_is_mnc and ".mnc" not in native_exts:
+                    need_out_bridge = True
+                if need_in_bridge or need_out_bridge:
+                    bridge_info = find_minc_nifti_bridge()
+                    if not bridge_info["available"]:
+                        raise RuntimeError(
+                            f"{job.tool_name} requires NIfTI input/output, and neither minc-toolkit (mnc2nii/nii2mnc) "
+                            f"nor SimpleITK was found on this computer to bridge .mnc files."
+                        )
+                    if need_in_bridge:
+                        effective_input = os.path.join(work_dir, "bridged_input.nii.gz")
+                        convert_volume_format(job.input_path, effective_input, is_label=False, bridge=bridge_info, log_cb=emit)
+                    if need_out_bridge:
+                        effective_output = os.path.join(work_dir, "bridged_output.nii.gz")
+
+            argv, plan_info = build_tool_container_command(
+                tool_spec=job.tool_spec,
+                runtime=runtime,
+                sif_path=job.sif_path,
+                input_path=effective_input,
+                output_path=effective_output,
+                work_dir=work_dir,
+                params=job.params,
+                use_gpu=job.use_gpu,
+                overwrite=overwrite,
+            )
+            with job.lock:
+                job.argv = list(argv)
+            emit("[marvin] Command: " + " ".join(shlex.quote(tok) for tok in argv))
+
+            # Launch in its own POSIX session so cancellation cleanly terminates container child processes.
+            proc = subprocess.Popen(
+                argv,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+                start_new_session=(os.name == "posix"),
+            )
+            with job.lock:
+                job.process = proc
+
+            if proc.stdout is not None:
+                for raw_line in proc.stdout:
+                    emit(raw_line.rstrip("\r\n"))
+            exit_code = proc.wait()
+
+            with job.lock:
+                was_cancelled = job.cancel_requested
+                job.exit_code = exit_code
+
+            if was_cancelled:
+                emit("[marvin] Job cancelled by user.")
+                with job.lock:
+                    job.status = "cancelled"
+                    job.error = "Cancelled by user."
+                    job.ended_at = time.monotonic()
+                    job.ended_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+                return
+
+            if exit_code != 0:
+                raise RuntimeError(f"{job.tool_name} exited with status {exit_code}. See log for details.")
+
+            # Resolve staged output (e.g. GOUHFI /output/*.nii.gz or FastSurferVINN aparc.DKTatlas+aseg.deep.mgz).
+            staged_path = plan_info.get("staged_output_path") or ""
+            if not staged_path and plan_info.get("staged_output_dir"):
+                sdir = plan_info["staged_output_dir"]
+                found_candidates = [
+                    os.path.join(sdir, f) for f in sorted(os.listdir(sdir))
+                    if f.lower().endswith(PROC_ALLOWED_VOLUME_EXTENSIONS) and os.path.isfile(os.path.join(sdir, f))
+                ]
+                if not found_candidates:
+                    raise RuntimeError(f"{job.tool_name} finished with exit 0 but produced no output volume in {sdir}.")
+                staged_path = found_candidates[0]
+
+            if staged_path and os.path.realpath(staged_path) != os.path.realpath(effective_output):
+                if not os.path.isfile(staged_path):
+                    raise RuntimeError(f"Expected output file was not created: {staged_path}")
+                # Convert or move staged output into effective_output.
+                if staged_path.lower().endswith(".mgz") and effective_output.lower().endswith((".nii", ".nii.gz")):
+                    if bridge_info is None:
+                        bridge_info = find_minc_nifti_bridge()
+                    if bridge_info["available"]:
+                        convert_volume_format(staged_path, effective_output, is_label=(job.output_role == "labels"),
+                                              bridge=bridge_info, log_cb=emit)
+                    else:
+                        shutil.copy2(staged_path, effective_output)
+                else:
+                    shutil.copy2(staged_path, effective_output)
+
+            if need_out_bridge and bridge_info is not None:
+                convert_volume_format(
+                    effective_output,
+                    job.output_path,
+                    is_label=(job.output_role == "labels"),
+                    bridge=bridge_info,
+                    log_cb=emit,
+                )
+
+            if not os.path.isfile(job.output_path) or os.path.getsize(job.output_path) <= 0:
+                raise RuntimeError(f"Output file is missing or empty after run: {job.output_path}")
+
+            # Assemble all verified outputs (single output for most tools; raw binary + AIS watershed for microSAM_neun).
+            extra_outputs = list(plan_info.get("extra_outputs") or [])
+            primary_label = str(plan_info.get("primary_label") or "")
+            final_outputs: List[Dict[str, Any]] = []
+            # Order companion raw mask before AIS watershed so MARVIN stacks AIS instance labels clearly on top.
+            for item in extra_outputs:
+                extra_path = str(item.get("path", "")).strip()
+                if not extra_path or not os.path.isfile(extra_path) or os.path.getsize(extra_path) <= 0:
+                    raise RuntimeError(f"Expected companion output file is missing or empty after run: {extra_path}")
+                final_outputs.append({
+                    "index": len(final_outputs),
+                    "path": extra_path,
+                    "name": os.path.basename(extra_path),
+                    "role": str(item.get("role") or job.output_role),
+                    "label": str(item.get("label") or ""),
+                    "bytes": os.path.getsize(extra_path),
+                })
+            final_outputs.append({
+                "index": len(final_outputs),
+                "path": job.output_path,
+                "name": os.path.basename(job.output_path),
+                "role": job.output_role,
+                "label": primary_label,
+                "bytes": os.path.getsize(job.output_path),
+            })
+
+            if os.name == "posix":
+                for out_entry in final_outputs:
+                    try:
+                        os.chmod(out_entry["path"], 0o600)
+                    except OSError:
+                        pass
+
+            with job.lock:
+                job.outputs = final_outputs
+
+            # Write structured provenance + citation sidecar (.marvin_proc.json, mode 600).
+            ended_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            ended_at = time.monotonic()
+            sif_stat = None
+            try:
+                st = os.stat(job.sif_path)
+                sif_stat = {"size_bytes": st.st_size, "mtime_ns": st.st_mtime_ns}
+            except OSError:
+                sif_stat = None
+            provenance_doc = {
+                "schema": "marvin-processing-provenance-v1",
+                "marvin_version": MARVIN_VERSION,
+                "job_id": job.job_id,
+                "tool_id": job.tool_id,
+                "tool_name": job.tool_name,
+                "output_role": job.output_role,
+                "input_path": job.input_path,
+                "output_path": job.output_path,
+                "output_bytes": os.path.getsize(job.output_path),
+                "outputs": final_outputs,
+                "container_path": job.sif_path,
+                "container_stat": sif_stat,
+                "runtime": runtime,
+                "device": "gpu" if job.use_gpu else "cpu",
+                "params": job.params,
+                "argv": job.argv,
+                "notices": list(job.notices),
+                "minc1_conversion": job.minc1_conversion,
+                "started_utc": job.started_utc,
+                "ended_utc": ended_utc,
+                "elapsed_seconds": round(max(0.0, ended_at - job.started_at), 2),
+                "authors": job.tool_spec.get("authors", ""),
+                "license": job.tool_spec.get("license", ""),
+                "license_url": job.tool_spec.get("license_url", ""),
+                "citations": job.tool_spec.get("citations", []),
+            }
+            prov_path = f"{job.output_path}.marvin_proc.json"
+            tmp_prov = f"{prov_path}.tmp.{os.getpid()}"
+            with open(tmp_prov, mode="w", encoding="utf-8") as prov_file:
+                json.dump(provenance_doc, prov_file, indent=2, ensure_ascii=False)
+                prov_file.write("\n")
+                prov_file.flush()
+                os.fsync(prov_file.fileno())
+            if os.name == "posix":
+                try:
+                    os.chmod(tmp_prov, 0o600)
+                except OSError:
+                    pass
+            os.replace(tmp_prov, prov_path)
+
+            # Register EVERY verified output so MARVIN can fetch them immediately via /api/proc/output or /api/path.
+            with self.state.proc_outputs_lock:
+                for out_entry in final_outputs:
+                    real_out = os.path.realpath(out_entry["path"])
+                    self.state.proc_outputs_by_real_path[path_comparison_key(real_out, self.state.wsl)] = real_out
+
+            emit(f"[marvin] Done in {ended_at - job.started_at:.1f} s. Output: {job.output_path}")
+            for out_entry in extra_outputs:
+                emit(f"[marvin] Companion output ({out_entry.get('label', 'extra')}): {out_entry['path']}")
+            emit(f"[marvin] Provenance sidecar: {prov_path}")
+            with job.lock:
+                job.provenance_path = prov_path
+                job.status = "done"
+                job.ended_at = ended_at
+                job.ended_utc = ended_utc
+        except Exception as exc:
+            err_msg = str(exc) or exc.__class__.__name__
+            job.append_log(f"[marvin] ERROR: {err_msg}")
+            if log_handle is not None:
+                try:
+                    log_handle.write(f"[marvin] ERROR: {err_msg}\n")
+                    log_handle.flush()
+                except OSError:
+                    pass
+            with job.lock:
+                if job.status != "cancelled":
+                    job.status = "failed"
+                    job.error = err_msg
+                job.ended_at = time.monotonic()
+                job.ended_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        finally:
+            if log_handle is not None:
+                try:
+                    log_handle.close()
+                except OSError:
+                    pass
+            shutil.rmtree(work_dir, ignore_errors=True)
+            with self.lock:
+                if self.active_job_id == job.job_id:
+                    self.active_job_id = None
+
+    def cancel_job(self, job_id: str) -> Tuple[bool, str]:
+        """Request clean termination of a running job (`SIGTERM` to its process group, then `SIGKILL`)."""
+        job = self.get_job(job_id)
+        if job is None:
+            return False, "Unknown job id."
+        with job.lock:
+            if job.status not in ("queued", "running"):
+                return False, f"Job is already {job.status}."
+            job.cancel_requested = True
+            proc = job.process
+        if proc is not None and proc.poll() is None:
+            try:
+                if os.name == "posix":
+                    os.killpg(os.getpgid(proc.pid), signal.SIGTERM)
+                else:
+                    proc.terminate()
+            except OSError:
+                pass
+            # Brief grace period in background so HTTP cancel returns promptly.
+            def _escalate() -> None:
+                try:
+                    proc.wait(timeout=3.0)
+                except subprocess.TimeoutExpired:
+                    try:
+                        if os.name == "posix":
+                            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+                        else:
+                            proc.kill()
+                    except OSError:
+                        pass
+            threading.Thread(target=_escalate, daemon=True).start()
+        return True, "Cancellation signal sent."
+
+    def shutdown(self) -> None:
+        """Cancel any active container job cleanly when the MARVIN launcher exits."""
+        active = self.get_active_job()
+        if active is not None:
+            self.cancel_job(active.job_id)
+
+
+def get_processing_manager(state: LauncherState) -> ProcessingManager:
+    """Return (creating lazily if needed) the `ProcessingManager` attached to `state`."""
+    if state.proc_manager is None:
+        state.proc_manager = ProcessingManager(state)
+    return state.proc_manager
+
+
+def read_json_post_body(
+    lowered_headers: Dict[str, str],
+    read_body: Optional[Callable[[int], bytes]],
+    max_bytes: int = MAX_PROC_REQUEST_BYTES,
+) -> Tuple[Optional[Dict[str, Any]], Optional[Tuple[int, List[Tuple[str, str]], List[bytes]]]]:
+    """Read and parse a size-bounded JSON object from a POST request body."""
+    if read_body is None:
+        return None, json_status_response(400, {"ok": False, "error": "Missing request body reader."})
+    raw_len = lowered_headers.get("content-length")
+    if raw_len is None or not is_ascii_decimal(raw_len.strip()):
+        return None, json_status_response(411, {"ok": False, "error": "Content-Length header is required."})
+    byte_count = int(raw_len.strip())
+    if byte_count > max_bytes:
+        return None, json_status_response(413, {"ok": False, "error": f"Request body exceeds {max_bytes} bytes."})
+    raw_bytes = read_body(byte_count) if byte_count > 0 else b"{}"
+    try:
+        parsed = json.loads(raw_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, ValueError):
+        return None, json_status_response(400, {"ok": False, "error": "Request body must be valid UTF-8 JSON."})
+    if not isinstance(parsed, dict):
+        return None, json_status_response(400, {"ok": False, "error": "JSON body must be an object."})
+    return parsed, None
+
+
+def proc_default_output_dir(state: LauncherState) -> str:
+    """Choose a sensible writable default output folder (first opened file's folder, else working dir or $HOME)."""
+    # Prefer the parent folder of the first opened file so outputs sit beside the scan by default.
+    for served in state.files:
+        parent = os.path.dirname(served.real_path)
+        if parent and os.path.isdir(parent):
+            return parent
+    # Otherwise prefer the first configured --root folder.
+    for root in state.roots:
+        if root.real_path and os.path.isdir(root.real_path):
+            return root.real_path
+    # Fall back to the launcher's working directory (useful when opening MARVIN with no args and dragging a file).
+    if state.proc_working_dir and os.path.isdir(state.proc_working_dir):
+        return os.path.realpath(state.proc_working_dir)
+    return os.path.realpath(os.path.expanduser("~"))
+
+
+def proc_status_response(state: LauncherState) -> Tuple[int, List[Tuple[str, str]], List[bytes]]:
+    """MARVIN 1.6: answer GET /api/proc/status?key=... with runtime, GPU, search dirs, and active job info."""
+    runtime = detect_container_runtime()
+    gpus = detect_nvidia_gpus()
+    config = load_tools_config()
+    search_dirs = collect_tool_search_dirs(state.proc_tools_dirs, config)
+    manager = get_processing_manager(state)
+    active = manager.get_active_job()
+    latest = manager.get_latest_job()
+    bridge = find_minc_nifti_bridge()
+    return json_response({
+        "ok": True,
+        "enabled": bool(state.allow_processing),
+        "strict_roots": bool(state.strict_roots),
+        "default_output_dir": proc_default_output_dir(state),
+        "runtime": runtime,
+        "gpus": gpus,
+        "gpu_available": len(gpus) > 0,
+        "cpu_count": os.cpu_count() or 1,
+        "cache_dir": tools_cache_dir(),
+        "config_path": tools_config_path(),
+        "search_dirs": search_dirs,
+        "minc_bridge": bridge,
+        "minc1_converter": bool(find_minc_binary("mincconvert")),
+        "active_job": active.snapshot(0) if active is not None else None,
+        "latest_job": latest.snapshot(0) if latest is not None else None,
+    })
+
+
+def proc_tools_response(state: LauncherState) -> Tuple[int, List[Tuple[str, str]], List[bytes]]:
+    """MARVIN 1.6: answer GET /api/proc/tools?key=... with the resolved 7-tool hybrid catalog."""
+    config = load_tools_config()
+    search_dirs = collect_tool_search_dirs(state.proc_tools_dirs, config)
+    tools = [resolve_tool_descriptor(spec, config, search_dirs) for spec in PROCESSING_TOOLS_CATALOG]
+    return json_response({
+        "ok": True,
+        "search_dirs": search_dirs,
+        "config_path": tools_config_path(),
+        "tools": tools,
+    })
+
+
+def proc_browse_allowed_roots(state: LauncherState) -> List[str]:
+    """Quick-jump starting directories shown in the Processing Tools inline workstation browser."""
+    config = load_tools_config()
+    search_dirs = collect_tool_search_dirs(state.proc_tools_dirs, config)
+    base_roots = allowed_browse_roots(state)
+    extra_quick: List[str] = []
+    if not state.strict_roots:
+        if state.proc_working_dir:
+            extra_quick.append(state.proc_working_dir)
+        extra_quick.append(os.path.expanduser("~"))
+    merged: List[str] = []
+    seen: set = set()
+    for folder in base_roots + search_dirs + extra_quick:
+        if not folder:
+            continue
+        real_dir = os.path.realpath(folder)
+        key = path_comparison_key(real_dir, state.wsl)
+        if key not in seen and os.path.isdir(real_dir):
+            seen.add(key)
+            merged.append(real_dir)
+    return merged
+
+
+def proc_dir_is_allowed_for_browse(state: LauncherState, real_dir: str) -> bool:
+    """Return True when `real_dir` may be browsed in Processing Tools.
+
+    In normal local workstation mode (`strict_roots=False`), any existing directory on the user's
+    computer is browsable so Walter can choose any output folder, `.sif` container, or `.pt` weights
+    without restarting MARVIN with `--root`. When `--strict-roots` is set, browsing stays strictly
+    inside configured `--root`, opened-file parent folders, and configured tool directories.
+    """
+    if not os.path.isdir(real_dir):
+        return False
+    if not state.strict_roots:
+        return True
+    if save_folder_is_allowed(state, real_dir):
+        return True
+    for root_dir in proc_browse_allowed_roots(state):
+        if path_comparison_key(real_dir, state.wsl) == path_comparison_key(root_dir, state.wsl):
+            return True
+        if is_inside_folder(real_dir, root_dir, state.wsl):
+            return True
+    return False
+
+
+def proc_stage_input_response(
+    state: LauncherState,
+    query: Dict[str, List[str]],
+    lowered_headers: Dict[str, str],
+    read_body: Optional[Callable[[int], bytes]],
+) -> Tuple[int, List[Tuple[str, str]], List[bytes]]:
+    """MARVIN 1.6: answer POST /api/proc/stage_input?name=<filename>&key=...
+
+    Stages a browser-dropped (or file-picker) volume that has no browser-exposed host disk path into
+    a private mode-700 session folder on the workstation so local Apptainer containers can read it.
+    Streams the upload in 1 MiB chunks (`CHUNK_SIZE_BYTES`), writes mode-600 permissions, registers
+    the staged file in `state.proc_outputs_by_real_path`, and cleans up the folder when MARVIN exits.
+    """
+    raw_name = (first_query_value(query, "name") or "").strip()
+    name_err = validate_proc_output_filename(raw_name)
+    if name_err is not None:
+        return json_status_response(400, {"ok": False, "error": f"Invalid dropped filename: {name_err}"})
+    length_text = (lowered_headers.get("content-length") or "").strip()
+    if not is_ascii_decimal(length_text):
+        return json_status_response(411, {"ok": False, "error": "Content-Length header is required."})
+    byte_count = int(length_text)
+    if byte_count <= 0:
+        return json_status_response(400, {"ok": False, "error": "Dropped file payload is empty."})
+    if byte_count > MAX_PROC_STAGE_BYTES:
+        return json_status_response(413, {"ok": False, "error": f"Dropped file exceeds {MAX_PROC_STAGE_BYTES} byte limit."})
+    if read_body is None:
+        return json_status_response(400, {"ok": False, "error": "Request body reader is missing."})
+
+    # Lazily create one private mode-700 staging folder per launcher session.
+    with state.proc_staging_lock:
+        if state.proc_staging_dir is None or not os.path.isdir(state.proc_staging_dir):
+            stage_root = tempfile.mkdtemp(prefix="marvin_proc_inputs_")
+            if os.name == "posix":
+                try:
+                    os.chmod(stage_root, 0o700)
+                except OSError:
+                    pass
+            state.proc_staging_dir = os.path.realpath(stage_root)
+        staging_root = state.proc_staging_dir
+
+    # Place each staged upload in a unique subfolder so the exact original filename (and double extension) stays intact.
+    sub_dir = os.path.join(staging_root, f"in_{secrets.token_hex(6)}")
+    os.makedirs(sub_dir, exist_ok=True)
+    if os.name == "posix":
+        try:
+            os.chmod(sub_dir, 0o700)
+        except OSError:
+            pass
+    target_path = os.path.join(sub_dir, raw_name)
+    written = 0
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+        if hasattr(os, "O_NOFOLLOW"):
+            flags |= os.O_NOFOLLOW
+        fd = os.open(target_path, flags, 0o600)
+        try:
+            remaining = byte_count
+            while remaining > 0:
+                chunk = read_body(min(CHUNK_SIZE_BYTES, remaining))
+                if not chunk:
+                    raise IOError("Connection closed before full dropped volume arrived.")
+                view = memoryview(chunk)
+                sent = 0
+                while sent < len(chunk):
+                    n = os.write(fd, view[sent:])
+                    if n <= 0:
+                        raise OSError("Short write while staging dropped volume.")
+                    sent += n
+                written += len(chunk)
+                remaining -= len(chunk)
+            os.fsync(fd)
+            if os.name == "posix":
+                os.fchmod(fd, 0o600)
+        finally:
+            os.close(fd)
+    except (OSError, IOError) as exc:
+        shutil.rmtree(sub_dir, ignore_errors=True)
+        return json_status_response(500, {"ok": False, "error": f"Could not stage dropped file: {exc}"})
+
+    real_staged = os.path.realpath(target_path)
+    with state.proc_outputs_lock:
+        state.proc_outputs_by_real_path[path_comparison_key(real_staged, state.wsl)] = real_staged
+
+    return json_response({
+        "ok": True,
+        "path": real_staged,
+        "name": raw_name,
+        "bytes": written,
+    })
+
+
+def proc_browse_response(
+    state: LauncherState,
+    query: Dict[str, List[str]],
+) -> Tuple[int, List[Tuple[str, str]], Iterable[bytes]]:
+    """MARVIN 1.6: answer GET /api/proc/browse?dir=...&kind=sif|checkpoint|dir&key=..."""
+    raw_dir = first_query_value(query, "dir") or ""
+    kind = (first_query_value(query, "kind") or "sif").strip().lower()
+    if kind not in ("sif", "checkpoint", "dir"):
+        kind = "sif"
+    roots_list = proc_browse_allowed_roots(state)
+    if not raw_dir.strip():
+        return json_response({"ok": True, "dir": "", "parent": None, "roots": roots_list, "kind": kind, "entries": []})
+    real_dir = resolve_folder_param(raw_dir, state.wsl)
+    if real_dir is None or not os.path.isdir(real_dir):
+        return json_status_response(404, {"ok": False, "error": "Folder does not exist."})
+    if not proc_dir_is_allowed_for_browse(state, real_dir):
+        return json_status_response(403, {"ok": False, "error": "Folder is outside allowed roots and tool directories."})
+    parent_dir = os.path.dirname(real_dir)
+    allowed_parent = parent_dir if (parent_dir != real_dir and proc_dir_is_allowed_for_browse(state, parent_dir)) else None
+    wanted_exts = PROC_ALLOWED_SIF_EXTENSIONS if kind == "sif" else PROC_ALLOWED_CKPT_EXTENSIONS
+    entries: List[Dict[str, Any]] = []
+    try:
+        names = sorted(os.listdir(real_dir), key=lambda item: item.lower())
+    except OSError as exc:
+        return json_status_response(403, {"ok": False, "error": f"Cannot read folder ({exc.strerror or exc})."})
+    for entry_name in names:
+        if entry_name.startswith("."):
+            continue
+        full_path = os.path.join(real_dir, entry_name)
+        try:
+            real_entry = os.path.realpath(full_path)
+            if os.path.isdir(real_entry):
+                if not proc_dir_is_allowed_for_browse(state, real_entry):
+                    continue
+                entries.append({"name": entry_name, "path": real_entry, "is_dir": True, "size": None, "matches": False})
+            elif kind != "dir" and os.path.isfile(real_entry):
+                if not proc_dir_is_allowed_for_browse(state, os.path.dirname(real_entry)):
+                    continue
+                matches = entry_name.lower().endswith(wanted_exts)
+                if matches:
+                    entries.append({
+                        "name": entry_name,
+                        "path": real_entry,
+                        "is_dir": False,
+                        "size": os.path.getsize(real_entry),
+                        "matches": True,
+                    })
+        except OSError:
+            continue
+    entries.sort(key=lambda item: (0 if item["is_dir"] else 1, item["name"].lower()))
+    return json_response({"ok": True, "dir": real_dir, "parent": allowed_parent, "roots": roots_list, "kind": kind, "entries": entries})
+
+
+def proc_register_response(
+    state: LauncherState,
+    lowered_headers: Dict[str, str],
+    read_body: Optional[Callable[[int], bytes]],
+) -> Tuple[int, List[Tuple[str, str]], List[bytes]]:
+    """MARVIN 1.6: answer POST /api/proc/register?key=... to link an existing local `.sif` or `.pt` checkpoint."""
+    payload, err = read_json_post_body(lowered_headers, read_body)
+    if err is not None or payload is None:
+        return err or json_status_response(400, {"ok": False, "error": "Invalid JSON body."})
+    tool_id = str(payload.get("tool_id", "")).strip().lower()
+    if tool_id not in PROCESSING_TOOLS_BY_ID:
+        return json_status_response(400, {"ok": False, "error": f"Unknown tool_id: {tool_id!r}."})
+    sif_raw = str(payload.get("sif_path", "")).strip()
+    ckpt_raw = str(payload.get("checkpoint_path", "")).strip()
+    weights_raw = str(payload.get("weights_dir", "")).strip()
+    if not sif_raw and not ckpt_raw and not weights_raw:
+        return json_status_response(400, {"ok": False, "error": "Provide sif_path, checkpoint_path, or weights_dir."})
+
+    config = load_tools_config()
+    entry = dict(config["tools"].get(tool_id, {}))
+
+    if sif_raw:
+        real_sif = os.path.realpath(os.path.expanduser(sif_raw))
+        if not os.path.isabs(os.path.expanduser(sif_raw)):
+            return json_status_response(400, {"ok": False, "error": "sif_path must be an absolute path."})
+        if not os.path.isfile(real_sif):
+            return json_status_response(404, {"ok": False, "error": f"Container file not found: {real_sif}"})
+        if not real_sif.lower().endswith(PROC_ALLOWED_SIF_EXTENSIONS):
+            return json_status_response(400, {"ok": False, "error": "Container file must end with .sif or .simg."})
+        if not proc_dir_is_allowed_for_browse(state, os.path.dirname(real_sif)):
+            return json_status_response(
+                403,
+                {"ok": False, "error": "Container lies outside allowed roots/tools dirs. Use `marvin --register-tool` in the terminal."},
+            )
+        entry["sif_path"] = real_sif
+
+    if ckpt_raw:
+        real_ckpt = os.path.realpath(os.path.expanduser(ckpt_raw))
+        if not os.path.isabs(os.path.expanduser(ckpt_raw)):
+            return json_status_response(400, {"ok": False, "error": "checkpoint_path must be an absolute path."})
+        if not os.path.isfile(real_ckpt):
+            return json_status_response(404, {"ok": False, "error": f"Checkpoint file not found: {real_ckpt}"})
+        if not real_ckpt.lower().endswith(PROC_ALLOWED_CKPT_EXTENSIONS):
+            return json_status_response(400, {"ok": False, "error": "Checkpoint file must end with .pt, .pth, .ckpt, .onnx, or .h5."})
+        if not proc_dir_is_allowed_for_browse(state, os.path.dirname(real_ckpt)):
+            return json_status_response(403, {"ok": False, "error": "Checkpoint lies outside allowed roots/tools directories."})
+        entry["default_checkpoint"] = real_ckpt
+
+    if weights_raw:
+        real_w = os.path.realpath(os.path.expanduser(weights_raw))
+        if not os.path.isdir(real_w):
+            return json_status_response(404, {"ok": False, "error": f"Weights folder not found: {real_w}"})
+        if not proc_dir_is_allowed_for_browse(state, real_w):
+            return json_status_response(403, {"ok": False, "error": "Weights folder lies outside allowed roots/tools directories."})
+        entry["weights_dir"] = real_w
+
+    config["tools"][tool_id] = entry
+    save_tools_config(config)
+    search_dirs = collect_tool_search_dirs(state.proc_tools_dirs, config)
+    updated = resolve_tool_descriptor(PROCESSING_TOOLS_BY_ID[tool_id], config, search_dirs)
+    return json_response({"ok": True, "tool": updated})
+
+
+def proc_run_response(
+    state: LauncherState,
+    lowered_headers: Dict[str, str],
+    read_body: Optional[Callable[[int], bytes]],
+) -> Tuple[int, List[Tuple[str, str]], List[bytes]]:
+    """MARVIN 1.6: answer POST /api/proc/run?key=... — validate paths/container/device and launch job."""
+    payload, err = read_json_post_body(lowered_headers, read_body)
+    if err is not None or payload is None:
+        return err or json_status_response(400, {"ok": False, "error": "Invalid JSON body."})
+
+    tool_id = str(payload.get("tool_id", "")).strip().lower()
+    if tool_id not in PROCESSING_TOOLS_BY_ID:
+        return json_status_response(400, {"ok": False, "error": f"Unknown tool: {tool_id!r}."})
+    tool_spec = PROCESSING_TOOLS_BY_ID[tool_id]
+
+    runtime = detect_container_runtime()
+    if not runtime["available"]:
+        return json_status_response(
+            400,
+            {"ok": False, "error": "Neither Apptainer nor Singularity was found on PATH. Install Apptainer to run containers locally."},
+        )
+
+    config = load_tools_config()
+    search_dirs = collect_tool_search_dirs(state.proc_tools_dirs, config)
+    sif_path, _ = discover_sif_for_tool(tool_spec, config, search_dirs)
+    if sif_path is None:
+        return json_status_response(
+            400,
+            {
+                "ok": False,
+                "error": (
+                    f"{tool_spec['name']} container (.sif) is not installed locally. "
+                    f"Run `marvin --download-tools {tool_id}` or `marvin --register-tool {tool_id} /path/to/file.sif` in your terminal."
+                ),
+            },
+        )
+
+    # Validate input file against the launcher's existing strict allowlist.
+    input_raw = str(payload.get("input_path", "")).strip()
+    verdict, resolved_in = state.check_requested_path(input_raw)
+    if verdict == "outside":
+        return json_status_response(403, {"ok": False, "error": "Input path is outside opened files and allowed --root folders."})
+    if verdict != "allowed" or resolved_in is None:
+        return json_status_response(404, {"ok": False, "error": f"Input file not found or unreadable ({verdict})."})
+    input_real = resolved_in.real_path
+    if not input_real.lower().endswith(PROC_ALLOWED_VOLUME_EXTENSIONS):
+        return json_status_response(400, {"ok": False, "error": "Input file must be a MINC, NIfTI, or MGH/MGZ volume."})
+
+    # Validate output directory and output filename.
+    out_dir_raw = str(payload.get("output_dir", "")).strip() or os.path.dirname(input_real)
+    real_out_dir = resolve_folder_param(out_dir_raw, state.wsl)
+    if real_out_dir is None:
+        return json_status_response(400, {"ok": False, "error": f"Output folder must be a valid absolute path (got {out_dir_raw!r})."})
+    if not os.path.isdir(real_out_dir):
+        return json_status_response(
+            404,
+            {"ok": False, "error": f"Output folder does not exist: {real_out_dir}. Create it first or click Browse… to choose an existing folder."},
+        )
+    if state.strict_roots and not save_folder_is_allowed(state, real_out_dir):
+        return json_status_response(403, {"ok": False, "error": "Output folder is outside opened files and allowed --root folders (--strict-roots is active)."})
+    if not os.access(real_out_dir, os.W_OK | os.X_OK):
+        return json_status_response(403, {"ok": False, "error": f"Output folder is not writable: {real_out_dir}"})
+
+    out_name_raw = str(payload.get("output_name", "")).strip()
+    name_err = validate_proc_output_filename(out_name_raw)
+    if name_err is not None:
+        return json_status_response(400, {"ok": False, "error": name_err})
+    output_real = os.path.join(real_out_dir, out_name_raw)
+    overwrite = bool(payload.get("overwrite", False))
+    if os.path.exists(output_real) and not overwrite:
+        return json_status_response(
+            409,
+            {"ok": False, "error": f"Output file already exists: {output_real}. Enable Overwrite or pick a new filename."},
+        )
+    if os.path.realpath(output_real) == os.path.realpath(input_real):
+        return json_status_response(400, {"ok": False, "error": "Refusing to overwrite the raw input file in place."})
+    # For multi-output tools (e.g. microSAM_neun writing both _raw and _ais), enforce the overwrite guard on companion outputs too.
+    if tool_id == "microsam_neun":
+        raw_companion = derive_microsam_neun_raw_path(output_real)
+        if os.path.exists(raw_companion) and not overwrite:
+            return json_status_response(
+                409,
+                {"ok": False, "error": f"Companion raw ensemble file already exists: {raw_companion}. Enable Overwrite or pick a new filename."},
+            )
+        if os.path.realpath(raw_companion) == os.path.realpath(input_real):
+            return json_status_response(400, {"ok": False, "error": "Refusing to overwrite the raw input file in place."})
+
+    # Resolve GPU choice: default to GPU if available, fall back gracefully to CPU if no GPU exists.
+    gpus = detect_nvidia_gpus()
+    requested_gpu = payload.get("use_gpu", True)
+    use_gpu = bool(requested_gpu) and len(gpus) > 0
+
+    params = payload.get("params", {})
+    if not isinstance(params, dict):
+        return json_status_response(400, {"ok": False, "error": "params must be a JSON object."})
+
+    # Pre-validate tool parameters synchronously so bad arguments fail immediately with HTTP 400.
+    try:
+        preview_work = real_out_dir
+        build_tool_container_command(
+            tool_spec=tool_spec,
+            runtime=runtime,
+            sif_path=sif_path,
+            input_path=input_real,
+            output_path=output_real,
+            work_dir=preview_work,
+            params=params,
+            use_gpu=use_gpu,
+            overwrite=overwrite,
+        )
+    except ValueError as val_err:
+        return json_status_response(400, {"ok": False, "error": str(val_err)})
+
+    manager = get_processing_manager(state)
+    try:
+        job = manager.start_job(
+            tool_spec=tool_spec,
+            runtime=runtime,
+            sif_path=sif_path,
+            input_path=input_real,
+            output_path=output_real,
+            use_gpu=use_gpu,
+            overwrite=overwrite,
+            params=params,
+        )
+    except RuntimeError as busy_err:
+        return json_status_response(409, {"ok": False, "error": str(busy_err)})
+
+    return json_response({"ok": True, "job": job.snapshot(0)})
+
+
+def proc_job_response(state: LauncherState, query: Dict[str, List[str]]) -> Tuple[int, List[Tuple[str, str]], List[bytes]]:
+    """MARVIN 1.6: answer GET /api/proc/job?id=<job_id>&offset=<n>&key=..."""
+    job_id = (first_query_value(query, "id") or "").strip()
+    offset_raw = (first_query_value(query, "offset") or "0").strip()
+    offset = int(offset_raw) if is_ascii_decimal(offset_raw) else 0
+    manager = get_processing_manager(state)
+    job = manager.get_job(job_id) if job_id else manager.get_active_job()
+    if job is None:
+        return json_status_response(404, {"ok": False, "error": "Processing job not found."})
+    return json_response(job.snapshot(offset))
+
+
+def proc_output_response(
+    state: LauncherState,
+    query: Dict[str, List[str]],
+    lowered_headers: Dict[str, str],
+) -> Tuple[int, List[Tuple[str, str]], Iterable[bytes]]:
+    """MARVIN 1.6: answer GET /api/proc/output?id=<job_id>&key=... by streaming a finished job's output file.
+
+    Why a dedicated `/api/proc/output` route exists in addition to `/api/stat` + `/api/path`:
+      1. Saves one HTTP round-trip when auto-opening a completed processing volume in MARVIN.
+      2. Avoids `/api/stat?...`, which popular browser privacy extensions (uBlock Origin Lite / EasyPrivacy)
+         block as a suspected analytics endpoint (`ERR_BLOCKED_BY_CLIENT`), preventing false "launcher
+         disconnected" banners immediately after a container finishes.
+
+    Parameters:
+        state:           active `LauncherState` carrying `proc_manager`.
+        query:           parsed URL query dict (`id` = job_id).
+        lowered_headers: lower-case HTTP request headers (checked for optional `Range`).
+    Returns:
+        `(status, header_list, body_iterable)` streaming the completed output file (200/206),
+        or a JSON error (404 unknown job / missing file, 409 job not finished yet).
+    """
+    # Extract the requested `id` and optional `index` (default 0) query parameters.
+    job_id = (first_query_value(query, "id") or "").strip()
+    index_raw = (first_query_value(query, "index") or "").strip()
+    output_index: Optional[int] = None
+    if index_raw != "":
+        if not is_ascii_decimal(index_raw):
+            return json_status_response(400, {"ok": False, "error": "Output index must be a non-negative integer."})
+        output_index = int(index_raw)
+    # Look up the job in the launcher's thread-safe `ProcessingManager`.
+    manager = get_processing_manager(state)
+    job = manager.get_job(job_id) if job_id else manager.get_latest_job()
+    if job is None:
+        return json_status_response(404, {"ok": False, "error": "Processing job not found."})
+    # Read status and verified output list under the job's lock so we never observe a half-finished write.
+    with job.lock:
+        status_now = job.status
+        outputs_list = [dict(item) for item in job.outputs]
+        primary_path = job.output_path
+    if status_now != "done":
+        return json_status_response(409, {"ok": False, "error": f"Processing job is not finished yet (status: {status_now})."})
+    # Select `outputs[output_index]` when `?index=k` is passed, else primary `job.output_path` for backward compatibility.
+    if output_index is not None:
+        if output_index >= len(outputs_list):
+            return json_status_response(404, {"ok": False, "error": f"Output index {output_index} out of range."})
+        output_path = str(outputs_list[output_index].get("path") or "")
+    else:
+        output_path = primary_path
+    # Resolve symlinks and confirm the output file still exists on disk before streaming.
+    real_output = os.path.realpath(output_path)
+    if not os.path.isfile(real_output):
+        return json_status_response(404, {"ok": False, "error": "Output volume is no longer present on disk."})
+    # Stream the file in 1 MiB chunks (`file_response` supports optional HTTP byte Range requests).
+    # DEBUG CHECK: returns HTTP 200 with Content-Length matching `os.path.getsize(real_output)`.
+    return file_response(real_output, "application/octet-stream", os.path.basename(real_output), lowered_headers.get("range"))
+
+
+def proc_cancel_response(
+    state: LauncherState,
+    query: Dict[str, List[str]],
+    lowered_headers: Dict[str, str],
+    read_body: Optional[Callable[[int], bytes]],
+) -> Tuple[int, List[Tuple[str, str]], List[bytes]]:
+    """MARVIN 1.6: answer POST /api/proc/cancel?id=<job_id>&key=..."""
+    job_id = (first_query_value(query, "id") or "").strip()
+    if not job_id:
+        payload, _ = read_json_post_body(lowered_headers, read_body)
+        if isinstance(payload, dict):
+            job_id = str(payload.get("job_id", "")).strip()
+    manager = get_processing_manager(state)
+    ok, message = manager.cancel_job(job_id)
+    if not ok:
+        return json_status_response(404 if "Unknown" in message else 409, {"ok": False, "error": message})
+    return json_response({"ok": True, "job_id": job_id, "message": message})
+
+
+def list_tools_command(extra_dirs: Optional[List[str]] = None, output_stream=None) -> int:
+    """CLI `marvin --list-tools`: print every tool, its license, citation DOI, size, and local availability."""
+    out = output_stream or sys.stdout
+    runtime = detect_container_runtime()
+    gpus = detect_nvidia_gpus()
+    config = load_tools_config()
+    search_dirs = collect_tool_search_dirs(extra_dirs, config)
+    print(f"MARVIN {MARVIN_VERSION} — Processing Tools (on-demand local containers; nothing is downloaded automatically)", file=out)
+    print(f"  Container runtime : {runtime['version'] if runtime['available'] else 'NOT FOUND (install Apptainer or Singularity)'}", file=out)
+    if gpus:
+        gpu_desc = ", ".join(f"{g['name']} ({g['memory_free_mib']}/{g['memory_total_mib']} MiB free)" for g in gpus)
+    else:
+        gpu_desc = "none detected (CPU fallback)"
+    print(f"  GPU               : {gpu_desc}", file=out)
+    print(f"  Config file       : {tools_config_path()}", file=out)
+    print(f"  Search folders    : {', '.join(search_dirs) if search_dirs else '(none yet; cache: ' + tools_cache_dir() + ')'}", file=out)
+    print("", file=out)
+    for spec in PROCESSING_TOOLS_CATALOG:
+        info = resolve_tool_descriptor(spec, config, search_dirs)
+        status_str = f"READY  ({info['sif_path']})" if info["available"] else "NOT INSTALLED"
+        doi = info["citations"][0]["doi"] if info.get("citations") else ""
+        print(f"  [{info['id']:<14}] {info['name']} — {info['category']} ({info['modality']}) [{info['estimated_gb']}]", file=out)
+        print(f"      Status  : {status_str}", file=out)
+        print(f"      License : {info['license']}", file=out)
+        if doi:
+            print(f"      Cite    : {doi}", file=out)
+        if not info["available"]:
+            print(f"      Install : {info['download_command']}   OR   {info['register_command']}", file=out)
+    return EXIT_OK
+
+
+def register_tool_command(
+    tool_id: str,
+    sif_path_text: str,
+    wsl: bool,
+    working_folder: str,
+    output_stream=None,
+    error_stream=None,
+) -> int:
+    """CLI `marvin --register-tool TOOL_ID SIF_PATH`: link an existing local `.sif` in `~/.config/marvin/tools.json`."""
+    out = output_stream or sys.stdout
+    err = error_stream or sys.stderr
+    tid = tool_id.strip().lower()
+    if tid not in PROCESSING_TOOLS_BY_ID:
+        valid = ", ".join(t["id"] for t in PROCESSING_TOOLS_CATALOG)
+        print(f"marvin: unknown tool {tool_id!r}. Available tool IDs: {valid}", file=err)
+        return EXIT_INPUT_PROBLEM
+    resolved = resolve_path_text(sif_path_text, working_folder, wsl)
+    if resolved is None or not os.path.isfile(resolved.real_path):
+        print(f"marvin: container file not found: {sif_path_text}", file=err)
+        return EXIT_INPUT_PROBLEM
+    if not resolved.real_path.lower().endswith(PROC_ALLOWED_SIF_EXTENSIONS):
+        print(f"marvin: container file must end with .sif or .simg: {resolved.real_path}", file=err)
+        return EXIT_INPUT_PROBLEM
+    config = load_tools_config()
+    entry = dict(config["tools"].get(tid, {}))
+    entry["sif_path"] = resolved.real_path
+    config["tools"][tid] = entry
+    parent_dir = os.path.dirname(resolved.real_path)
+    if parent_dir and parent_dir not in config["search_dirs"]:
+        config["search_dirs"].append(parent_dir)
+    saved_path = save_tools_config(config)
+    print(f"marvin: registered {PROCESSING_TOOLS_BY_ID[tid]['name']} -> {resolved.real_path}", file=out)
+    print(f"marvin: saved in {saved_path}", file=out)
+    return EXIT_OK
+
+
+def download_tools_command(
+    requested_ids: List[str],
+    extra_dirs: Optional[List[str]] = None,
+    dry_run: bool = False,
+    input_stream=None,
+    output_stream=None,
+    error_stream=None,
+) -> int:
+    """CLI `marvin --download-tools [TOOL ...]`: explicit, manual on-demand download with yes/no confirmation."""
+    inp = input_stream or sys.stdin
+    out = output_stream or sys.stdout
+    err = error_stream or sys.stderr
+    config = load_tools_config()
+    search_dirs = collect_tool_search_dirs(extra_dirs, config)
+    target_dir = os.path.realpath(os.path.expanduser(extra_dirs[0])) if extra_dirs else tools_cache_dir()
+    runtime = detect_container_runtime()
+
+    # If no tool IDs were given, offer a plain numbered checklist in the terminal.
+    selected_ids: List[str] = [t.strip().lower() for t in requested_ids if t.strip()]
+    if not selected_ids:
+        print("MARVIN Processing Tools — choose which tools to download/prepare (manual, on-demand):", file=out)
+        for idx, spec in enumerate(PROCESSING_TOOLS_CATALOG, start=1):
+            info = resolve_tool_descriptor(spec, config, search_dirs)
+            state_tag = "installed" if info["available"] else "not installed"
+            dl_kind = spec["download_spec"]["kind"]
+            print(f"  {idx}. {spec['id']:<14} {spec['name']:<22} [{spec['estimated_gb']}, {dl_kind}, {state_tag}]", file=out)
+        if dry_run:
+            print("marvin: dry run — specify tool names (e.g. `marvin --download-tools gouhfi fastsurfervinn --dry-run`).", file=out)
+            return EXIT_OK
+        print("Enter numbers or tool IDs separated by spaces (or press Enter to cancel): ", end="", flush=True, file=out)
+        answer = inp.readline().strip()
+        if not answer:
+            print("marvin: cancelled; nothing downloaded.", file=out)
+            return EXIT_OK
+        for token in answer.split():
+            if token.isdigit():
+                num = int(token)
+                if 1 <= num <= len(PROCESSING_TOOLS_CATALOG):
+                    selected_ids.append(PROCESSING_TOOLS_CATALOG[num - 1]["id"])
+                else:
+                    print(f"marvin: invalid selection number: {token}", file=err)
+                    return EXIT_INPUT_PROBLEM
+            else:
+                selected_ids.append(token.lower())
+
+    # Validate all requested tool IDs up front before prompting or running anything.
+    for tid in selected_ids:
+        if tid not in PROCESSING_TOOLS_BY_ID:
+            valid = ", ".join(t["id"] for t in PROCESSING_TOOLS_CATALOG)
+            print(f"marvin: unknown tool {tid!r}. Valid IDs: {valid}", file=err)
+            return EXIT_INPUT_PROBLEM
+
+    # Build the explicit action plan (hybrid model: official upstream pulls vs local recipes/registration).
+    plan_items: List[Dict[str, Any]] = []
+    for tid in selected_ids:
+        spec = PROCESSING_TOOLS_BY_ID[tid]
+        dl = spec["download_spec"]
+        dest_path = os.path.join(target_dir, dl["target_filename"])
+        plan_items.append({"spec": spec, "dl": dl, "dest_path": dest_path})
+
+    print(f"Destination folder: {target_dir}", file=out)
+    for item in plan_items:
+        spec = item["spec"]
+        dl = item["dl"]
+        print(f"\n- {spec['name']} ({spec['id']}):", file=out)
+        print(f"    License : {spec['license']}", file=out)
+        if spec.get("citations"):
+            print(f"    Cite    : {spec['citations'][0]['text']}", file=out)
+        print(f"    Target  : {item['dest_path']}", file=out)
+        if dl["kind"] == "docker" and dl.get("uri"):
+            rt_cmd = runtime["path"] if runtime["available"] else "apptainer"
+            print(f"    Command : {rt_cmd} pull {item['dest_path']} {dl['uri']}", file=out)
+            if dl.get("weights_info"):
+                print(f"    Weights : {dl['weights_info']}", file=out)
+        else:
+            print(f"    Action  : {dl['notes']}", file=out)
+
+    pullable = [item for item in plan_items if item["dl"]["kind"] == "docker" and item["dl"].get("uri")]
+    if dry_run:
+        print("\nmarvin: dry run — nothing downloaded or modified.", file=out)
+        return EXIT_OK
+    if not pullable:
+        print("\nmarvin: selected tool(s) use local .sif registration or local recipe builds (instructions shown above).", file=out)
+        return EXIT_OK
+    if not runtime["available"] or runtime["kind"] == "mock":
+        print("\nmarvin: Apptainer or Singularity is required on PATH to pull containers.", file=err)
+        return EXIT_INPUT_PROBLEM
+
+    print("\nProceed with downloading the container(s) listed above from their official sources? Answer yes/no: ", end="", flush=True, file=out)
+    confirm = inp.readline().strip().lower()
+    if confirm not in ("y", "yes"):
+        print("marvin: cancelled; nothing downloaded.", file=out)
+        return EXIT_OK
+
+    os.makedirs(target_dir, exist_ok=True)
+    for item in pullable:
+        spec = item["spec"]
+        dl = item["dl"]
+        dest_path = item["dest_path"]
+        if os.path.isfile(dest_path):
+            print(f"marvin: already present, skipping: {dest_path}", file=out)
+            continue
+        cmd = [runtime["path"], "pull", dest_path, dl["uri"]]
+        print(f"marvin: running {' '.join(cmd)}", file=out, flush=True)
+        res = subprocess.run(cmd, check=False)
+        if res.returncode != 0 or not os.path.isfile(dest_path):
+            print(f"marvin: pull failed for {spec['name']} (exit {res.returncode}).", file=err)
+            return EXIT_INPUT_PROBLEM
+        # Record the pulled path in tools.json so MARVIN finds it immediately.
+        entry = dict(config["tools"].get(spec["id"], {}))
+        entry["sif_path"] = os.path.realpath(dest_path)
+        config["tools"][spec["id"]] = entry
+        if target_dir not in config["search_dirs"]:
+            config["search_dirs"].append(target_dir)
+        save_tools_config(config)
+        print(f"marvin: installed {spec['name']} -> {dest_path}", file=out, flush=True)
+    return EXIT_OK
+
+
 def respond(state: LauncherState, method: str, raw_path: str, headers,
             read_body: Optional[Callable[[int], bytes]] = None) -> Tuple[int, List[Tuple[str, str]], Iterable[bytes]]:
     """Answer one request.
@@ -3406,18 +6484,20 @@ def respond(state: LauncherState, method: str, raw_path: str, headers,
     Order of the checks: method (405), Host (403), target form (400), key (403), route (404), then the
     route's own answer. See ROUTES in the module docstring.
     """
-    # 1. The method. GET for every route. POST is accepted only on /api/png (with --png) and /api/save
-    # (when allow_save is enabled); POST on any other route (such as /api/list) still returns 405 Allow: GET.
+    # 1. The method. GET for every route. POST is accepted only on /api/png (with --png), /api/save
+    # (when allow_save is enabled), /api/history_*, and /api/proc/* (MARVIN 1.6, when allow_processing is
+    # enabled); POST on any other route (such as /api/list) still returns 405 Allow: GET.
     png_post_possible = state.png_target is not None
     save_post_possible = bool(getattr(state, "allow_save", False))
-    post_is_possible = png_post_possible or save_post_possible
+    proc_possible = bool(getattr(state, "allow_processing", False))
+    post_is_possible = png_post_possible or save_post_possible or proc_possible
     if method == "POST" and post_is_possible:
         pass
     elif method != "GET":
         # The methods this server answers.
         allowed_methods = "GET, POST" if post_is_possible else "GET"
         return text_response(405, "Method not allowed: this server answers only GET"
-                                  + (" (and POST for /api/png or /api/save)." if post_is_possible else "."),
+                                  + (" (and POST for /api/png, /api/save, /api/history_*, or /api/proc/*)." if post_is_possible else "."),
                              [("Allow", allowed_methods)])
     # The headers with lower-case names.
     lowered_headers = lowercase_header_mapping(headers)
@@ -3469,9 +6549,22 @@ def respond(state: LauncherState, method: str, raw_path: str, headers,
             return text_response(405, "Method not allowed: /api/history_write takes POST.",
                                  [("Allow", "POST")] if save_post_possible else [("Allow", "GET")])
         return history_write_response(state, query, lowered_headers, read_body)
+    # MARVIN 1.6: POST routes for Processing Tools (/api/proc/run, /api/proc/register, /api/proc/cancel, /api/proc/stage_input).
+    if route_path in ("/api/proc/run", "/api/proc/register", "/api/proc/cancel", "/api/proc/stage_input"):
+        if not proc_possible:
+            return text_response(403, "Forbidden: Processing Tools API is disabled on this launcher.")
+        if method != "POST":
+            return text_response(405, f"Method not allowed: {route_path} takes POST.", [("Allow", "POST")])
+        if route_path == "/api/proc/run":
+            return proc_run_response(state, lowered_headers, read_body)
+        if route_path == "/api/proc/register":
+            return proc_register_response(state, lowered_headers, read_body)
+        if route_path == "/api/proc/stage_input":
+            return proc_stage_input_response(state, query, lowered_headers, read_body)
+        return proc_cancel_response(state, query, lowered_headers, read_body)
     # A POST to any other route (such as /api/list) returns 405 with Allow: GET.
     if method != "GET":
-        return text_response(405, "Method not allowed: only /api/png, /api/save and /api/history_* take POST.", [("Allow", "GET")])
+        return text_response(405, "Method not allowed: only /api/png, /api/save, /api/history_* and /api/proc/* take POST.", [("Allow", "GET")])
     # 5. The routes. "/": the page.
     if route_path == "/":
         return file_response(state.page_path, "text/html; charset=utf-8", None, None)
@@ -3486,14 +6579,28 @@ def respond(state: LauncherState, method: str, raw_path: str, headers,
             png_name = os.path.basename(state.png_target.real_path)
         else:
             png_name = None
-        # The JSON answer (MARVIN 1.2 adds "save"; 1.3 adds "save_check", "browse"; 1.4 adds "history").
+        # The JSON answer (MARVIN 1.2 adds "save"; 1.3 adds "save_check", "browse"; 1.4 adds "history"; 1.6 adds "processing").
         return json_response({"app": APP_NAME, "version": API_VERSION, "files": len(state.files),
                               "roots": root_display_paths, "png": png_name,
                               "view": state.view_bytes is not None, "tables": len(state.tables),
                               "save": save_post_possible,
                               "save_check": save_post_possible,
                               "browse": True,
-                              "history": save_post_possible})
+                              "history": save_post_possible,
+                              "processing": proc_possible})
+    # MARVIN 1.6: GET routes for Processing Tools (/api/proc/status, /api/proc/tools, /api/proc/browse, /api/proc/job, /api/proc/output).
+    if route_path in ("/api/proc/status", "/api/proc/tools", "/api/proc/browse", "/api/proc/job", "/api/proc/output"):
+        if not proc_possible:
+            return text_response(403, "Forbidden: Processing Tools API is disabled on this launcher.")
+        if route_path == "/api/proc/status":
+            return proc_status_response(state)
+        if route_path == "/api/proc/tools":
+            return proc_tools_response(state)
+        if route_path == "/api/proc/browse":
+            return proc_browse_response(state, query)
+        if route_path == "/api/proc/output":
+            return proc_output_response(state, query, lowered_headers)
+        return proc_job_response(state, query)
     # MARVIN 1.4: GET /api/history_discover and GET /api/history_read for resuming saved registration sessions.
     if route_path == "/api/history_discover":
         if not save_post_possible:
@@ -3581,14 +6688,14 @@ def respond(state: LauncherState, method: str, raw_path: str, headers,
         # Its bytes (all, or the asked range).
         return file_response(served_file.real_path, "application/octet-stream", served_file.name,
                              lowered_headers.get("range"))
-    # "/api/stat?p=" and "/api/path?p=": a file named by its path.
-    if route_path == "/api/stat" or route_path == "/api/path":
+    # "/api/stat?p=", "/api/path_info?p=" (ad-blocker-safe alias for /api/stat), and "/api/path?p=": a file named by its path.
+    if route_path in ("/api/stat", "/api/path_info", "/api/path"):
         # `or ""`: a missing p is treated like an empty one.
         requested_text = first_query_value(query, "p") or ""
         # Allowed, outside, missing or not a file?
         verdict, resolved = state.check_requested_path(requested_text)
-        # /api/stat answers with JSON in every case (status 200).
-        if route_path == "/api/stat":
+        # /api/stat and /api/path_info answer with JSON in every case (status 200).
+        if route_path in ("/api/stat", "/api/path_info"):
             # Allowed: name, shown path and size.
             if verdict == "allowed":
                 # The file can vanish between the check and this line; it is then "missing".
@@ -3655,6 +6762,19 @@ def send_launcher_response(request_handler: http.server.BaseHTTPRequestHandler, 
             close_method()
 
 
+class LauncherHTTPServer(http.server.ThreadingHTTPServer):
+    """Loopback multi-threaded HTTP server with a generous listen queue and daemon worker threads.
+
+    Using a larger `request_queue_size` (64 instead of stdlib's 5) prevents concurrent browser fetches
+    (for example loading a newly denoised volume while polling `/api/proc/job` and `/api/history_discover`)
+    from ever being rejected at the TCP listen backlog.
+    """
+
+    daemon_threads = True
+    allow_reuse_address = True
+    request_queue_size = 64
+
+
 class LauncherRequestHandler(http.server.BaseHTTPRequestHandler):
     """Passes every request to respond() and writes the answer.
 
@@ -3679,12 +6799,32 @@ class LauncherRequestHandler(http.server.BaseHTTPRequestHandler):
         # MARVIN 1.1: note the time of this request, for the --png idle timeout (any request counts:
         # the page is alive while it asks for files).
         state.last_request_time = time.monotonic()
-        # MARVIN 1.1: the body reader for POST /api/png. `self.rfile` is the connection's input stream;
-        # `.read(n)` returns at most n bytes (fewer when the browser closes the connection early).
-        # `lambda byte_count: ...` is a small unnamed function of one argument.
-        body_reader = (lambda byte_count: self.rfile.read(byte_count)) if self.command == "POST" else None
-        # Build the answer.
-        status, header_list, body = respond(state, self.command, self.path, self.headers, body_reader)
+        # Track POST body bytes read so small refused POSTs drain cleanly instead of resetting the TCP socket.
+        body_length = 0
+        body_read = [0]
+        if self.command == "POST":
+            raw_cl = (self.headers.get("Content-Length") or "").strip()
+            if is_ascii_decimal(raw_cl):
+                body_length = int(raw_cl)
+
+            def body_reader(byte_count: int) -> bytes:
+                chunk = self.rfile.read(byte_count)
+                body_read[0] += len(chunk)
+                return chunk
+        else:
+            body_reader = None
+        # Build the answer defensively: an unexpected exception returns HTTP 500 rather than dropping the socket.
+        try:
+            status, header_list, body = respond(state, self.command, self.path, self.headers, body_reader)
+        except Exception:
+            traceback.print_exc(file=sys.stderr)
+            status, header_list, body = text_response(500, "Internal launcher error (see terminal stderr).")
+        # Drain modest unread POST bytes on refused requests (up to 4 MiB) so browsers receive the HTTP error cleanly.
+        if self.command == "POST" and 0 < body_length - body_read[0] <= (4 << 20):
+            try:
+                self.rfile.read(body_length - body_read[0])
+            except OSError:
+                pass
         # Write it.
         send_launcher_response(self, self.command, status, header_list, body)
         # MARVIN 1.1: the request is over (a large file can take minutes to send through an ssh tunnel):
@@ -5042,6 +8182,18 @@ def build_argument_parser() -> argparse.ArgumentParser:
     parser.add_argument("--no-update-check", action="store_true",
                         help="no update check (and no move to your own copy) at this start (for good: "
                              "\"check_for_updates\": false in update_check.json, or MARVIN_NO_UPDATE_CHECK=1)")
+    # MARVIN 1.6: Processing Tools CLI options (all container downloads are manual and on-demand).
+    parser.add_argument("--list-tools", action="store_true",
+                        help="list deep-learning Processing Tools, licenses, citations and local .sif status, then stop")
+    parser.add_argument("--download-tools", nargs="*", default=None, metavar="TOOL",
+                        help="manually download/pull selected Processing Tools containers (asks yes/no; "
+                             "use --dry-run to preview commands without downloading)")
+    parser.add_argument("--register-tool", nargs=2, default=None, metavar=("TOOL", "SIF_PATH"),
+                        help="register an existing local .sif file for TOOL in ~/.config/marvin/tools.json and stop")
+    parser.add_argument("--tools-dir", action="append", default=[], metavar="DIR", dest="tools_dirs",
+                        help="folder searched for local .sif containers (repeatable; also $MARVIN_TOOLS_DIR)")
+    parser.add_argument("--no-processing", action="store_true",
+                        help="disable the Processing Tools tab and /api/proc/* endpoints for this launch")
     # DEBUG CHECK: `python3 marvin_open.py --help` lists every option above.
     return parser
 
@@ -5124,7 +8276,7 @@ def run_server(state: LauncherState, requested_port: Optional[int], no_browser: 
     if requested_port is None:
         for candidate in list(range(PREFERRED_DEFAULT_PORT, PREFERRED_DEFAULT_PORT + PREFERRED_PORT_ATTEMPTS)) + [0]:
             try:
-                http_server = http.server.ThreadingHTTPServer((LOOPBACK_ADDRESS, candidate), LauncherRequestHandler)
+                http_server = LauncherHTTPServer((LOOPBACK_ADDRESS, candidate), LauncherRequestHandler)
                 break
             except OSError:
                 continue
@@ -5134,10 +8286,10 @@ def run_server(state: LauncherState, requested_port: Optional[int], no_browser: 
     else:
         # `try` because binding fails when the port is in use or not allowed.
         try:
-            # ThreadingHTTPServer((address, port), handler class): binds the socket now and answers each
-            # connection in its own thread (so a large file does not block the page's other requests).
+            # LauncherHTTPServer((address, port), handler class): binds the socket now and answers each
+            # connection in its own daemon thread (with a 64-connection backlog).
             # Port 0 asks the operating system for any free port.
-            http_server = http.server.ThreadingHTTPServer((LOOPBACK_ADDRESS, requested_port), LauncherRequestHandler)
+            http_server = LauncherHTTPServer((LOOPBACK_ADDRESS, requested_port), LauncherRequestHandler)
         except OSError as bind_error:
             # Say why, and what to do; status 2 (an input problem).
             print(f"marvin_open: cannot listen on {LOOPBACK_ADDRESS}:{requested_port}: {bind_error.strerror}. "
@@ -5192,6 +8344,10 @@ def run_server(state: LauncherState, requested_port: Optional[int], no_browser: 
         # "\n" first: Ctrl+C leaves "^C" on the current line.
         print("\nmarvin_open: stopped.", flush=True)
     finally:
+        # MARVIN 1.6: cancel any background container job and clean up private staged dropped-file copies.
+        if state.proc_manager is not None:
+            state.proc_manager.shutdown()
+        state.cleanup_proc_staging()
         # Close the listening socket.
         http_server.server_close()
         # Remove the redirect page and its folder.
@@ -5316,6 +8472,21 @@ def main(argv: Optional[List[str]] = None) -> int:
             parser.error("--update opens no files; run it alone:  marvin --update")
         # `os.environ` holds the environment variables (MARVIN_UPDATE_URL for the tests).
         return update_command(PROGRAM_FOLDER, os.environ, auto_apply=bool(arguments.auto_update))
+    # MARVIN 1.6: manual Processing Tools CLI commands (--list-tools, --register-tool, --download-tools).
+    # None of these ever run during normal `marvin scan.mnc` startup: downloads are strictly manual/on-demand.
+    if arguments.list_tools:
+        return list_tools_command(extra_dirs=arguments.tools_dirs)
+    if arguments.register_tool is not None:
+        wsl_flag = detect_wsl()
+        return register_tool_command(
+            arguments.register_tool[0], arguments.register_tool[1], wsl_flag, os.getcwd()
+        )
+    if arguments.download_tools is not None:
+        return download_tools_command(
+            requested_ids=arguments.download_tools,
+            extra_dirs=arguments.tools_dirs,
+            dry_run=bool(arguments.dry_run),
+        )
     # The automatic check (at most once a day, only on a terminal, only in a copy made by
     # install_marvin.sh). It returns at once in all other cases; after an update the new program takes
     # over this process with the same arguments.
@@ -5391,8 +8562,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("marvin_open: dry run, nothing served.", flush=True)
         return EXIT_OK
     # The state for the server; port 0 is replaced by the real port in run_server.
-    state = LauncherState(files=files, roots=roots, key=new_launcher_key(), page_path=page_path,
-                          port=0, wsl=wsl, tables=tables, view_bytes=view_bytes, png_target=png_target)
+    state = LauncherState(
+        files=files,
+        roots=roots,
+        key=new_launcher_key(),
+        page_path=page_path,
+        port=0,
+        wsl=wsl,
+        tables=tables,
+        view_bytes=view_bytes,
+        png_target=png_target,
+        allow_processing=not bool(arguments.no_processing),
+        proc_tools_dirs=list(arguments.tools_dirs),
+        strict_roots=bool(arguments.strict_roots),
+        proc_working_dir=working_folder,
+    )
     # Serve until Ctrl+C.
     return run_server(state, arguments.port, arguments.no_browser, arguments.browser)
 

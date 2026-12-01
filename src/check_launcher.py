@@ -856,9 +856,10 @@ def check_respond_and_redirect_page(launcher, tree: Dict[str, object]) -> None:
     # MARVIN 1.2: ping also advertises "save": True for POST /api/save.
     # MARVIN 1.3: ping also advertises "save_check": True and "browse": True.
     # MARVIN 1.4: ping also advertises "history": True for /api/history_*.
+    # MARVIN 1.6: ping also advertises "processing": True for /api/proc/*.
     check(status == 200 and ping == {"app": "marvin_open", "version": 1, "files": 0, "roots": [tree["root"]],
                                      "png": None, "view": False, "tables": 0, "save": True,
-                                     "save_check": True, "browse": True, "history": True},
+                                     "save_check": True, "browse": True, "history": True, "processing": True},
           "respond() called directly with a dict of headers: /api/ping answers")
     # A wrong Host given with a lower-case header name.
     status, headers, body = launcher.respond(state, "GET", "/api/ping?key=unit-test-key", {"host": "evil.example:8766"})
@@ -1110,9 +1111,10 @@ def check_ping_list_and_files(tree: Dict[str, object], port: int, key: str) -> N
     # MARVIN 1.2: plus "save": True for POST /api/save.
     # MARVIN 1.3: plus "save_check": True and "browse": True.
     # MARVIN 1.4: plus "history": True.
+    # MARVIN 1.6: plus "processing": True.
     check(ping == {"app": "marvin_open", "version": 1, "files": 4, "roots": [tree["root"]],
                    "png": None, "view": False, "tables": 0, "save": True,
-                   "save_check": True, "browse": True, "history": True},
+                   "save_check": True, "browse": True, "history": True, "processing": True},
           f"/api/ping content (got {ping})")
     # --- /api/list ---
     status, headers, body = http_request(port, "GET", api_target("list", key, {}))
@@ -1870,9 +1872,9 @@ def check_marvin14_history_and_updates(launcher, tree: Dict[str, object], python
 
 
 def check_marvin15_history(launcher, tree: Dict[str, object]) -> None:
-    """MARVIN 1.5 (DOC_LEVEL=ULTRA): MARVIN_VERSION == 1.5, POST /api/history_write mode=delete,
+    """MARVIN 1.5/1.6 (DOC_LEVEL=ULTRA): MARVIN_VERSION == 1.6, POST /api/history_write mode=delete,
     *_marvin_tags suffix & tag_sessions discovery, and indexed custom-folder write permission."""
-    check(launcher.MARVIN_VERSION == "1.5", f"1.5 MARVIN_VERSION is '1.5' (got {launcher.MARVIN_VERSION!r})")
+    check(launcher.MARVIN_VERSION == "1.6", f"1.6 MARVIN_VERSION is '1.6' (got {launcher.MARVIN_VERSION!r})")
 
     root_dir = os.path.join(tree["base"], "marvin15_root")
     custom_dir = os.path.join(tree["base"], "marvin15_custom_outside_root")

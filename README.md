@@ -12,9 +12,9 @@ also working in desktop browsers. It works offline, with no installation.
 - Segmentation with any number of labels, in project folders with autosave and version history.
 - Its way of working follows the MINC Display and Register programs.
 
-**Latest version: 1.5 (2026-11-27).** The app is [`marvin.html`](marvin.html).
-Only MARVIN 1.5 is distributed; the earlier versions (MNI DisplayPad 3.0 to 5.0d and MARVIN 1.0–1.4) are listed below for reference.
-> **Upgrading from MARVIN 1.0–1.4:** MARVIN 1.5 adds post-edit automatic saving with persisted `Ctrl+Z` Undo/Redo history across sessions, separates Display tag points (`Tags_for_MarvinDisplay.tag`) from Register landmarks (`Landmarks_for_MarvinRegister.tag`), shows live movement/warps in each moving column, supports N-volume Merged opacity overlays with clear Active Moving distinction, fixes right-menu opacity sliders, and introduces high-contrast always-visible Inspector accordion headers with sticky **Collapse all** / **Show all** controls.
+**Latest version: 1.6 (2026-12-01).** The app is [`marvin.html`](marvin.html).
+Only MARVIN 1.6 is distributed; the earlier versions (MNI DisplayPad 3.0 to 5.0d and MARVIN 1.0–1.5) are listed below for reference.
+> **New in MARVIN 1.6:** adds a **Processing Tools** tab (beside Display and Register, enabled only when opened from the terminal launcher `marvin`) for running local GPU/CPU Apptainer containers (**FONDUE v1.6**, **RAVEN v1.6**, **GOUHFI**, **FastSurferVINN `--seg_only`**, standalone Apache-2.0 **SynthSeg**, **BISON**, native **microSAM**, and 5-fold **microSAM_neun** opening both binary raw ensemble and AIS watershed masks) with manual on-demand container downloads (`marvin --list-tools`, `marvin --download-tools`, `marvin --register-tool`), transparent MINC 1 → MINC 2 conversion, browser-dropped file staging, automatic output loading, pipeline chaining, one-click **Fine-tune in Display**, and full citation/provenance tracking.
 
 ## Opening the app
 
@@ -36,14 +36,16 @@ The launcher opens files from a terminal without any file dialog: `marvin scan.m
 Install it once, for you only (no admin rights), from the release archive:
 
 ```bash
-curl -LO https://github.com/waadgo/MARVIN/releases/download/v1.5/marvin-1.5.tar.gz
-tar -xzf marvin-1.5.tar.gz
-bash marvin-1.5/install_marvin.sh      # copies MARVIN into ~/.local/share/marvin, makes ~/.local/bin/marvin
+curl -LO https://github.com/waadgo/MARVIN/releases/download/v1.6/marvin-1.6.tar.gz
+tar -xzf marvin-1.6.tar.gz
+bash marvin-1.6/install_marvin.sh      # copies MARVIN into ~/.local/share/marvin, makes ~/.local/bin/marvin
 marvin                                 # open MARVIN, then choose files in it
 marvin -v scan.mnc -l labels.mnc --lut colours.txt
+marvin --list-tools                    # show optional local deep-learning containers (never auto-downloaded)
+marvin --download-tools gouhfi         # manually pull an official upstream container (asks yes/no)
 ```
 
-The unpacked folder `marvin-1.5` can be deleted afterwards. From a clone, `bash MARVIN/src/launcher/install_marvin.sh`
+The unpacked folder `marvin-1.6` can be deleted afterwards. From a clone, `bash MARVIN/src/launcher/install_marvin.sh`
 makes the same copy (`git clone https://github.com/waadgo/MARVIN.git` first).
 
 - `-v` = a scan, `-l` = a label map, `--lut` = the colour table of the label map before it. `marvin --help` lists
@@ -142,12 +144,13 @@ Remote-SSH IDEs typically forward `127.0.0.1:18765` automatically when `marvin -
 
 ## Versions
 
-MARVIN 1.5 is the version distributed. The earlier versions (MARVIN 1.0–1.4 and MNI DisplayPad 3.0–5.0d) are not
+MARVIN 1.6 is the version distributed. The earlier versions (MARVIN 1.0–1.5 and MNI DisplayPad 3.0–5.0d) are not
 part of this release (the SHA-256 lets you recognise a copy you already have).
 
 | Version | Date | Main changes | SHA-256 of the page |
 |---|---|---|---|
-| **MARVIN 1.5** | 2026-11-27 | post-edit automatic disk checkpoints with exact `step_count`, stale `.tag` cleanup on clear, persisted `Ctrl+Z` / `Ctrl+Shift+Z` Undo/Redo across `Continue`, top-level Resume bar & strict fingerprint matching, Draft isolation & multi-volume chain propagation, safe-save sidecar pre-flight; explicit separation of Display tags (`Tags_for_MarvinDisplay.tag`, 2D slice labels, draggable, auto-saved) vs Register landmarks (`Landmarks_for_MarvinRegister.tag`); live movement & TPS warps shown directly inside each moving column (with `Moved`/`Native` toggle); simultaneous N-volume Merged opacity overlays with unmistakable Active Moving distinction; fixed right-menu `Files` opacity sliders; redesigned high-contrast always-visible Inspector accordion headers with sticky **Collapse all** / **Show all** | `6641bc5b…` |
+| **MARVIN 1.6** | 2026-12-01 | dedicated **Processing Tools** workspace tab (launcher-only by default, sharing Display's viewer and segmentation engine) for running local GPU/CPU Apptainer deep-learning containers (**FONDUE v1.6** with `--axis`/`--batch_size`, **RAVEN v1.6**, **GOUHFI**, **FastSurferVINN `--seg_only`**, standalone Apache-2.0 **SynthSeg**, **BISON**, native **microSAM**, and 5-fold **microSAM_neun** opening both binary raw ensemble `_raw` and AIS watershed `_ais` masks); strictly manual on-demand container CLI (`marvin --list-tools`, `--download-tools`, `--register-tool`, `--tools-dir`), transparent legacy MINC 1 → MINC 2 conversion, browser-dropped file staging, direct `/api/proc/output` streaming (immune to `/api/stat` tracker blockers), live log streaming & cancel, automatic output loading, instant pipeline chaining, one-click **Fine-tune in Display**, BibTeX/DOI attribution, `.marvin_proc.json` provenance sidecars, and reproducible `.def` recipes (`recipes/`) | `be81b143…` |
+| MARVIN 1.5 | 2026-11-27 | post-edit automatic disk checkpoints with exact `step_count`, stale `.tag` cleanup on clear, persisted `Ctrl+Z` / `Ctrl+Shift+Z` Undo/Redo across `Continue`, top-level Resume bar & strict fingerprint matching, Draft isolation & multi-volume chain propagation, safe-save sidecar pre-flight; explicit separation of Display tags (`Tags_for_MarvinDisplay.tag`, 2D slice labels, draggable, auto-saved) vs Register landmarks (`Landmarks_for_MarvinRegister.tag`); live movement & TPS warps shown directly inside each moving column (with `Moved`/`Native` toggle); simultaneous N-volume Merged opacity overlays with unmistakable Active Moving distinction; fixed right-menu `Files` opacity sliders; redesigned high-contrast always-visible Inspector accordion headers with sticky **Collapse all** / **Show all** | `6641bc5b…` |
 | MARVIN 1.4 | 2026-11-26 | automatic verified on-disk Register & Segmentation history (`marvin_open.py` `/api/history_*` on stable port 18765 + Chrome/Edge verified folder), non-overlapping yellow failed-checkpoint warning stack with Close & re-pop; selectable & copyable paths everywhere; explicit collapsible multi-volume Registration cards with pair-scoped landmarks & unambiguous extension-preserving filenames; Global View-Only Foreground/Background Mask (non-destructive, auto-contrast letters); overhauled theme-independent high-DPI PNG export (`1×`–`4×` uniform scaling, flush tiles, colorbars, optional histograms, bottom paths & Merged mix); independent draggable Register `LABELS` columns; multi-volume Register Merged (`Mix…`, N-volume Blend / Checkerboard / Toggle); critical update support & Worked Example 6 | `1e084433…` |
 | MARVIN 1.3 | 2026-11-22 | fixed View menu & unified verified safe file saving across all 16 exports (`marvin_open.py` `/api/save_check` + atomic mode-600 verified write, OS picker verification, honest unverified warning with Local/SSH launcher commands); synchronized `Cross \| Ptr \| Both` readout toggle & Register crosshair drag fix; workstation folder browser (`/api/browse`), auto-roots & `host:/path` Paste paths normalization; right-bar Inspector redesign (tabs, flat hairlines, SVG icons, 9 right-bar bug fixes); dedicated Register label columns with dimmed host underlay & overlay toggle | `b6227412…` |
 | MARVIN 1.2 | 2026-11-21 | Register with Link zoom alone no longer moves other views; both links on at the start; "Use these colours for all volumes" from any volume; volumes with NaN (transparent or a colour); colours below Mmin, above Mmax and for NaN; volume calculator (masks such as `q_fdr < 0.05`, saved next to the source through the launcher); choose the Register rows; messages in a strip at the bottom, never over a picture; calmer look | `b4e04cad…` |

@@ -239,6 +239,17 @@ def about_panel(version, date_text):
           <a href="https://github.com/ANTsX/ANTs">github.com/ANTsX/ANTs</a>), which are not part of the app.
         </p>
 
+        <h3>Optional external processing tools (terminal launcher)</h3>
+        <p>
+          When opened from the terminal launcher (<code>marvin</code>), MARVIN 1.6 can run external
+          Apptainer/Singularity deep-learning containers installed or registered manually by the user
+          (<b>FONDUE v1.6</b>, <b>RAVEN v1.6</b>, <b>GOUHFI</b>, <b>FastSurferVINN</b> with <code>--seg_only</code>,
+          standalone Apache-2.0 <b>SynthSeg</b>, <b>BISON</b>, and <b>micro-sam</b> on <code>.mnc</code> stacks).
+          MARVIN contains none of those containers, third-party code or model weights; each external container
+          keeps its own authors, licence and citation, shown inside the Processing Tools tab and recorded in every
+          output's <code>.marvin_proc.json</code> sidecar.
+        </p>
+
         <h3>Methods and colour maps</h3>
         <ul>
           <li>Label surfaces in 3D are built with the marching-cubes method (Lorensen and Cline).</li>

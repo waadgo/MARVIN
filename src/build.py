@@ -28,17 +28,17 @@ import jsfive_patch
 import tailwind_css
 import themes
 
-VERSION = "1.5"
-# MARVIN 1.5: complete registration & history reliability overhaul (post-edit disk checkpoints,
-# persisted Undo/Redo history across Continue, stale-.tag cleanup, multi-pair chain propagation and
-# Draft isolation, strict fingerprint resume, top-level Resume bar, safe-save sidecar pre-flight);
-# explicit separation of Display tag points (Tags_for_MarvinDisplay.tag, 2D slice labels, draggable,
-# auto-saved) vs Register landmarks (Landmarks_for_MarvinRegister.tag); live moved/warped preview in
-# the moving volume's own Register column (with Moved/Native toggle); multi-volume Merged N-layer
-# opacity overlay with unmistakable Active Moving distinction; working right-Inspector Files opacity
-# sliders across Display & Register; and redesigned right-Inspector accordion headers with fixed
-# high-contrast colour and always-visible Collapse all / Show all controls.
-VERSION_DATE = "27 November 2026"
+VERSION = "1.6"
+# MARVIN 1.6: Processing Tools workspace tab beside Display and Register (enabled by default only when
+# launched from the terminal launcher), sharing Display's slice views, open layers, and segmentation
+# editor; hybrid on-demand Apptainer/Singularity container catalog (FONDUE v1.6, RAVEN v1.6, GOUHFI,
+# FastSurferVINN --seg_only, standalone Apache-2.0 SynthSeg, BISON, native microSAM, and 5-fold
+# microSAM_neun ensemble outputting both binary raw + AIS watershed masks); manual terminal container
+# management (--list-tools, --download-tools, --register-tool, --tools-dir); GPU auto-detection (--nv)
+# with CPU fallback, transparent MINC 1 -> MINC 2 conversion, browser-dropped file staging, live log
+# streaming, cancel, automatic output loading (immune to /api/stat tracker blockers), instant chaining,
+# one-click Fine-tune in Display, and provenance/BibTeX export.
+VERSION_DATE = "1 December 2026"
 
 problems = []
 mods = {f: open(f, encoding="utf-8").read() for f in sorted(glob.glob("js/*.js"))}

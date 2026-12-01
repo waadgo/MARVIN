@@ -731,6 +731,9 @@
               // v5.0d (stage D, WP2): the path the file was given by (a pasted path; the launcher's path
               // in WP3). Kept apart from fullPath, which refreshLayerPaths recomputes (and may set to "").
               L.givenPath = it.path || "";
+              // MARVIN 1.6: keep a lightweight handle to the original browser File/Blob so dragged-and-dropped
+              // files (which browsers strip host paths from) can be staged locally into Processing Tools on demand.
+              L.sourceFile = f instanceof Blob ? f : null;
               const first = !anchorLayer || isDemo || workspaceReleased;
               if (first) {
                 installAnchorLayer(L);
@@ -795,6 +798,7 @@
               L.fileHandle = it.handle || null;
               L.fileDir = it.dir || null;
               L.givenPath = it.path || ""; // v5.0d (WP2), as for volumes above
+              L.sourceFile = f instanceof Blob ? f : null;
               addLayer(L);
               newLayers.push(L);
               const ids = labelIdsOf(labels);

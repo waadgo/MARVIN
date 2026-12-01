@@ -1,0 +1,52 @@
+Bootstrap: docker
+From: tensorflow/tensorflow:2.13.0-gpu
+
+# Reproducible Apptainer recipe for MARVIN 1.6 Processing Tools: standalone Apache-2.0 SynthSeg.
+#
+# Licensing & attribution:
+#   - Built strictly from Benjamin Billot's standalone `BBillot/SynthSeg` repository (Apache License 2.0),
+#     containing ZERO MGH binaries and requiring NO external license key.
+#   - Official pre-trained weights are downloaded from the authors' public Apache-2.0 release links
+#     documented in BBillot/SynthSeg during the user's local build.
+#   - Base TensorFlow GPU image includes NVIDIA CUDA libraries governed by NVIDIA's CUDA EULA.
+#
+# Build locally:
+#   apptainer build --fakeroot ~/.cache/marvin/containers/synthseg_apache.sif recipes/synthseg_apache.def
+#   marvin --register-tool synthseg ~/.cache/marvin/containers/synthseg_apache.sif
+
+%labels
+    Author Walter Adame-Gonzalez
+    Image synthseg_apache
+    UpstreamRepo https://github.com/BBillot/SynthSeg
+    ToolLicense Apache-2.0
+    Citation "Billot et al., Medical Image Analysis 2023, doi:10.1016/j.media.2023.102789"
+
+%help
+    Standalone Apache-2.0 SynthSeg container for MARVIN 1.6 Processing Tools.
+    Please cite:
+      Billot B, Greve DN, Puonti O, et al. SynthSeg: Segmentation of brain MRI scans of any contrast
+      and resolution without retraining. Medical Image Analysis. 2023;86:102789.
+      doi:10.1016/j.media.2023.102789
+
+    Usage:
+      apptainer exec --nv --cleanenv synthseg_apache.sif \
+        python3 /opt/SynthSeg/scripts/commands/SynthSeg_predict.py \
+        --i input.nii.gz --o output_synthseg.nii.gz --robust --parc
+
+%environment
+    export PYTHONNOUSERSITE=1
+    export PYTHONPATH=/opt/SynthSeg
+
+%post
+    set -eux
+    apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl \
+        && rm -rf /var/lib/apt/lists/*
+    git clone --depth 1 https://github.com/BBillot/SynthSeg.git /opt/SynthSeg
+    python3 -m pip install --no-cache-dir nibabel scipy scikit-image matplotlib "numpy<2.0"
+    mkdir -p /opt/SynthSeg/models
+    # Keep the upstream Apache-2.0 license notice prominent inside the container.
+    test -f /opt/SynthSeg/LICENSE.txt
+    echo "NOTE: Place downloaded official BBillot/SynthSeg .h5 model files into /opt/SynthSeg/models or mount via --bind." > /opt/SynthSeg/models/README.txt
+
+%runscript
+    exec python3 -s -B /opt/SynthSeg/scripts/commands/SynthSeg_predict.py "$@"

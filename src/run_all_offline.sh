@@ -268,6 +268,12 @@ assert "Volumes = 1;" in tag_txt, f"Display tag file missing Volumes = 1: {tag_t
 print(f"v15 history OK: reg steps={len(steps_lines)} (exact step_count, stale .tag deleted), display tags saved, mode=0600")
 PY
 echo "cli_v15history: $(tail -1 cli_v15history_off.txt)" >> all_results_offline.txt
+# MARVIN 1.6: Processing Tools tab (hidden standalone; enabled via terminal launcher; hybrid catalog,
+# manual on-demand download hints, mock Apptainer GPU run -> auto-load -> chaining -> Fine-tune in Display).
+run v16 v16 150
+run v16_launcher v16proc 180 "PAGE=test.html?launcher=dp-test-launcher-key-v16&fresh=1"
+"$DP_PYTHON" check_processing.py > cli_processing_off.txt 2>&1
+echo "cli_processing: $(tail -1 cli_processing_off.txt)" >> all_results_offline.txt
 # v5.0d (stage D, WP5): thin-plate splines in the page (the type, Apply as a warp drawn in Display and Merged,
 # live with the landmarks, Undo, the WARPED mark, Save / load .xfm, Resample & save, a TIME line); it uploads
 # testout/tps/ for check_tps.py below
