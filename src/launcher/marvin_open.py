@@ -336,7 +336,7 @@ APP_NAME = "marvin_open"
 # The MARVIN release this program belongs to (the same number as CITATION.cff; src/make_release.py
 # refuses to build a release when they differ, and src/check_launcher.py checks it). `marvin --version`
 # prints it, and the update check (section 13b) compares it with the newest release.
-MARVIN_VERSION = "1.6.1"
+MARVIN_VERSION = "1.6.2"
 
 # Section 13b (updates). The newest release's information file. GitHub answers an address of the form
 # .../releases/latest/download/<file name> with a redirection to that file of the newest release, so this
@@ -4194,6 +4194,7 @@ def _parse_tools_config_file(cfg_path: str) -> Dict[str, Any]:
         "version": 1,
         "site_config": "",
         "site_config_source": "",
+        "site_config_declined": [],
         "search_dirs": [],
         "tools": {},
     }
@@ -4210,6 +4211,8 @@ def _parse_tools_config_file(cfg_path: str) -> Dict[str, Any]:
     site_cfg = str(site_cfg_raw).strip() if isinstance(site_cfg_raw, str) else ""
     site_src_raw = raw.get("site_config_source", "")
     site_src = str(site_src_raw).strip() if isinstance(site_src_raw, str) else ""
+    declined_raw = raw.get("site_config_declined", [])
+    declined = [str(p).strip() for p in declined_raw if isinstance(p, str) and p.strip()] if isinstance(declined_raw, list) else []
     search_dirs = [str(p).strip() for p in raw.get("search_dirs", []) if isinstance(p, str) and p.strip()]
     tools_map: Dict[str, Dict[str, Any]] = {}
     raw_tools = raw.get("tools", {})
@@ -4221,6 +4224,7 @@ def _parse_tools_config_file(cfg_path: str) -> Dict[str, Any]:
         "version": 1,
         "site_config": site_cfg,
         "site_config_source": site_src,
+        "site_config_declined": declined,
         "search_dirs": search_dirs,
         "tools": tools_map,
     }
@@ -4258,6 +4262,10 @@ def resolve_site_tools_config_path(user_config: Dict[str, Any]) -> str:
             candidates.append(beside_program)
         if os.name == "posix" and os.path.isfile("/etc/marvin/site_tools.json"):
             candidates.append("/etc/marvin/site_tools.json")
+        if os.name == "posix" and os.path.isfile("/usr/local/share/marvin/site_tools.json"):
+            candidates.append("/usr/local/share/marvin/site_tools.json")
+        if os.name == "posix" and os.path.isfile("/opt/marvin/site_tools.json"):
+            candidates.append("/opt/marvin/site_tools.json")
 
     for raw_cand in candidates:
         expanded = os.path.realpath(os.path.expanduser(raw_cand))
@@ -4271,6 +4279,152 @@ def resolve_site_tools_config_path(user_config: Dict[str, Any]) -> str:
                 return target
         return expanded
     return ""
+
+
+def _describe_site_config_candidate(cand_path: str) -> Optional[Dict[str, Any]]:
+    """Validate one readable `site_tools.json` candidate and summarize its owner and ready tool count."""
+    real_cand = os.path.realpath(os.path.expanduser(cand_path))
+    if not os.path.isfile(real_cand):
+        return None
+    parsed = _parse_tools_config_file(real_cand)
+    pointer = str(parsed.get("site_config", "")).strip()
+    source_path = ""
+    target_path = real_cand
+    if pointer:
+        ptr_real = os.path.realpath(os.path.expanduser(pointer))
+        if not os.path.isfile(ptr_real):
+            return None
+        source_path = real_cand
+        target_path = ptr_real
+        parsed = _parse_tools_config_file(target_path)
+    if not parsed.get("tools"):
+        return None
+    try:
+        st = os.stat(target_path)
+    except OSError:
+        return None
+    # Multi-user safety: never auto-suggest a world-writable site_tools.json.
+    if os.name == "posix" and (st.st_mode & 0o002):
+        return None
+    owner_name = str(st.st_uid)
+    group_name = str(st.st_gid)
+    if os.name == "posix":
+        try:
+            import grp as _grp
+            import pwd as _pwd
+            owner_name = _pwd.getpwuid(st.st_uid).pw_name
+            group_name = _grp.getgrgid(st.st_gid).gr_name
+        except (ImportError, KeyError):
+            pass
+    # Evaluate how many catalog tools are actually readable by the current user via this site config.
+    probe_cfg: Dict[str, Any] = {
+        "version": 1,
+        "site_config": target_path,
+        "site_config_active": target_path,
+        "search_dirs": list(parsed.get("search_dirs", [])),
+        "tools": dict(parsed.get("tools", {})),
+    }
+    probe_dirs = collect_tool_search_dirs([], probe_cfg)
+    ready_names: List[str] = []
+    for spec in PROCESSING_TOOLS_CATALOG:
+        info = resolve_tool_descriptor(spec, probe_cfg, probe_dirs)
+        if info["available"]:
+            ready_names.append(info["name"])
+    if not ready_names:
+        return None
+    return {
+        "path": target_path,
+        "source_path": source_path,
+        "owner": owner_name,
+        "group": group_name,
+        "ready_count": len(ready_names),
+        "total_count": len(PROCESSING_TOOLS_CATALOG),
+        "tool_names": ready_names,
+    }
+
+
+def discover_shared_site_configs(
+    search_roots: Optional[Sequence[str]] = None,
+    max_seconds: float = 2.5,
+) -> List[Dict[str, Any]]:
+    """Safely discover readable shared `marvin_containers/site_tools.json` configs on local shared mounts.
+
+    Strictly read-only, bounded in depth (0..2), directory fan-out (<= 400 entries), and wall-clock time
+    (default 2.5 s). Contains zero hardcoded lab or user paths, never follows directory symlinks, ignores
+    world-writable files, and returns candidates sorted by ready tool count so the caller can show the
+    owner/group and ask the user for explicit yes/no confirmation before linking.
+    """
+    env_override = os.environ.get("MARVIN_SITE_TOOLS_CONFIG", "").strip().lower()
+    if env_override in ("none", "off", "0"):
+        return []
+    if os.environ.get("MARVIN_NO_SITE_DISCOVERY", "").strip().lower() in ("1", "true", "yes"):
+        return []
+    if search_roots is None:
+        if os.name != "posix":
+            return []
+        roots: Sequence[str] = ("/data", "/shared", "/projects", "/opt")
+    else:
+        roots = search_roots
+
+    deadline = time.monotonic() + max(0.2, float(max_seconds))
+    raw_paths: List[str] = []
+    for base in roots:
+        if time.monotonic() > deadline:
+            break
+        if not base or not os.path.isdir(base):
+            continue
+        c0 = os.path.join(base, "marvin_containers", "site_tools.json")
+        if os.path.isfile(c0):
+            raw_paths.append(c0)
+        try:
+            level1 = list(os.scandir(base))
+        except OSError:
+            continue
+        if len(level1) > 400:
+            continue
+        for e1 in level1:
+            if time.monotonic() > deadline:
+                break
+            if e1.name.startswith("."):
+                continue
+            try:
+                if not e1.is_dir(follow_symlinks=False):
+                    continue
+            except OSError:
+                continue
+            c1 = os.path.join(e1.path, "marvin_containers", "site_tools.json")
+            if os.path.isfile(c1):
+                raw_paths.append(c1)
+            try:
+                level2 = list(os.scandir(e1.path))
+            except OSError:
+                continue
+            if len(level2) > 400:
+                continue
+            for e2 in level2:
+                if time.monotonic() > deadline:
+                    break
+                if e2.name.startswith("."):
+                    continue
+                try:
+                    if not e2.is_dir(follow_symlinks=False):
+                        continue
+                except OSError:
+                    continue
+                c2 = os.path.join(e2.path, "marvin_containers", "site_tools.json")
+                if os.path.isfile(c2):
+                    raw_paths.append(c2)
+
+    seen_real: set = set()
+    results: List[Dict[str, Any]] = []
+    for cand in raw_paths:
+        desc = _describe_site_config_candidate(cand)
+        if desc is None or desc["path"] in seen_real:
+            continue
+        seen_real.add(desc["path"])
+        results.append(desc)
+    results.sort(key=lambda item: (-item["ready_count"], item["path"]))
+    return results
 
 
 def load_tools_config() -> Dict[str, Any]:
@@ -4336,6 +4490,9 @@ def save_tools_config(config: Dict[str, Any]) -> str:
     site_src = str(config.get("site_config_source", "")).strip()
     if site_src:
         to_save["site_config_source"] = site_src
+    declined = [str(p).strip() for p in config.get("site_config_declined", []) if isinstance(p, str) and p.strip()]
+    if declined:
+        to_save["site_config_declined"] = declined
     tmp_path = f"{cfg_path}.tmp.{os.getpid()}.{threading.get_ident()}"
     with open(tmp_path, mode="w", encoding="utf-8") as out_file:
         json.dump(to_save, out_file, indent=2, ensure_ascii=False)
@@ -6551,6 +6708,17 @@ def list_tools_command(extra_dirs: Optional[List[str]] = None, output_stream=Non
             print(f"      Cite    : {doi}", file=out)
         if not info["available"]:
             print(f"      Install : {info['download_command']}   OR   {info['register_command']}", file=out)
+    if not config.get("site_config_active"):
+        discovered = discover_shared_site_configs()
+        if discovered:
+            best = discovered[0]
+            print("", file=out)
+            print(
+                f"  Shared lab containers detected on this workstation "
+                f"(owner {best['owner']}:{best['group']}, {best['ready_count']}/{best['total_count']} tools ready):",
+                file=out,
+            )
+            print(f"    marvin --set-site-config {best['path']}", file=out)
     return EXIT_OK
 
 
@@ -6569,6 +6737,7 @@ def set_site_config_command(
     if raw == "" or raw.lower() in ("none", "clear", "off"):
         user_cfg["site_config"] = ""
         user_cfg["site_config_source"] = ""
+        user_cfg["site_config_declined"] = ["*"]
         saved = save_tools_config(user_cfg)
         print(f"marvin: cleared shared site_config in {saved}", file=out)
         return EXIT_OK
@@ -6599,6 +6768,7 @@ def set_site_config_command(
     else:
         user_cfg["site_config_source"] = ""
     user_cfg["site_config"] = target_path
+    user_cfg["site_config_declined"] = []
     saved = save_tools_config(user_cfg)
     effective = load_tools_config()
     sdirs = collect_tool_search_dirs([], effective)
@@ -8236,13 +8406,24 @@ def restart_with_new_program(program_folder: str, argv: List[str]) -> None:
     os.execv(sys.executable, [sys.executable, new_program_path, "--no-update-check"] + list(argv))
 
 
-def sync_site_tools_on_update(output_stream) -> None:
-    """Refresh or auto-link an active shared `site_tools.json` during `marvin --update` (zero hardcoded paths).
+def sync_site_tools_on_update(
+    output_stream,
+    input_stream=None,
+    allow_prompt: bool = False,
+    search_roots: Optional[Sequence[str]] = None,
+    announce_existing: bool = True,
+) -> bool:
+    """Refresh or safely opt-in link a shared `site_tools.json` during `marvin --update` or first launch.
 
-    If `~/.config/marvin/tools.json` carries a `site_config_source` pointer file whose target changed,
-    update `site_config` automatically. If no `site_config` is saved yet but a standard site config is
-    present (via `MARVIN_SITE_TOOLS_CONFIG`, beside `PROGRAM_FOLDER`, or `/etc/marvin/site_tools.json`),
-    persist the link once. Prints one status line whenever a shared site config is active.
+    1. If `~/.config/marvin/tools.json` carries a `site_config_source` pointer file whose target changed,
+       update `site_config` automatically.
+    2. If no `site_config` is saved yet but a trusted admin/env config exists (`MARVIN_SITE_TOOLS_CONFIG`,
+       beside `PROGRAM_FOLDER`, `/etc/marvin/site_tools.json`, `/usr/local/share/marvin/site_tools.json`,
+       or `/opt/marvin/site_tools.json`), persist the link automatically.
+    3. Otherwise, when `allow_prompt=True` and the user has not opted out (`site_config_declined`), scan
+       local shared mounts (`discover_shared_site_configs`) for readable non-world-writable
+       `marvin_containers/site_tools.json` folders, display the owner/group and ready tool count, and ask
+       yes/no before saving into `~/.config/marvin/tools.json`.
     """
     try:
         user_cfg = load_user_tools_config()
@@ -8260,26 +8441,72 @@ def sync_site_tools_on_update(output_stream) -> None:
                         changed = True
         active_site = resolve_site_tools_config_path(user_cfg)
         if active_site and not str(user_cfg.get("site_config", "")).strip():
-            # Auto-persist a newly discovered site config (e.g. from env var, shared folder, or /etc/marvin).
+            # Auto-persist a newly discovered trusted admin/env site config.
             user_cfg["site_config"] = active_site
             changed = True
         if changed:
             save_tools_config(user_cfg)
         if active_site:
-            effective = load_tools_config()
-            sdirs = collect_tool_search_dirs([], effective)
-            ready_count = sum(
-                1 for spec in PROCESSING_TOOLS_CATALOG
-                if resolve_tool_descriptor(spec, effective, sdirs)["available"]
-            )
+            if announce_existing:
+                effective = load_tools_config()
+                sdirs = collect_tool_search_dirs([], effective)
+                ready_count = sum(
+                    1 for spec in PROCESSING_TOOLS_CATALOG
+                    if resolve_tool_descriptor(spec, effective, sdirs)["available"]
+                )
+                print(
+                    f"marvin: shared processing tools linked via {active_site} "
+                    f"({ready_count}/{len(PROCESSING_TOOLS_CATALOG)} tools ready).",
+                    file=output_stream,
+                )
+            return True
+
+        # No active site_config yet: optionally discover a shared lab container hub and ask yes/no.
+        declined = set(user_cfg.get("site_config_declined", []))
+        if "*" in declined:
+            return False
+        if not allow_prompt:
+            return False
+        candidates = [
+            c for c in discover_shared_site_configs(search_roots=search_roots)
+            if c["path"] not in declined
+        ]
+        if not candidates:
+            return False
+        best = candidates[0]
+        in_stream = input_stream if input_stream is not None else sys.stdin
+        question_lines = [
+            "MARVIN found a shared read-only container folder on this workstation:",
+            f"  Config : {best['path']}",
+            f"  Owner  : {best['owner']}:{best['group']}",
+            f"  Tools  : {best['ready_count']}/{best['total_count']} ready ({', '.join(best['tool_names'])})",
+            "Do you want to link these shared containers into ~/.config/marvin/tools.json?",
+        ]
+        if ask_yes_no(question_lines, in_stream, output_stream):
+            user_cfg["site_config"] = best["path"]
+            if best.get("source_path"):
+                user_cfg["site_config_source"] = best["source_path"]
+            user_cfg["site_config_declined"] = []
+            saved = save_tools_config(user_cfg)
             print(
-                f"marvin: shared processing tools linked via {active_site} "
-                f"({ready_count}/{len(PROCESSING_TOOLS_CATALOG)} tools ready).",
+                f"marvin: linked shared site_config -> {best['path']} "
+                f"({best['ready_count']}/{best['total_count']} tools ready; saved in {saved}).",
                 file=output_stream,
             )
+            return True
+        new_declined = list(user_cfg.get("site_config_declined", []))
+        if best["path"] not in new_declined:
+            new_declined.append(best["path"])
+        user_cfg["site_config_declined"] = new_declined
+        save_tools_config(user_cfg)
+        print(
+            f"Not linked. You can link it any time with:  marvin --set-site-config {best['path']}",
+            file=output_stream,
+        )
+        return False
     except Exception:
-        # Never fail `marvin --update` over an optional site-config check.
-        return
+        # Never fail `marvin --update` or startup over an optional site-config check.
+        return False
 
 
 def update_command(program_folder: str, environment: Dict[str, str], auto_apply: bool = False) -> int:
@@ -8298,8 +8525,29 @@ def update_command(program_folder: str, environment: Dict[str, str], auto_apply:
     except UpdateError as update_error:
         print(f"marvin: {update_error}", file=sys.stderr)
         return EXIT_INPUT_PROBLEM
-    if outcome in ("updated", "current"):
-        sync_site_tools_on_update(sys.stdout)
+    if outcome == "updated":
+        # Invoke the NEWLY installed marvin_open.py --sync-site-config when supported so any post-update
+        # site_config discovery or linking runs from the new version immediately inside `marvin --update`.
+        new_program = os.path.join(program_folder, "marvin_open.py")
+        supports_sync = False
+        try:
+            with open(new_program, mode="r", encoding="utf-8", errors="ignore") as prog_fh:
+                supports_sync = "--sync-site-config" in prog_fh.read()
+        except OSError:
+            supports_sync = False
+        if supports_sync:
+            try:
+                subprocess.run([sys.executable, new_program, "--sync-site-config"], env=dict(environment), check=False)
+                return EXIT_OK
+            except OSError:
+                pass
+        sync_site_tools_on_update(
+            sys.stdout, input_stream=sys.stdin, allow_prompt=(sys.stdin.isatty() and sys.stderr.isatty()), announce_existing=True
+        )
+    elif outcome == "current":
+        sync_site_tools_on_update(
+            sys.stdout, input_stream=sys.stdin, allow_prompt=(sys.stdin.isatty() and sys.stderr.isatty()), announce_existing=True
+        )
     return EXIT_OK
 
 
@@ -8724,6 +8972,7 @@ def build_argument_parser() -> argparse.ArgumentParser:
                         help="register an existing local .sif file for TOOL in ~/.config/marvin/tools.json and stop")
     parser.add_argument("--set-site-config", default=None, metavar="FILE",
                         help="link a shared read-only lab site_tools.json in ~/.config/marvin/tools.json (or 'none' to clear) and stop")
+    parser.add_argument("--sync-site-config", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--tools-dir", action="append", default=[], metavar="DIR", dest="tools_dirs",
                         help="folder searched for local .sif containers (repeatable; also $MARVIN_TOOLS_DIR)")
     parser.add_argument("--no-processing", action="store_true",
@@ -9018,6 +9267,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     if arguments.set_site_config is not None:
         wsl_flag = detect_wsl()
         return set_site_config_command(arguments.set_site_config, wsl_flag, os.getcwd())
+    if getattr(arguments, "sync_site_config", False):
+        sync_site_tools_on_update(
+            sys.stdout, input_stream=sys.stdin, allow_prompt=(sys.stdin.isatty() and sys.stderr.isatty()), announce_existing=True
+        )
+        return EXIT_OK
     if arguments.download_tools is not None:
         return download_tools_command(
             requested_ids=arguments.download_tools,
@@ -9029,6 +9283,17 @@ def main(argv: Optional[List[str]] = None) -> int:
     # install_marvin.sh). It returns at once in all other cases; after an update the new program takes
     # over this process with the same arguments.
     automatic_update_check(PROGRAM_FOLDER, os.environ, arguments, argv)
+    # MARVIN 1.6.2: on an interactive terminal launch (not --dry-run/--png/--no-processing), if no shared
+    # site_config is configured or declined yet, offer to link a shared lab marvin_containers/site_tools.json
+    # once (showing owner/group and asking yes/no) so users upgraded via `marvin --update` link automatically.
+    if (
+        sys.stdin.isatty()
+        and sys.stderr.isatty()
+        and not arguments.dry_run
+        and arguments.png is None
+        and not arguments.no_processing
+    ):
+        sync_site_tools_on_update(sys.stdout, input_stream=sys.stdin, allow_prompt=True, announce_existing=False)
     # WSL or not (K:\ paths, browser choice).
     wsl = detect_wsl()
     # `os.getcwd()` = the current folder, for relative PATHs.

@@ -1874,7 +1874,7 @@ def check_marvin14_history_and_updates(launcher, tree: Dict[str, object], python
 def check_marvin15_history(launcher, tree: Dict[str, object]) -> None:
     """MARVIN 1.5/1.6 (DOC_LEVEL=ULTRA): MARVIN_VERSION == 1.6, POST /api/history_write mode=delete,
     *_marvin_tags suffix & tag_sessions discovery, and indexed custom-folder write permission."""
-    check(launcher.MARVIN_VERSION == "1.6.1", f"1.6.1 MARVIN_VERSION is '1.6.1' (got {launcher.MARVIN_VERSION!r})")
+    check(launcher.MARVIN_VERSION == "1.6.2", f"1.6.2 MARVIN_VERSION is '1.6.2' (got {launcher.MARVIN_VERSION!r})")
 
     root_dir = os.path.join(tree["base"], "marvin15_root")
     custom_dir = os.path.join(tree["base"], "marvin15_custom_outside_root")
@@ -2157,6 +2157,8 @@ def install_environment(environment: Dict[str, str], home_folder: str, python: s
     # `os.pathsep` is ":" on Linux and macOS: the test Python's folder goes before the usual PATH.
     install_env["PATH"] = python_folder + os.pathsep + environment.get("PATH", "")
     install_env["MARVIN_UPDATE_URL"] = server.address
+    # Isolate fake-home launcher tests from any real shared site_tools.json on the test workstation.
+    install_env["MARVIN_SITE_TOOLS_CONFIG"] = "none"
     # `dict.pop(key, None)` removes the key when it is there and does nothing otherwise.
     install_env.pop("MARVIN_NO_UPDATE_CHECK", None)
     return install_env

@@ -1,7 +1,25 @@
 # Changelog
 
-Only MARVIN 1.6.1 is distributed. The earlier versions, under the name MNI DisplayPad and MARVIN 1.0–1.6, are
+Only MARVIN 1.6.2 is distributed. The earlier versions, under the name MNI DisplayPad and MARVIN 1.0–1.6.1, are
 described here for reference; their pages are not part of this release.
+
+## MARVIN 1.6.2 (2026-12-01)
+
+Safe, owner-verified discovery of shared read-only lab container hubs during `marvin --update` and first launch.
+
+- **Shared lab container discovery (`src/launcher/marvin_open.py`):**
+  - Added bounded, read-only `discover_shared_site_configs()` (zero hardcoded lab paths; scans standard POSIX
+    shared roots `/data`, `/shared`, `/projects`, `/opt` depths 0–2 with a 2.5 s budget and <= 400 entries/dir,
+    skipping symlinks and world-writable files) to locate readable `marvin_containers/site_tools.json` configs.
+  - Wired into `marvin --update` (including invoking the newly installed version's `--sync-site-config` hook
+    immediately after replacing files) and interactive `marvin` launch when no `site_config` is configured yet:
+    displays the config path, OS `owner:group`, and ready tool count, asks `yes/no` before linking into
+    `~/.config/marvin/tools.json`, and persists declined paths (`site_config_declined`) so it never nags twice.
+  - `marvin --list-tools` prints a read-only linking tip if a shared lab config is detected and not yet linked.
+  - Also checks standard system admin drop-ins `/etc/marvin/site_tools.json`,
+    `/usr/local/share/marvin/site_tools.json`, and `/opt/marvin/site_tools.json`.
+- **Verification:** `check_processing.py` 92/92 pass, `check_launcher.py` 299/299 pass, `check_licences.py`
+  109/109 pass, public-tree `leak_scan.py` 0 leaks.
 
 ## MARVIN 1.6.1 (2026-12-01)
 

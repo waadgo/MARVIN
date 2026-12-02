@@ -10,7 +10,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const shown = (id) => getComputedStyle(document.getElementById(id)).display !== "none";
   // the version being tested: change it with VERSION in build.py and APP_VERSION in js/01_core.js
-  const VER = "1.6.1"; // MARVIN 1.6.1
+  const VER = "1.6.2"; // MARVIN 1.6.2
 
   // #ui42=<view>: states for screenshots (about, aboutlic)
   T.ui42 = async (view) => {

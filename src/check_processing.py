@@ -895,6 +895,58 @@ def main() -> int:
                   and os.path.realpath(site_json_v2) in upd_buf.getvalue()
                   and "tools ready" in upd_buf.getvalue(),
                   "v1.6.1 sync_site_tools_on_update follows updated site_config_source pointer on marvin --update")
+
+            # MARVIN 1.6.2: safe owner-verified discovery of shared marvin_containers/site_tools.json
+            disc_root = os.path.join(s_tmp, "mock_mount")
+            disc_mc = os.path.join(disc_root, "vol1", "labadmin", "marvin_containers")
+            os.makedirs(disc_mc, exist_ok=True)
+            disc_sif = os.path.join(disc_mc, "fondue_v1_6.sif")
+            with open(disc_sif, "wb") as fh:
+                fh.write(b"SIF")
+            disc_json = os.path.join(disc_mc, "site_tools.json")
+            with open(disc_json, "w", encoding="utf-8") as fh:
+                json.dump({"version": 1, "search_dirs": [disc_mc], "tools": {"fondue": {"sif_path": disc_sif}}}, fh)
+            os.chmod(disc_json, 0o444)
+            # World-writable rogue config must be ignored by discover_shared_site_configs.
+            rogue_mc = os.path.join(disc_root, "vol1", "rogue", "marvin_containers")
+            os.makedirs(rogue_mc, exist_ok=True)
+            rogue_json = os.path.join(rogue_mc, "site_tools.json")
+            with open(rogue_json, "w", encoding="utf-8") as fh:
+                json.dump({"version": 1, "search_dirs": [disc_mc], "tools": {"fondue": {"sif_path": disc_sif}}}, fh)
+            os.chmod(rogue_json, 0o666)
+
+            found_sites = launcher.discover_shared_site_configs(search_roots=[disc_root])
+            check(len(found_sites) == 1 and found_sites[0]["path"] == os.path.realpath(disc_json)
+                  and found_sites[0]["ready_count"] == 1 and bool(found_sites[0]["owner"]),
+                  "v1.6.2 discover_shared_site_configs finds read-only site_tools.json and ignores world-writable ones")
+
+            # Verify interactive decline remembers path and never re-prompts, and yes links it cleanly.
+            fresh_user_cfg = os.path.join(s_tmp, "fresh_user_tools.json")
+            os.environ["MARVIN_TOOLS_CONFIG"] = fresh_user_cfg
+            no_buf = io.StringIO()
+            linked_no = launcher.sync_site_tools_on_update(
+                no_buf, input_stream=io.StringIO("no\n"), allow_prompt=True, search_roots=[disc_root], announce_existing=False
+            )
+            declined_cfg = json.load(open(fresh_user_cfg, "r", encoding="utf-8"))
+            no_buf_2 = io.StringIO()
+            linked_no_2 = launcher.sync_site_tools_on_update(
+                no_buf_2, input_stream=io.StringIO("yes\n"), allow_prompt=True, search_roots=[disc_root], announce_existing=False
+            )
+            check((not linked_no) and (not linked_no_2)
+                  and os.path.realpath(disc_json) in declined_cfg.get("site_config_declined", [])
+                  and no_buf_2.getvalue() == "",
+                  "v1.6.2 sync_site_tools_on_update respects 'no' answer and never re-prompts")
+
+            yes_user_cfg = os.path.join(s_tmp, "yes_user_tools.json")
+            os.environ["MARVIN_TOOLS_CONFIG"] = yes_user_cfg
+            yes_buf = io.StringIO()
+            linked_yes = launcher.sync_site_tools_on_update(
+                yes_buf, input_stream=io.StringIO("yes\n"), allow_prompt=True, search_roots=[disc_root], announce_existing=False
+            )
+            linked_cfg = json.load(open(yes_user_cfg, "r", encoding="utf-8"))
+            check(linked_yes and linked_cfg.get("site_config") == os.path.realpath(disc_json)
+                  and "Owner" in yes_buf.getvalue() and "linked shared site_config" in yes_buf.getvalue(),
+                  "v1.6.2 sync_site_tools_on_update shows owner and links shared site_tools.json when user answers 'yes'")
         finally:
             for k, v in saved_env.items():
                 if v is None:
