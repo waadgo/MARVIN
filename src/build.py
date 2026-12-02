@@ -28,16 +28,15 @@ import jsfive_patch
 import tailwind_css
 import themes
 
-VERSION = "1.7.0"
-# MARVIN 1.7.0: exact zoomed/collapsed UI PNG capture; clean-view toggle (Shift+H); 3-axis QC
-# montage PNG mode with multi-volume overlays and customizable vector mask outlines (colour,
-# linewidth, fill/outline); 3D all-masks rendering (microSAM + manual editing) and Freeview-style
-# 3D orthogonal MRI underlay slice planes; Register eye toggle next to filename and per-column
-# opacity slider sync; FONDUE v1.6.1 integration (default RAVEN v1.6 local affine matching before
-# optional 0-1 / 0-255 normalization); L-text / dark-mode / collapsed At the crosshair + Colour +
-# Files defaults; WCAG-verified tag contrast across all themes; flush docked top workspace bar;
-# 4-position dockable tool strip with live mode sign & tooltip.
-VERSION_DATE = "1 December 2026"
+VERSION = "1.7.1"
+# MARVIN 1.7.1: Processing Tools fixes & DOI/GitHub verification — fixed SimpleITK int32 label
+# conversion (SynthSeg), prevented FastSurferVINN GPU OOM on sub-mm scans (--viewagg_device cpu,
+# --no_biasfield/--no_cereb/--no_hypothal/--no_cc, sub-0.7 mm clamping, direct .nii.gz output,
+# empty-seg/OOM guard), migrated microSAM public weight downloads from retired EBI S3 to live
+# BioImage.IO Hypha + shared read-only weights_dir support, triple-verified all DOIs (fixing
+# BISON 10.1002/mrm.28547 and adding GOUHFI 10.1162/IMAG.a.960 + arXiv 2601.09006), and added
+# clickable GitHub repository links alongside DOIs in the UI, CLI, and provenance sidecars.
+VERSION_DATE = "2 December 2026"
 
 problems = []
 mods = {f: open(f, encoding="utf-8").read() for f in sorted(glob.glob("js/*.js"))}

@@ -27,14 +27,14 @@ Stage: final
     Image bison
     UpstreamRepo https://github.com/VANDAlab/BISON
     ToolLicense BSD-style academic license (LICENCE, Mahsa Dadar & D. Louis Collins, VANDAlab)
-    Citation "Dadar M, Collins DL. Magnetic Resonance in Medicine. 2021;85(4):1881-1894. doi:10.1002/mrm.28502"
+    Citation "Dadar M, Collins DL. Magnetic Resonance in Medicine. 2021;85(4):1881-1894. doi:10.1002/mrm.28547"
 
 %help
     Standalone VANDAlab BISON (8-class pretrained T1w tissue segmentation) container for MARVIN 1.6.1.
     Please cite:
       Dadar M, Collins DL. BISON: Brain tissue segmentation pipeline using T1-weighted magnetic
       resonance images and a random forest classifier. Magnetic Resonance in Medicine.
-      2021;85(4):1881-1894. https://doi.org/10.1002/mrm.28502
+      2021;85(4):1881-1894. https://doi.org/10.1002/mrm.28547
 
     Usage:
       apptainer run --cleanenv --env PYTHONNOUSERSITE=1 bison.sif \

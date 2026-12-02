@@ -336,7 +336,7 @@ APP_NAME = "marvin_open"
 # The MARVIN release this program belongs to (the same number as CITATION.cff; src/make_release.py
 # refuses to build a release when they differ, and src/check_launcher.py checks it). `marvin --version`
 # prints it, and the update check (section 13b) compares it with the newest release.
-MARVIN_VERSION = "1.7.0"
+MARVIN_VERSION = "1.7.1"
 
 # Section 13b (updates). The newest release's information file. GitHub answers an address of the form
 # .../releases/latest/download/<file name> with a redirection to that file of the newest release, so this
@@ -3624,8 +3624,8 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
         "sif_filenames": ["raven_v1_6.sif", "raven_v1_*.sif"],
         "estimated_gb": "~5.5 GB",
         "license": "Academic research (RAVEN v1.6; register your local .sif container)",
-        "license_url": "https://doi.org/10.1101/2025.09.22.677945",
-        "repo_url": "https://doi.org/10.1101/2025.09.22.677945",
+        "license_url": "https://github.com/waadgo/RAVEN",
+        "repo_url": "https://github.com/waadgo/RAVEN",
         "authors": "Walter Adame-Gonzalez, Roqaie Moqadam, Yashar Zeighami, Mahsa Dadar",
         "citations": [
             {
@@ -3692,20 +3692,48 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
         "license": "Apache-2.0 (mafortin/GOUHFI; ANTsPyNet cache stored separately)",
         "license_url": "https://github.com/mafortin/GOUHFI",
         "repo_url": "https://github.com/mafortin/GOUHFI",
-        "authors": "Marc-Antoine Fortin et al.",
+        "authors": "Marc-Antoine Fortin, Anne Louise Kristoffersen, Michael Staff Larsen, Laurent Lamalle, Rüdiger Stirnberg, Pål Erik Goa",
         "citations": [
             {
-                "text": "Fortin M-A et al. GOUHFI: Generalized and Optimized segmentation tool for Ultra-High Field Images. GitHub & Zenodo (doi:10.5281/zenodo.15255556).",
+                "text": "Fortin M-A, Kristoffersen AL, Larsen MS, Lamalle L, Stirnberg R, Goa PE. GOUHFI: A novel contrast- and resolution-agnostic segmentation tool for ultra-high-field MRI. Imaging Neuroscience. 2025;3:IMAG.a.960.",
+                "doi": "https://doi.org/10.1162/IMAG.a.960",
+                "bibtex": (
+                    "@article{fortin2025gouhfi,\n"
+                    "  title={GOUHFI: A novel contrast- and resolution-agnostic segmentation tool for ultra-high-field MRI},\n"
+                    "  author={Fortin, Marc-Antoine and Kristoffersen, Anne Louise and Larsen, Michael Staff and Lamalle, Laurent and Stirnberg, R{\\\"u}diger and Goa, P{\\aa}l Erik},\n"
+                    "  journal={Imaging Neuroscience},\n"
+                    "  volume={3},\n"
+                    "  year={2025},\n"
+                    "  doi={10.1162/IMAG.a.960}\n"
+                    "}"
+                ),
+            },
+            {
+                "text": "Fortin M-A, Kristoffersen AL, Goa PE. GOUHFI 2.0: A Next-Generation Toolbox for Brain Segmentation and Cortex Parcellation at Ultra-High Field MRI. arXiv. 2026.",
+                "doi": "https://doi.org/10.48550/arXiv.2601.09006",
+                "bibtex": (
+                    "@article{fortin2026gouhfi2,\n"
+                    "  title={GOUHFI 2.0: A Next-Generation Toolbox for Brain Segmentation and Cortex Parcellation at Ultra-High Field MRI},\n"
+                    "  author={Fortin, Marc-Antoine and Kristoffersen, Anne Louise and Goa, P{\\aa}l Erik},\n"
+                    "  journal={arXiv preprint arXiv:2601.09006},\n"
+                    "  year={2026},\n"
+                    "  doi={10.48550/arXiv.2601.09006}\n"
+                    "}"
+                ),
+            },
+            {
+                "text": "Fortin M-A, Larsen MS, Kristoffersen AL, Goa PE. GOUHFI: Generalized and Optimized segmentation tool for Ultra-High Field Images. Zenodo. 2025.",
                 "doi": "https://doi.org/10.5281/zenodo.15255556",
                 "bibtex": (
-                    "@software{fortin_gouhfi,\n"
+                    "@software{fortin2025gouhfi_zenodo,\n"
                     "  title={GOUHFI: Generalized and Optimized segmentation tool for Ultra-High Field Images},\n"
-                    "  author={Fortin, Marc-Antoine},\n"
+                    "  author={Fortin, Marc-Antoine and Larsen, Michael Staff and Kristoffersen, Anne Louise and Goa, P{\\aa}l Erik},\n"
+                    "  year={2025},\n"
                     "  url={https://github.com/mafortin/GOUHFI},\n"
                     "  doi={10.5281/zenodo.15255556}\n"
                     "}"
                 ),
-            }
+            },
         ],
         "download_spec": {
             "kind": "docker",
@@ -3742,7 +3770,7 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
         "name": "FastSurferVINN",
         "category": "MRI Segmentation",
         "modality": "MRI",
-        "description": "Fast whole-brain anatomical MRI segmentation (95 structures, DKT atlas) at native resolution down to 0.7 mm via --seg_only (no external license file needed).",
+        "description": "Fast whole-brain T1-weighted MRI anatomical segmentation (95 structures, DKT atlas) at 0.7–1.0 mm via --seg_only with OOM-safe CPU view aggregation (for T2*/FLAIR/other contrasts, use GOUHFI or SynthSeg).",
         "output_role": "labels",
         "output_suffix": "_fastsurfervinn",
         "native_extensions": [".nii", ".nii.gz", ".mgz", ".mgh"],
@@ -3797,9 +3825,37 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
                 "label": "Voxel resolution",
                 "type": "select",
                 "default": "min",
-                "options": ["min", "0.7", "0.8", "1.0"],
-                "option_labels": {"min": "min (native down to 0.7 mm)", "0.7": "0.7 mm", "0.8": "0.8 mm", "1.0": "1.0 mm"},
-                "help": "Internal FastSurferVINN resolution (--vox_size).",
+                "options": ["min", "0.7", "0.8", "1.0", "min_native"],
+                "option_labels": {
+                    "min": "min (native down to 0.7 mm, default)",
+                    "0.7": "0.7 mm isotropic",
+                    "0.8": "0.8 mm isotropic",
+                    "1.0": "1.0 mm isotropic",
+                    "min_native": "Exact native (experimental < 0.7 mm, high RAM)",
+                },
+                "help": "Internal FastSurferVINN resolution (--vox_size). Default 'min' preserves 0.7–1.0 mm and clamps scans below 0.7 mm to 0.7 mm (FastSurferVINN's validated training range).",
+            },
+            {
+                "id": "viewagg_device",
+                "label": "View aggregation device",
+                "type": "select",
+                "default": "cpu",
+                "options": ["cpu", "auto", "cuda"],
+                "option_labels": {
+                    "cpu": "CPU RAM (default — prevents GPU OOM on sub-mm scans)",
+                    "auto": "Auto (FastSurfer default; may OOM GPU below 0.8 mm)",
+                    "cuda": "GPU VRAM (fastest on 1 mm; needs >24 GiB for sub-mm)",
+                },
+                "help": "2D CNN inference still runs on GPU (--device cuda); aggregating the 3D probability tensor in CPU RAM avoids CUDA OOM errors.",
+            },
+            {
+                "id": "batch_size",
+                "label": "Batch size (--batch_size)",
+                "type": "int",
+                "default": 1,
+                "min": 1,
+                "max": 16,
+                "help": "Slices per forward pass (default 1 keeps peak GPU memory minimal).",
             },
             {
                 "id": "threads",
@@ -3918,14 +3974,14 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
         "minc_bridge_supported": False,
         "sif_filenames": ["bison.sif", "bison*.sif"],
         "estimated_gb": "~2.5 GB",
-        "license": "BSD-style academic license (LICENCE-BISON.txt, VANDAlab)",
-        "license_url": "https://github.com/VANDAlab",
-        "repo_url": "https://github.com/VANDAlab",
+        "license": "BSD-style academic license (LICENCE, VANDAlab)",
+        "license_url": "https://github.com/VANDAlab/BISON/blob/master/LICENCE",
+        "repo_url": "https://github.com/VANDAlab/BISON",
         "authors": "Mahsa Dadar, D. Louis Collins (VANDAlab, McGill University)",
         "citations": [
             {
                 "text": "Dadar M, Collins DL. BISON: Brain tISsue segmentatiON pipeline using T1-weighted magnetic resonance images and a random forest classifier. Magnetic Resonance in Medicine. 2021;85(4):1881-1894.",
-                "doi": "https://doi.org/10.1002/mrm.28502",
+                "doi": "https://doi.org/10.1002/mrm.28547",
                 "bibtex": (
                     "@article{dadar2021bison,\n"
                     "  title={BISON: Brain tISsue segmentatiON pipeline using T1-weighted magnetic resonance images and a random forest classifier},\n"
@@ -3935,7 +3991,7 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
                     "  number={4},\n"
                     "  pages={1881--1894},\n"
                     "  year={2021},\n"
-                    "  doi={10.1002/mrm.28502}\n"
+                    "  doi={10.1002/mrm.28547}\n"
                     "}"
                 ),
             },
@@ -4013,6 +4069,7 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
             {
                 "text": "Kirillov A, Mintun E, Ravi N, Mao H, Rolland C, Gustafson L, Xiao T, Whitehead S, Berg AC, Lo W-Y, Dollár P, Girshick R. Segment Anything. ICCV. 2023.",
                 "doi": "https://doi.org/10.1109/ICCV51070.2023.00371",
+                "repo_url": "https://github.com/facebookresearch/segment-anything",
                 "bibtex": (
                     "@inproceedings{kirillov2023sam,\n"
                     "  title={Segment Anything},\n"
@@ -4108,6 +4165,7 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
             {
                 "text": "Kirillov A, Mintun E, Ravi N, Mao H, Rolland C, Gustafson L, Xiao T, Whitehead S, Berg AC, Lo W-Y, Dollár P, Girshick R. Segment Anything. ICCV. 2023.",
                 "doi": "https://doi.org/10.1109/ICCV51070.2023.00371",
+                "repo_url": "https://github.com/facebookresearch/segment-anything",
                 "bibtex": (
                     "@inproceedings{kirillov2023sam,\n"
                     "  title={Segment Anything},\n"
@@ -5129,11 +5187,23 @@ def convert_volume_format(src_path: str, dst_path: str, is_label: bool, bridge: 
                 raise RuntimeError(f"nii2mnc failed (exit {res.returncode}): {(res.stdout or '').strip()}")
             return
     if bridge["kind"] == "simpleitk":
+        # MARVIN 1.7.1: `sitk.Round` only supports float32/float64 pixel types (calling it on
+        # int32 outputs from SynthSeg throws `RoundImageFilter: 32-bit signed integer is not
+        # supported`). Round only floating-point inputs, then inspect the real min/max with
+        # `MinimumMaximumImageFilter` so discrete label maps preserve exact integer IDs without
+        # clipping or unsigned wraparound.
         script = (
             "import sys, SimpleITK as sitk\n"
             "img = sitk.ReadImage(sys.argv[1])\n"
             "if sys.argv[3] == '1':\n"
-            "    img = sitk.Cast(sitk.Round(img), sitk.sitkUInt16)\n"
+            "    if img.GetPixelID() in (sitk.sitkFloat32, sitk.sitkFloat64):\n"
+            "        img = sitk.Round(img)\n"
+            "    mm = sitk.MinimumMaximumImageFilter()\n"
+            "    mm.Execute(img)\n"
+            "    vmin = mm.GetMinimum()\n"
+            "    vmax = mm.GetMaximum()\n"
+            "    target_pid = sitk.sitkUInt16 if (vmin >= 0 and vmax <= 65535) else sitk.sitkInt32\n"
+            "    img = sitk.Cast(img, target_pid)\n"
             "sitk.WriteImage(img, sys.argv[2])\n"
         )
         res = subprocess.run(
@@ -5149,6 +5219,180 @@ def convert_volume_format(src_path: str, dst_path: str, is_label: bool, bridge: 
     raise RuntimeError(
         "MINC <-> NIfTI conversion requires minc-toolkit (mnc2nii/nii2mnc) or SimpleITK on the host."
     )
+
+
+# Official BioImage.IO Hypha download URLs for released public `micro-sam` LM models (MARVIN 1.7.1).
+# Upstream `computational-cell-analytics/micro-sam` migrated from the retired EBI Embassy S3 host
+# (`uk1s3.embassy.ebi.ac.uk`, which now resets TLS connections) to `hypha.aicell.io` with identical
+# model weights and `xxh128` checksums. Pre-populating `<cache_dir>/micro_sam/models/<key>` lets
+# `pooch` inside `microsam_minc.sif` verify the local file hash without touching the retired EBI host.
+MICROSAM_PUBLIC_MODEL_URLS: Dict[str, Tuple[Tuple[str, str], ...]] = {
+    "vit_b_lm": (
+        ("vit_b_lm", "https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-bug/files/vit_b.pt?version=v2"),
+        ("vit_b_lm_decoder", "https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-bug/files/vit_b_decoder.pt?version=v2"),
+    ),
+    "vit_l_lm": (
+        ("vit_l_lm", "https://hypha.aicell.io/bioimage-io/artifacts/idealistic-rat/files/vit_l.pt?version=v2"),
+        ("vit_l_lm_decoder", "https://hypha.aicell.io/bioimage-io/artifacts/idealistic-rat/files/vit_l_decoder.pt?version=v2"),
+    ),
+    "vit_t_lm": (
+        ("vit_t_lm", "https://hypha.aicell.io/bioimage-io/artifacts/faithful-chicken/files/vit_t.pt?version=v2"),
+        ("vit_t_lm_decoder", "https://hypha.aicell.io/bioimage-io/artifacts/faithful-chicken/files/vit_t_decoder.pt?version=v2"),
+    ),
+}
+
+
+def read_nifti_min_voxel_spacing_mm(file_path: str) -> Optional[float]:
+    """Read the minimum positive spatial voxel spacing (mm) from a NIfTI-1 (`.nii` / `.nii.gz`) header.
+
+    Parameters:
+        file_path: path to a NIfTI-1 file on disk (plain or gzip-compressed).
+    Returns:
+        Minimum positive value across `pixdim[1:4]` in mm (float), or `None` if unreadable / not NIfTI-1.
+    Reason:
+        FastSurferVINN's validated resolution domain is `0.7–1.0 mm`; passing `--vox_size min` on
+        a `0.5 mm` scan conforms to ~480^3 voxels (~21 GB float16 view-aggregation tensor). Reading
+        the 348-byte NIfTI-1 header directly in pure Python lets MARVIN detect `< 0.7 mm` inputs
+        before launching the container with zero external dependencies.
+    """
+    # Standard-library `gzip` and `struct` decode the 348-byte NIfTI-1 header without numpy/nibabel.
+    import gzip
+    import struct
+
+    try:
+        # Read the leading 348 bytes (decompressing transparently when gzipped).
+        with open(file_path, mode="rb") as raw_fh:
+            magic2 = raw_fh.read(2)
+        if magic2 == b"\x1f\x8b":
+            with gzip.open(file_path, mode="rb") as gz_fh:
+                hdr = gz_fh.read(348)
+        else:
+            with open(file_path, mode="rb") as raw_fh:
+                hdr = raw_fh.read(348)
+    except OSError:
+        return None
+    # A valid NIfTI-1 header is at least 348 bytes long and carries `n+1\0` or `ni1\0` at bytes 344..348.
+    if len(hdr) < 348 or hdr[344:348] not in (b"n+1\x00", b"ni1\x00"):
+        return None
+    # `sizeof_hdr` at byte offset 0 equals 348 in either little-endian (`<`) or big-endian (`>`) order.
+    if struct.unpack("<i", hdr[0:4])[0] == 348:
+        endian = "<"
+    elif struct.unpack(">i", hdr[0:4])[0] == 348:
+        endian = ">"
+    else:
+        return None
+    # `pixdim[0..7]` is 8 IEEE-754 float32 values starting at byte offset 76; spatial spacings are `pixdim[1..3]`.
+    pixdim = struct.unpack(f"{endian}8f", hdr[76:108])
+    spatial = [abs(float(v)) for v in pixdim[1:4] if v is not None and abs(float(v)) > 0.0 and abs(float(v)) < 1000.0]
+    if not spatial:
+        return None
+    # DEBUG CHECK: a 0.5 mm isotropic scan returns ~0.5; a 1.0 mm scan returns ~1.0.
+    return min(spatial)
+
+
+def _locate_microsam_model_file(base_dir: str, model_key: str) -> str:
+    """Return an existing non-empty cached `micro-sam` weight path under `base_dir` for `model_key`, else `''`."""
+    if not base_dir or not os.path.isdir(base_dir):
+        return ""
+    # Check both `<cache_dir>/micro_sam/models/<key>` (runner layout) and `<weights_dir>/models/<key>` / direct `<key>`.
+    candidates = (
+        os.path.join(base_dir, "micro_sam", "models", model_key),
+        os.path.join(base_dir, "models", model_key),
+        os.path.join(base_dir, model_key),
+    )
+    for cand in candidates:
+        real_cand = os.path.realpath(cand)
+        if os.path.isfile(real_cand) and os.path.getsize(real_cand) > 0:
+            return real_cand
+    return ""
+
+
+def prepare_microsam_public_weights(
+    model_type: str,
+    user_cache_dir: str,
+    shared_weights_dir: str,
+    work_dir: str,
+    log_cb: Callable[[str], None],
+) -> Tuple[str, List[str]]:
+    """Ensure released public `micro-sam` weights exist locally before running `microsam_minc.sif`.
+
+    Resolution order for each required file (`model_type` + `{model_type}_decoder`):
+      1. Already present in the user's persistent cache (`~/.cache/marvin/weights/microsam/micro_sam/models/`).
+      2. Present in an optional shared read-only lab folder (`tools.microsam.weights_dir` in `site_tools.json`):
+         mounted `:ro` and symlinked into `work_dir/microsam_cache/micro_sam/models/` (zero bytes copied,
+         writable cache dir so `pooch` lock/temp files work cleanly).
+      3. Otherwise downloaded from the live official BioImage.IO Hypha mirror (`MICROSAM_PUBLIC_MODEL_URLS`)
+         into the user's persistent cache with up to 3 automatic retries, bypassing the retired EBI S3 host.
+
+    Returns:
+        `(effective_cache_dir, extra_ro_binds)` to pass to `build_tool_container_command`.
+    """
+    required_files = MICROSAM_PUBLIC_MODEL_URLS.get(model_type)
+    if not required_files:
+        return user_cache_dir, []
+
+    real_user_cache = os.path.realpath(user_cache_dir)
+    user_models_dir = os.path.join(real_user_cache, "micro_sam", "models")
+    os.makedirs(user_models_dir, exist_ok=True)
+    real_shared = os.path.realpath(os.path.expanduser(shared_weights_dir)) if shared_weights_dir else ""
+
+    # Determine where each required model file can be served from (user cache vs shared read-only lab dir vs download).
+    resolved_sources: Dict[str, str] = {}
+    used_shared = False
+    for key, _url in required_files:
+        hit_user = _locate_microsam_model_file(real_user_cache, key)
+        if hit_user:
+            resolved_sources[key] = hit_user
+            continue
+        hit_shared = _locate_microsam_model_file(real_shared, key) if real_shared else ""
+        if hit_shared:
+            resolved_sources[key] = hit_shared
+            used_shared = True
+
+    # Download any missing model file(s) from official BioImage.IO Hypha into the persistent user cache.
+    for key, hypha_url in required_files:
+        if key in resolved_sources:
+            continue
+        dest_file = os.path.join(user_models_dir, key)
+        log_cb(f"[marvin] Downloading released micro-sam weights '{key}' from official BioImage.IO Hypha mirror...")
+        last_exc: Optional[Exception] = None
+        for attempt in range(1, 4):
+            try:
+                buf = io.StringIO()
+                nbytes, _sha = _stream_download_verified(hypha_url, dest_file, output_stream=buf)
+                log_cb(f"[marvin] Cached micro-sam '{key}' ({nbytes / 1e6:.1f} MB) -> {dest_file}")
+                resolved_sources[key] = dest_file
+                last_exc = None
+                break
+            except Exception as exc:
+                last_exc = exc
+                log_cb(f"[marvin] Download attempt {attempt}/3 failed for '{key}': {exc}")
+                if attempt < 3:
+                    time.sleep(2.0 * attempt)
+        if last_exc is not None:
+            raise RuntimeError(
+                f"Could not download released micro-sam model '{key}' from official BioImage.IO Hypha ({hypha_url}): "
+                f"{last_exc}. Check internet access, or place the pre-downloaded weights under {user_models_dir} "
+                f"(or select a local custom .pt checkpoint)."
+            )
+
+    # If any file came from a shared read-only lab folder, symlink all resolved files into a writable per-job cache.
+    if used_shared and real_shared:
+        staged_cache = os.path.realpath(os.path.join(work_dir, "microsam_cache"))
+        staged_models = os.path.join(staged_cache, "micro_sam", "models")
+        os.makedirs(staged_models, exist_ok=True)
+        for key, src_file in resolved_sources.items():
+            link_path = os.path.join(staged_models, key)
+            if not os.path.lexists(link_path):
+                os.symlink(src_file, link_path)
+        extra_ro_binds = [f"{real_shared}:{real_shared}:ro"]
+        if any(p.startswith(real_user_cache + os.sep) for p in resolved_sources.values()):
+            extra_ro_binds.append(f"{real_user_cache}:{real_user_cache}:ro")
+        log_cb(f"[marvin] Using shared read-only micro-sam weights from {real_shared} (zero copy).")
+        return staged_cache, extra_ro_binds
+
+    # All files sit inside the user's persistent writable cache directory.
+    return real_user_cache, []
 
 
 def deduplicate_bind_mounts(bind_specs: List[str]) -> List[str]:
@@ -5202,6 +5446,9 @@ def build_tool_container_command(
     params: Dict[str, Any],
     use_gpu: bool,
     overwrite: bool,
+    dry_run: bool = False,
+    microsam_cache_override: str = "",
+    microsam_extra_ro_binds: Optional[List[str]] = None,
 ) -> Tuple[List[str], Dict[str, Any]]:
     """Build a safe, fixed `argv` list (`shell=False`) for running `tool_spec` via Apptainer/Singularity.
 
@@ -5375,10 +5622,11 @@ def build_tool_container_command(
     if tool_id == "gouhfi":
         gouhfi_in = os.path.join(work_dir, "gouhfi_in")
         gouhfi_out = os.path.join(work_dir, "gouhfi_out")
-        os.makedirs(gouhfi_in, exist_ok=True)
-        os.makedirs(gouhfi_out, exist_ok=True)
-        staged_in = os.path.join(gouhfi_in, "subject_0000.nii.gz")
-        shutil.copy2(input_path, staged_in)
+        if not dry_run:
+            os.makedirs(gouhfi_in, exist_ok=True)
+            os.makedirs(gouhfi_out, exist_ok=True)
+            staged_in = os.path.join(gouhfi_in, "subject_0000.nii.gz")
+            shutil.copy2(input_path, staged_in)
         cfg_gouhfi_weights = str(load_tools_config().get("tools", {}).get("gouhfi", {}).get("weights_dir", "")).strip()
         weights_dir = (
             str(params.get("weights_dir", "")).strip()
@@ -5437,28 +5685,76 @@ def build_tool_container_command(
         return _finish("exec", extra_binds, inner)
 
     if tool_id == "fastsurfervinn":
+        # Validate `--vox_size`: default `"min"` preserves 0.7–1.0 mm and clamps scans below 0.7 mm to `0.7`
+        # (FastSurferVINN's validated training domain) to prevent 20+ GB view-aggregation OOM on 0.5 mm scans;
+        # `"min_native"` explicitly opts into experimental < 0.7 mm conforming.
         vox_size = str(params.get("vox_size", "min")).strip()
-        if vox_size not in ("min", "0.7", "0.8", "1.0"):
+        if vox_size not in ("min", "0.7", "0.8", "1.0", "min_native"):
             raise ValueError(f"Unsupported FastSurferVINN vox_size: {vox_size!r}")
+        # Validate `--viewagg_device`: default `"cpu"` runs 2D CNN slices on GPU (`--device cuda`) while
+        # aggregating the 3D float16 probability volume in system RAM so high-res scans never OOM GPU VRAM.
+        viewagg_device = str(params.get("viewagg_device", "cpu")).strip().lower() or "cpu"
+        if viewagg_device not in ("cpu", "auto", "cuda"):
+            raise ValueError(f"Unsupported FastSurferVINN viewagg_device: {viewagg_device!r}")
+        if not use_gpu and viewagg_device == "cuda":
+            viewagg_device = "cpu"
+        # Validate `--batch_size` (default `1` minimizes peak VRAM usage).
+        try:
+            batch_size = int(params.get("batch_size", 1))
+        except (TypeError, ValueError):
+            raise ValueError(f"FastSurferVINN batch_size must be an integer between 1 and 16 (got {params.get('batch_size')!r}).")
+        if not (1 <= batch_size <= 16):
+            raise ValueError(f"FastSurferVINN batch_size must be between 1 and 16 (got {batch_size}).")
         try:
             threads = int(params.get("threads", 4))
         except (TypeError, ValueError):
             threads = 4
         threads = max(1, min(32, threads))
+
+        # Resolve effective `--vox_size`: clamp `< 0.7 mm` scans to `0.7` under default `"min"`.
+        effective_vox_size = "min" if vox_size == "min_native" else vox_size
+        if vox_size == "min":
+            detected_min_mm = read_nifti_min_voxel_spacing_mm(input_path)
+            if detected_min_mm is not None and detected_min_mm < 0.699:
+                effective_vox_size = "0.7"
+                plan_info.setdefault("notices", []).append(
+                    f"Input voxel spacing is {detected_min_mm:.2f} mm (< 0.7 mm FastSurferVINN training limit); "
+                    "conforming to 0.7 mm isotropic with CPU view aggregation to prevent OOM "
+                    "(choose 'Exact native' in Voxel resolution for experimental < 0.7 mm)."
+                )
+
         fs_sd = os.path.join(work_dir, "fastsurfer_sd")
-        os.makedirs(fs_sd, exist_ok=True)
+        if not dry_run:
+            os.makedirs(fs_sd, exist_ok=True)
         sid = "marvin_subject"
-        expected_seg = os.path.join(fs_sd, sid, "mri", "aparc.DKTatlas+aseg.deep.mgz")
+        # Match FastSurfer's output extension to the requested destination: write `.nii.gz` directly for NIfTI
+        # and bridged-MINC runs (avoiding `.mgz -> .nii.gz` conversion failures in SimpleITK/minc-toolkit),
+        # and `.mgz` when the caller explicitly requested `.mgz`/`.mgh`. FastSurfer requires `--conformed_name`
+        # to share the same 3-char suffix as `--asegdkt_segfile`.
+        out_is_mgz = output_path.lower().endswith((".mgz", ".mgh"))
+        seg_ext = ".mgz" if out_is_mgz else ".nii.gz"
+        expected_seg = os.path.join(fs_sd, sid, "mri", f"aparc.DKTatlas+aseg.deep{seg_ext}")
+        conformed_img = os.path.join(fs_sd, sid, "mri", f"orig{seg_ext}")
         plan_info["staged_output_path"] = expected_seg
         plan_info["staged_output_dir"] = os.path.join(fs_sd, sid, "mri")
-        # Licensing invariant: ALWAYS pass --seg_only so only Apache-2.0 FastSurferVINN runs (no license file needed).
+        # Licensing & speed invariants: ALWAYS pass `--seg_only` (Apache-2.0 FastSurferVINN only, no license key),
+        # plus `--no_biasfield --no_cereb --no_hypothal --no_cc` so FastSurfer skips slow N4 bias-field
+        # correction and unused submodules that MARVIN does not load.
         inner = [
             "/fastsurfer/run_fastsurfer.sh",
             "--t1", input_path,
             "--sid", sid,
             "--sd", fs_sd,
             "--seg_only",
-            "--vox_size", vox_size,
+            "--asegdkt_segfile", expected_seg,
+            "--conformed_name", conformed_img,
+            "--no_biasfield",
+            "--no_cereb",
+            "--no_hypothal",
+            "--no_cc",
+            "--vox_size", effective_vox_size,
+            "--viewagg_device", viewagg_device,
+            "--batch_size", str(batch_size),
             "--threads", str(threads),
             "--device", "cuda" if use_gpu else "cpu",
         ]
@@ -5511,10 +5807,14 @@ def build_tool_container_command(
             raise ValueError("microSAM scale must be a number between 0.1 and 2.0.")
         if not (0.1 <= scale_val <= 2.0):
             raise ValueError(f"microSAM scale must be between 0.1 and 2.0 (got {scale_val}).")
-        # Mount a persistent local cache directory so released public micro-sam weights persist across `--cleanenv` runs.
-        ms_cache_dir = os.path.realpath(os.path.join(weights_cache_dir(), "microsam"))
-        os.makedirs(ms_cache_dir, exist_ok=True)
+        # Mount a persistent local cache directory (or per-job symlinked shared cache) so released public
+        # `micro-sam` weights persist across `--cleanenv` runs without hitting retired EBI Embassy URLs.
+        ms_cache_dir = os.path.realpath(microsam_cache_override) if microsam_cache_override else os.path.realpath(os.path.join(weights_cache_dir(), "microsam"))
+        if not dry_run:
+            os.makedirs(ms_cache_dir, exist_ok=True)
         extra_binds: List[str] = [f"{ms_cache_dir}:{ms_cache_dir}:rw"]
+        if microsam_extra_ro_binds:
+            extra_binds.extend(microsam_extra_ro_binds)
         inner = [
             "--in_name", input_path,
             "--out_name", output_path,
@@ -5704,6 +6004,7 @@ class ProcessingJob:
                 "log_path": self.log_path,
                 "provenance_path": self.provenance_path,
                 "citations": self.tool_spec.get("citations", []),
+                "repo_url": self.tool_spec.get("repo_url", ""),
                 "license": self.tool_spec.get("license", ""),
                 "authors": self.tool_spec.get("authors", ""),
             }
@@ -5853,6 +6154,22 @@ class ProcessingManager:
                     if need_out_bridge:
                         effective_output = os.path.join(work_dir, "bridged_output.nii.gz")
 
+            # For native `microsam` using released public weights (no custom checkpoint), prepare the local
+            # or shared read-only weights from live BioImage.IO Hypha BEFORE launching Apptainer so `pooch`
+            # inside `microsam_minc.sif` never attempts to contact retired `uk1s3.embassy.ebi.ac.uk`.
+            ms_cache_override = ""
+            ms_extra_ro_binds: List[str] = []
+            if runtime["kind"] != "mock" and job.tool_id == "microsam" and not str(job.params.get("checkpoint_path", "")).strip():
+                ms_model_type = str(job.params.get("model_type", "vit_b_lm")).strip() or "vit_b_lm"
+                cfg_ms_weights = str(load_tools_config().get("tools", {}).get("microsam", {}).get("weights_dir", "")).strip()
+                ms_cache_override, ms_extra_ro_binds = prepare_microsam_public_weights(
+                    model_type=ms_model_type,
+                    user_cache_dir=os.path.join(weights_cache_dir(), "microsam"),
+                    shared_weights_dir=cfg_ms_weights,
+                    work_dir=work_dir,
+                    log_cb=emit,
+                )
+
             argv, plan_info = build_tool_container_command(
                 tool_spec=job.tool_spec,
                 runtime=runtime,
@@ -5863,6 +6180,8 @@ class ProcessingManager:
                 params=job.params,
                 use_gpu=job.use_gpu,
                 overwrite=overwrite,
+                microsam_cache_override=ms_cache_override,
+                microsam_extra_ro_binds=ms_extra_ro_binds,
             )
             with job.lock:
                 job.argv = list(argv)
@@ -5904,6 +6223,29 @@ class ProcessingManager:
 
             if exit_code != 0:
                 raise RuntimeError(f"{job.tool_name} exited with status {exit_code}. See log for details.")
+
+            # Guard against FastSurferVINN finishing with exit 0 after a caught CUDA OOM or a zero-volume
+            # segmentation (e.g. non-T1w contrast such as T2* passed into a T1w-only model).
+            if job.tool_id == "fastsurfervinn" and runtime["kind"] != "mock":
+                with job.lock:
+                    captured_log = "\n".join(job.log_lines)
+                saw_cuda_oom = (
+                    "memory allocation failed with OOM" in captured_log
+                    or "CUDA out of memory" in captured_log
+                    or "insufficient GPU memory" in captured_log
+                )
+                saw_zero_vol = "Total segmentation volume in liter: 0.0" in captured_log
+                if saw_cuda_oom:
+                    raise RuntimeError(
+                        "FastSurferVINN ran out of GPU memory during inference. Use View aggregation device = "
+                        "'CPU RAM' (default), Batch size = 1, and Voxel resolution = 0.7 or 1.0 mm."
+                    )
+                if saw_zero_vol:
+                    raise RuntimeError(
+                        "FastSurferVINN produced an empty segmentation (0.0 L). Note that FastSurferVINN is "
+                        "trained strictly for T1-weighted MRI; for T2*, T2w, FLAIR, or other contrasts, use "
+                        "GOUHFI or SynthSeg instead."
+                    )
 
             # Helper to locate a staged output volume inside preferred subdirectories (e.g. GOUHFI 2.0 outputs_seg_postpro_reo).
             def _pick_staged_volume(base_dir: str, preferred_subdirs: List[str], allow_recursive: bool = True) -> str:
@@ -6067,6 +6409,7 @@ class ProcessingManager:
                 "ended_utc": ended_utc,
                 "elapsed_seconds": round(max(0.0, ended_at - job.started_at), 2),
                 "authors": job.tool_spec.get("authors", ""),
+                "repo_url": job.tool_spec.get("repo_url", ""),
                 "license": job.tool_spec.get("license", ""),
                 "license_url": job.tool_spec.get("license_url", ""),
                 "citations": job.tool_spec.get("citations", []),
@@ -6606,6 +6949,7 @@ def proc_run_response(
         return json_status_response(400, {"ok": False, "error": "params must be a JSON object."})
 
     # Pre-validate tool parameters synchronously so bad arguments fail immediately with HTTP 400.
+    # Pass `dry_run=True` so validation never creates stray subdirectories or copies inside `real_out_dir`.
     try:
         preview_work = real_out_dir
         build_tool_container_command(
@@ -6618,6 +6962,7 @@ def proc_run_response(
             params=params,
             use_gpu=use_gpu,
             overwrite=overwrite,
+            dry_run=True,
         )
     except ValueError as val_err:
         return json_status_response(400, {"ok": False, "error": str(val_err)})
@@ -6758,8 +7103,11 @@ def list_tools_command(extra_dirs: Optional[List[str]] = None, output_stream=Non
         if info.get("configured_checkpoints"):
             print(f"      Folds   : {len(info['configured_checkpoints'])} local checkpoint(s) configured", file=out)
         print(f"      License : {info['license']}", file=out)
+        if info.get("repo_url"):
+            print(f"      GitHub  : {info['repo_url']}", file=out)
         if doi:
-            print(f"      Cite    : {doi}", file=out)
+            all_dois = ", ".join(c["doi"] for c in info.get("citations", []) if c.get("doi"))
+            print(f"      Cite    : {all_dois or doi}", file=out)
         if not info["available"]:
             print(f"      Install : {info['download_command']}   OR   {info['register_command']}", file=out)
     if not config.get("site_config_active"):

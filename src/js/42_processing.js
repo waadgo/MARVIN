@@ -1042,17 +1042,25 @@
         </div>`;
 
         if (tool) {
+          // Render every verified citation with high-contrast theme-aware DOI links, optional per-paper
+          // GitHub links (e.g. Meta Segment Anything), and one-click BibTeX copy buttons.
           const citesHtml = (tool.citations || [])
             .map(
               (c, idx) => `<div class="text-fs10 text-slate-300 flex flex-col gap-0.5">
                 <span>${escapeHtml(c.text)}</span>
                 <div class="flex flex-wrap items-center gap-2">
-                  ${c.doi ? `<a href="${escapeHtml(c.doi)}" target="_blank" rel="noopener" class="text-sky-400 underline">${escapeHtml(c.doi)}</a>` : ""}
+                  ${c.doi ? `<a href="${escapeHtml(c.doi)}" target="_blank" rel="noopener" class="dp-proc-text-info underline break-all" data-proc-doi-link>${escapeHtml(c.doi)}</a>` : ""}
+                  ${c.repo_url && c.repo_url !== tool.repo_url ? `<a href="${escapeHtml(c.repo_url)}" target="_blank" rel="noopener" class="dp-proc-text-info underline break-all" data-proc-cite-repo-link>GitHub</a>` : ""}
                   ${c.bibtex ? `<button type="button" class="dp-btn py-0 text-fs10" data-proc-copy-bib="${idx}">Copy BibTeX</button>` : ""}
                 </div>
               </div>`,
             )
             .join("");
+
+          // Render the tool's official GitHub repository link cleanly beside License and paper DOIs.
+          const repoRowHtml = tool.repo_url
+            ? `<div class="text-fs10 text-slate-400"><strong class="text-slate-300">GitHub:</strong> <a href="${escapeHtml(tool.repo_url)}" target="_blank" rel="noopener" class="dp-proc-text-info underline break-all" data-proc-repo-link>${escapeHtml(tool.repo_url)}</a></div>`
+            : "";
 
           const installBlock = tool.available
             ? `<div class="text-fs10 dp-proc-text-ok font-mono-tech break-all">Container: ${escapeHtml(tool.sif_path)}</div>`
@@ -1071,6 +1079,7 @@
             <div class="text-fs10 text-slate-300">${escapeHtml(tool.description)}</div>
             <div class="text-fs10 text-slate-400"><strong class="text-slate-300">Authors:</strong> ${escapeHtml(tool.authors)}</div>
             <div class="text-fs10 text-slate-400"><strong class="text-slate-300">License:</strong> ${escapeHtml(tool.license)}</div>
+            ${repoRowHtml}
             ${citesHtml}
             ${installBlock}
           </div>`;

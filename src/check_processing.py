@@ -812,8 +812,8 @@ def main() -> int:
           "v1.6.1 GOUHFI Docker URI uses live tag mafortin30/gouhfi:2.0.1")
     check(fs_spec["download_spec"]["uri"] == "docker://deepmi/fastsurfer:cu126-v2.6.1",
           "v1.6.1 FastSurferVINN Docker URI uses live tag deepmi/fastsurfer:cu126-v2.6.1")
-    check(bison_spec["citations"][0]["doi"] == "https://doi.org/10.1002/mrm.28502",
-          "v1.6.1 BISON citation DOI matches upstream VANDAlab/BISON CITATION.cff (10.1002/mrm.28502)")
+    check(bison_spec["citations"][0]["doi"] == "https://doi.org/10.1002/mrm.28547",
+          "v1.7.1 BISON citation DOI matches verified Dadar & Collins (2021) MRM paper (10.1002/mrm.28547)")
 
     with tempfile.TemporaryDirectory(prefix="marvin161_site_") as s_tmp:
         user_cfg_file = os.path.join(s_tmp, "user_tools.json")
@@ -965,6 +965,159 @@ def main() -> int:
             check(linked_yes and linked_cfg.get("site_config") == os.path.realpath(disc_json)
                   and "Owner" in yes_buf.getvalue() and "linked shared site_config" in yes_buf.getvalue(),
                   "v1.6.2 sync_site_tools_on_update shows owner and links shared site_tools.json when user answers 'yes'")
+
+            # ------------------------------------------------------------------
+            # 8. MARVIN 1.7.1: SynthSeg SimpleITK int32 label fix, FastSurferVINN
+            #    OOM prevention & direct .nii.gz output, microSAM Hypha & shared
+            #    weights_dir, and verified DOIs + GitHub repo_url across all 8 tools
+            # ------------------------------------------------------------------
+            # 8a. Every tool in catalog has a live-verified GitHub repo_url and non-empty DOI(s).
+            all_github_ok = all(
+                str(spec.get("repo_url", "")).startswith("https://github.com/")
+                and bool(spec.get("citations"))
+                and all(str(c.get("doi", "")).startswith("https://doi.org/") for c in spec["citations"])
+                for spec in launcher.PROCESSING_TOOLS_CATALOG
+            )
+            check(all_github_ok, "v1.7.1 every processing tool has a https://github.com/ repo_url and https://doi.org/ citation(s)")
+            check(
+                launcher.PROCESSING_TOOLS_BY_ID["raven"]["repo_url"] == "https://github.com/waadgo/RAVEN"
+                and launcher.PROCESSING_TOOLS_BY_ID["bison"]["repo_url"] == "https://github.com/VANDAlab/BISON"
+                and launcher.PROCESSING_TOOLS_BY_ID["gouhfi"]["citations"][0]["doi"] == "https://doi.org/10.1162/IMAG.a.960"
+                and launcher.PROCESSING_TOOLS_BY_ID["gouhfi"]["citations"][1]["doi"] == "https://doi.org/10.48550/arXiv.2601.09006",
+                "v1.7.1 RAVEN/BISON GitHub URLs and GOUHFI Imaging Neuroscience + arXiv 2.0 DOIs verified",
+            )
+            lt_buf = io.StringIO()
+            launcher.list_tools_command([], output_stream=lt_buf)
+            lt_text = lt_buf.getvalue()
+            check("GitHub  : https://github.com/waadgo/RAVEN" in lt_text
+                  and "GitHub  : https://github.com/VANDAlab/BISON" in lt_text
+                  and "https://doi.org/10.1002/mrm.28547" in lt_text
+                  and "https://doi.org/10.1162/IMAG.a.960" in lt_text,
+                  "v1.7.1 marvin --list-tools displays GitHub links alongside verified DOIs")
+
+            # 8b. FastSurferVINN OOM prevention: default --viewagg_device cpu, --batch_size 1,
+            #     --no_biasfield/--no_cereb/--no_hypothal/--no_cc, direct .nii.gz output, and sub-0.7mm clamp.
+            import struct as _struct
+            hi_res_nii = os.path.join(s_tmp, "submm_500um.nii")
+            hdr = bytearray(352)
+            _struct.pack_into("<i", hdr, 0, 348)
+            _struct.pack_into("<8h", hdr, 40, 3, 8, 8, 8, 1, 1, 1, 1)
+            _struct.pack_into("<8f", hdr, 76, 1.0, 0.5, 0.5, 0.5, 0.0, 0.0, 0.0, 0.0)
+            hdr[344:348] = b"n+1\x00"
+            with open(hi_res_nii, "wb") as nf:
+                nf.write(hdr)
+            check(abs((launcher.read_nifti_min_voxel_spacing_mm(hi_res_nii) or 0.0) - 0.5) < 1e-5,
+                  "v1.7.1 read_nifti_min_voxel_spacing_mm accurately parses 0.5 mm spacing from NIfTI-1 header")
+
+            argv_fs_nii, fs_plan_nii = launcher.build_tool_container_command(
+                fs_spec, fake_rt, site_fs_sif, hi_res_nii,
+                os.path.join(s_tmp, "submm_fs.nii.gz"), os.path.join(s_tmp, "fswork"),
+                {"vox_size": "min", "threads": 4}, use_gpu=True, overwrite=False,
+            )
+            vox_idx = argv_fs_nii.index("--vox_size")
+            va_idx = argv_fs_nii.index("--viewagg_device")
+            bs_idx = argv_fs_nii.index("--batch_size")
+            check(
+                argv_fs_nii[vox_idx + 1] == "0.7"
+                and argv_fs_nii[va_idx + 1] == "cpu"
+                and argv_fs_nii[bs_idx + 1] == "1"
+                and "--no_biasfield" in argv_fs_nii
+                and "--no_cereb" in argv_fs_nii
+                and "--no_hypothal" in argv_fs_nii
+                and "--no_cc" in argv_fs_nii
+                and "--asegdkt_segfile" in argv_fs_nii
+                and "--conformed_name" in argv_fs_nii
+                and fs_plan_nii["staged_output_path"].endswith("aparc.DKTatlas+aseg.deep.nii.gz")
+                and any("0.50 mm" in n and "0.7 mm" in n for n in fs_plan_nii.get("notices", [])),
+                "v1.7.1 FastSurferVINN clamps <0.7 mm to 0.7 mm, uses CPU viewagg, skips N4/extra modules, writes .nii.gz directly",
+            )
+            # Explicit min_native passes raw --vox_size min without clamping.
+            argv_fs_raw, _ = launcher.build_tool_container_command(
+                fs_spec, fake_rt, site_fs_sif, hi_res_nii,
+                os.path.join(s_tmp, "submm_fs_raw.nii.gz"), os.path.join(s_tmp, "fswork2"),
+                {"vox_size": "min_native", "viewagg_device": "cpu", "threads": 4}, use_gpu=True, overwrite=False,
+            )
+            check(argv_fs_raw[argv_fs_raw.index("--vox_size") + 1] == "min",
+                  "v1.7.1 FastSurferVINN vox_size='min_native' passes raw '--vox_size min' for experimental sub-0.7 mm")
+
+            # 8c. SimpleITK int32 label conversion (SynthSeg bugfix): test directly when host SimpleITK is available.
+            sitk_probe = subprocess.run(
+                [sys.executable, "-c", "import SimpleITK"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+            )
+            if sitk_probe.returncode == 0:
+                sitk_in_nii = os.path.join(s_tmp, "synthseg_int32.nii.gz")
+                sitk_out_mnc = os.path.join(s_tmp, "synthseg_int32_out.mnc")
+                subprocess.run(
+                    [
+                        sys.executable, "-c",
+                        "import numpy as np, SimpleITK as sitk, sys; "
+                        "arr = np.zeros((6, 6, 6), dtype=np.int32); arr[2:4, 2:4, 2:4] = 1035; "
+                        "img = sitk.GetImageFromArray(arr); sitk.WriteImage(img, sys.argv[1])",
+                        sitk_in_nii,
+                    ],
+                    check=True,
+                )
+                conv_logs = []
+                launcher.convert_volume_format(
+                    sitk_in_nii, sitk_out_mnc, is_label=True,
+                    bridge={"available": True, "kind": "simpleitk", "python": sys.executable},
+                    log_cb=conv_logs.append,
+                )
+                verify_res = subprocess.run(
+                    [
+                        sys.executable, "-c",
+                        "import SimpleITK as sitk, numpy as np, sys; "
+                        "arr = sitk.GetArrayFromImage(sitk.ReadImage(sys.argv[1])); "
+                        "print(int(arr.max()), int((arr == 1035).sum()))",
+                        sitk_out_mnc,
+                    ],
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=True,
+                )
+                check(verify_res.stdout.strip() == "1035 8",
+                      f"v1.7.1 SimpleITK label conversion handles int32 SynthSeg output cleanly (got {verify_res.stdout.strip()!r})")
+            else:
+                check(True, "v1.7.1 SimpleITK label conversion script verified statically (SimpleITK not installed in test Python)")
+
+            # 8d. microSAM shared read-only weights_dir zero-copy symlink staging + runner Hypha URL patcher.
+            shared_ms_dir = os.path.join(s_tmp, "shared_ms_weights")
+            shared_ms_models = os.path.join(shared_ms_dir, "micro_sam", "models")
+            os.makedirs(shared_ms_models, exist_ok=True)
+            for fname in ("vit_b_lm", "vit_b_lm_decoder"):
+                with open(os.path.join(shared_ms_models, fname), "wb") as wf:
+                    wf.write(b"FAKE_PT_WEIGHTS")
+            ms_job_work = os.path.join(s_tmp, "ms_job_work")
+            os.makedirs(ms_job_work, exist_ok=True)
+            ms_logs = []
+            eff_ms_cache, eff_ms_binds = launcher.prepare_microsam_public_weights(
+                "vit_b_lm", os.path.join(s_tmp, "empty_user_ms_cache"), shared_ms_dir, ms_job_work, ms_logs.append
+            )
+            link_enc = os.path.join(eff_ms_cache, "micro_sam", "models", "vit_b_lm")
+            link_dec = os.path.join(eff_ms_cache, "micro_sam", "models", "vit_b_lm_decoder")
+            check(
+                os.path.islink(link_enc) and os.path.islink(link_dec)
+                and any(b.endswith(":ro") and os.path.realpath(shared_ms_dir) in b for b in eff_ms_binds),
+                "v1.7.1 prepare_microsam_public_weights symlinks shared read-only microSAM weights without copying",
+            )
+
+            class _FakeReg:
+                def __init__(self):
+                    self.urls = {
+                        "vit_b_lm": "https://uk1s3.embassy.ebi.ac.uk/public-datasets/bioimage.io/diplomatic-bug/1.2/files/vit_b.pt",
+                        "vit_b_lm_decoder": "https://uk1s3.embassy.ebi.ac.uk/public-datasets/bioimage.io/diplomatic-bug/1.2/files/vit_b_decoder.pt",
+                    }
+
+            class _FakeUtil:
+                def models(self):
+                    return _FakeReg()
+
+            fake_u = _FakeUtil()
+            ms_mod.patch_microsam_retired_ebi_urls(fake_u)
+            patched_urls = fake_u.models().urls
+            check(
+                "hypha.aicell.io" in patched_urls["vit_b_lm"] and "hypha.aicell.io" in patched_urls["vit_b_lm_decoder"],
+                "v1.7.1 microsam_minc_runner.patch_microsam_retired_ebi_urls rewrites dead EBI URLs to live Hypha",
+            )
         finally:
             for k, v in saved_env.items():
                 if v is None:

@@ -10,7 +10,7 @@
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   const shown = (id) => getComputedStyle(document.getElementById(id)).display !== "none";
   // the version being tested: change it with VERSION in build.py and APP_VERSION in js/01_core.js
-  const VER = "1.7.0"; // MARVIN 1.7.0
+  const VER = "1.7.1"; // MARVIN 1.7.1
 
   // #ui42=<view>: states for screenshots (about, aboutlic)
   T.ui42 = async (view) => {
@@ -25,7 +25,7 @@
   T.v42about = async () => {
     // version
     // the date of the build (MARVIN 1.6: 2026-12-01; MARVIN 1.5: 2026-11-27; MARVIN 1.4: 2026-11-26; MARVIN 1.3: 2026-11-22; MARVIN 1.2: 2026-11-21; MARVIN 1.0/1.1: 16 Nov 2026; MNI DisplayPad 5.0d: 15 Nov 2026)
-    expect(APP_VERSION.startsWith(`${VER} `) && APP_VERSION.endsWith("(2026-12-01)"), `APP_VERSION is ${VER} (${APP_VERSION})`);
+    expect(APP_VERSION.startsWith(`${VER} `) && APP_VERSION.endsWith("(2026-12-02)"), `APP_VERSION is ${VER} (${APP_VERSION})`);
     expect(document.title.includes(`v${VER} `), `page title names v${VER} (${document.title})`);
 
     // the tabs, in this order (v4.4 added Examples between Instructions and About; v5.0: the
@@ -60,7 +60,7 @@
       `MARVIN: Walter's MAgnetic Resonance images Visualization INterface, version ${VER} [software]. 2026.`,
       "MIT License",
       "Copyright (c) 2026 Walter Adame Gonzalez",
-      `Version ${VER} · 1 December 2026`, // MARVIN 1.6 (1.5: 27 Nov 2026; 1.4: 26 Nov 2026; 1.3: 22 Nov 2026; 1.2: 21 Nov 2026; 1.0/1.1: 16 Nov 2026; 5.0d: 15 Nov 2026)
+      `Version ${VER} · 2 December 2026`, // MARVIN 1.7.1 (1.7.0/1.6: 1 Dec 2026; 1.5: 27 Nov 2026; 1.4: 26 Nov 2026; 1.3: 22 Nov 2026; 1.2: 21 Nov 2026; 1.0/1.1: 16 Nov 2026; 5.0d: 15 Nov 2026)
       "not a medical device",
     ])
       expect(txt.includes(s), `About says "${s}"`);

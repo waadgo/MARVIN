@@ -7,7 +7,7 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
     />
     <title>
-      MARVIN v1.7.0 — Neuroimaging & Segmentation Workstation
+      MARVIN v1.7.1 — Neuroimaging & Segmentation Workstation
     </title>
     <!-- Theme colours as CSS variables (themes.py); the Tailwind CSS itself is at the end of <head> -->
     <style id="dpThemes">
@@ -14496,7 +14496,7 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
           >
           <span
             class="text-fs10 font-mono-tech text-slate-400"
-            >v1.7.0<span class="dp-copy"> · © 2026<span class="dp-copy-name"> Walter Adame Gonzalez</span></span></span
+            >v1.7.1<span class="dp-copy"> · © 2026<span class="dp-copy-name"> Walter Adame Gonzalez</span></span></span
           >
         </div>
         <!-- The workspaces share the open files; switching loses nothing [T]. Processing Tools appears only via terminal launcher (MARVIN 1.6). -->
@@ -15692,7 +15692,7 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
       tabindex="0"
     >
       <article class="guide">
-        <h1>MARVIN v1.7.0 — how to use it</h1>
+        <h1>MARVIN v1.7.1 — how to use it</h1>
         <p>
           View MRI volumes as layers (like Freeview), align them by hand, and paint label
           segmentations at the scan’s native resolution. Works with a mouse, a trackpad, a touch
@@ -16416,7 +16416,7 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
       <article class="guide dp-about">
         <h1>About MARVIN</h1>
         <p class="dp-about-longname">Walter's MAgnetic Resonance images Visualization INterface</p>
-        <p class="dp-about-version">Version 1.7.0 · 1 December 2026</p>
+        <p class="dp-about-version">Version 1.7.1 · 2 December 2026</p>
 
         <h2>Author</h2>
         <p class="dp-credit">
@@ -16431,7 +16431,7 @@ lucide.createIcons({icons});\``);if(typeof document>"u")throw new Error("`create
 
         <h2>How to cite</h2>
         <p>
-          Walter Adame Gonzalez. <i>MARVIN: Walter's MAgnetic Resonance images Visualization INterface</i>, version 1.7.0 [software]. 2026.
+          Walter Adame Gonzalez. <i>MARVIN: Walter's MAgnetic Resonance images Visualization INterface</i>, version 1.7.1 [software]. 2026.
           If you publish results obtained with MARVIN, please also cite the tools below whose
           file formats and methods it uses.
         </p>
@@ -18540,7 +18540,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
       // The version written into the .xfm, .tag, project and keys files the page makes; change it together
       // with VERSION_DATE in build.py and the date in tests_v42.js (v42about). MARVIN 1.0 is the
       // successor of MNI DisplayPad 5.0d ("5.0 stage D (2026-11-15)"); no code compares version numbers.
-      const APP_VERSION = "1.7.0 (2026-12-01)"; // MARVIN 1.7.0
+      const APP_VERSION = "1.7.1 (2026-12-02)"; // MARVIN 1.7.1
       let isDemo = true;
       let workspaceReleased = false; // true while a large load has freed the previous scan
       let loadSequence = 0;
@@ -58192,17 +58192,25 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
         </div>`;
 
         if (tool) {
+          // Render every verified citation with high-contrast theme-aware DOI links, optional per-paper
+          // GitHub links (e.g. Meta Segment Anything), and one-click BibTeX copy buttons.
           const citesHtml = (tool.citations || [])
             .map(
               (c, idx) => `<div class="text-fs10 text-slate-300 flex flex-col gap-0.5">
                 <span>${escapeHtml(c.text)}</span>
                 <div class="flex flex-wrap items-center gap-2">
-                  ${c.doi ? `<a href="${escapeHtml(c.doi)}" target="_blank" rel="noopener" class="text-sky-400 underline">${escapeHtml(c.doi)}</a>` : ""}
+                  ${c.doi ? `<a href="${escapeHtml(c.doi)}" target="_blank" rel="noopener" class="dp-proc-text-info underline break-all" data-proc-doi-link>${escapeHtml(c.doi)}</a>` : ""}
+                  ${c.repo_url && c.repo_url !== tool.repo_url ? `<a href="${escapeHtml(c.repo_url)}" target="_blank" rel="noopener" class="dp-proc-text-info underline break-all" data-proc-cite-repo-link>GitHub</a>` : ""}
                   ${c.bibtex ? `<button type="button" class="dp-btn py-0 text-fs10" data-proc-copy-bib="${idx}">Copy BibTeX</button>` : ""}
                 </div>
               </div>`,
             )
             .join("");
+
+          // Render the tool's official GitHub repository link cleanly beside License and paper DOIs.
+          const repoRowHtml = tool.repo_url
+            ? `<div class="text-fs10 text-slate-400"><strong class="text-slate-300">GitHub:</strong> <a href="${escapeHtml(tool.repo_url)}" target="_blank" rel="noopener" class="dp-proc-text-info underline break-all" data-proc-repo-link>${escapeHtml(tool.repo_url)}</a></div>`
+            : "";
 
           const installBlock = tool.available
             ? `<div class="text-fs10 dp-proc-text-ok font-mono-tech break-all">Container: ${escapeHtml(tool.sif_path)}</div>`
@@ -58221,6 +58229,7 @@ SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</pre></details>
             <div class="text-fs10 text-slate-300">${escapeHtml(tool.description)}</div>
             <div class="text-fs10 text-slate-400"><strong class="text-slate-300">Authors:</strong> ${escapeHtml(tool.authors)}</div>
             <div class="text-fs10 text-slate-400"><strong class="text-slate-300">License:</strong> ${escapeHtml(tool.license)}</div>
+            ${repoRowHtml}
             ${citesHtml}
             ${installBlock}
           </div>`;

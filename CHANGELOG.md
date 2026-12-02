@@ -1,7 +1,29 @@
 # Changelog
 
-Only MARVIN 1.7.0 is distributed. The earlier versions, under the name MNI DisplayPad and MARVIN 1.0–1.6.2, are
+Only MARVIN 1.7.1 is distributed. The earlier versions, under the name MNI DisplayPad and MARVIN 1.0–1.7.0, are
 described here for reference; their pages are not part of this release.
+
+## MARVIN 1.7.1 (2026-12-02)
+
+Processing Tools stability fixes (SynthSeg, FastSurferVINN, microSAM) and live-verified paper DOIs + clickable GitHub links across all tools.
+
+- **SynthSeg SimpleITK label conversion fix (`src/launcher/marvin_open.py`):**
+  - Fixed `convert_volume_format()` (`simpleitk` bridge) calling `sitk.Round(img)` on integer label maps (which threw `Pixel type: 32-bit signed integer is not supported in 3D by RoundImageFilter` on SynthSeg's `int32` outputs). Now rounds only floating-point inputs (`sitkFloat32`/`sitkFloat64`) and checks min/max with `MinimumMaximumImageFilter` to choose `sitkUInt16` (`[0..65535]`) or `sitkInt32` cleanly without label corruption.
+- **FastSurferVINN GPU OOM prevention & speed (`src/launcher/marvin_open.py`):**
+  - Changed default `--viewagg_device` to `cpu` (runs all 3 2D CNN planes on GPU while aggregating the 3D float16 probability tensor in system RAM, preventing 21+ GB CUDA OOM crashes on sub-mm scans) and added explicit `--batch_size 1` plus UI controls for both.
+  - Added `--no_biasfield --no_cereb --no_hypothal --no_cc` so FastSurferVINN skips slow N4 bias-field correction and unused sub-modules that MARVIN does not load.
+  - Under default `vox_size = "min"`, reads NIfTI-1 `pixdim[1:4]` spacing and clamps scans below 0.7 mm (e.g. 0.5 mm RAVEN output) to FastSurferVINN's validated `0.7 mm` training limit with a clear notice (keeping explicit `Exact native (experimental < 0.7 mm)` opt-in via `min_native`).
+  - Writes `.nii.gz` directly via `--asegdkt_segfile` + `--conformed_name` for NIfTI and bridged-MINC runs (avoiding `.mgz -> .nii.gz` host conversion failures), and guards against silent empty (`0.0 L`) or CUDA-OOM outputs with a clear diagnostic message (noting FastSurferVINN is T1w-only; use GOUHFI or SynthSeg for T2*/FLAIR).
+  - Passed `dry_run=True` during `/api/proc/run` parameter pre-validation so validation never creates stray subdirectories in the output folder.
+- **microSAM retired EBI Embassy URL fix & shared weights support (`src/launcher/marvin_open.py`, `recipes/microsam_minc_runner.py`):**
+  - Migrated released public `micro-sam` LM weight downloads (`vit_b_lm`, `vit_l_lm`, `vit_t_lm` + decoders) from retired `uk1s3.embassy.ebi.ac.uk` (which resets TLS connections) to official BioImage.IO Hypha (`https://hypha.aicell.io/bioimage-io/artifacts/...`, identical `xxh128` hashes) with 3-attempt retry and live log progress before launching `microsam_minc.sif`.
+  - Added zero-copy read-only shared `weights_dir` symlink support (`tools.microsam.weights_dir` in `site_tools.json`) and patched `recipes/microsam_minc_runner.py` for standalone container runs.
+- **Triple-verified paper DOIs & clickable GitHub links (`src/launcher/marvin_open.py`, `src/js/42_processing.js`, `recipes/bison.def`, `recipes/bison_runner.py`):**
+  - Resolved every DOI across all 8 Processing Tools and MARVIN's About/CITATION.cff references live against Crossref (`doi.org`).
+  - Fixed **BISON**'s paper DOI from erroneous `10.1002/mrm.28502` (unrelated placenta QSM paper) to verified `10.1002/mrm.28547` (Dadar & Collins, *Magnetic Resonance in Medicine* 2021;85(4):1881–1894) and fixed its GitHub URL to `https://github.com/VANDAlab/BISON`.
+  - Added **GOUHFI**'s published *Imaging Neuroscience* DOI (`10.1162/IMAG.a.960`) and GOUHFI 2.0 arXiv preprint DOI (`10.48550/arXiv.2601.09006`) alongside Zenodo (`10.5281/zenodo.15255556`).
+  - Fixed **RAVEN**'s `repo_url` to `https://github.com/waadgo/RAVEN` (previously held the bioRxiv DOI).
+  - Rendered clickable, theme-safe high-contrast GitHub repository links right alongside paper DOIs in the Processing Tools card (`src/js/42_processing.js`), `marvin --list-tools`, and `.marvin_proc.json` provenance sidecars.
 
 ## MARVIN 1.7.0 (2026-12-01)
 

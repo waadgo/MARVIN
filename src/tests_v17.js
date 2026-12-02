@@ -666,6 +666,35 @@
       liveBadges.length >= 3 && minCr >= 4.5,
       `[Item 8] Light theme live Processing Tools badges (${liveBadges.length} badges) all >= 4.5:1 WCAG contrast (min=${minCr.toFixed(2)}:1 on '${worstTxt}')`,
     );
+
+    // MARVIN 1.7.1: Verify GitHub repo links + verified DOIs render cleanly on tool cards and FastSurferVINN defaults to CPU viewagg.
+    document.querySelector('[data-proc-select-tool="bison"]').click();
+    await sleep(60);
+    const bisonRepo = document.querySelector("#procPanelBody [data-proc-repo-link]");
+    const bisonDoi = document.querySelector("#procPanelBody [data-proc-doi-link]");
+    expect(
+      !!bisonRepo && bisonRepo.getAttribute("href") === "https://github.com/VANDAlab/BISON" && !!bisonDoi && bisonDoi.getAttribute("href") === "https://doi.org/10.1002/mrm.28547",
+      `[v1.7.1] BISON card shows verified GitHub (${bisonRepo && bisonRepo.getAttribute("href")}) and fixed DOI (${bisonDoi && bisonDoi.getAttribute("href")})`,
+    );
+
+    document.querySelector('[data-proc-select-tool="gouhfi"]').click();
+    await sleep(60);
+    const gouhfiRepo = document.querySelector("#procPanelBody [data-proc-repo-link]");
+    const gouhfiDois = [...document.querySelectorAll("#procPanelBody [data-proc-doi-link]")].map((a) => a.getAttribute("href"));
+    expect(
+      !!gouhfiRepo && gouhfiRepo.getAttribute("href") === "https://github.com/mafortin/GOUHFI" && gouhfiDois.includes("https://doi.org/10.1162/IMAG.a.960") && gouhfiDois.includes("https://doi.org/10.48550/arXiv.2601.09006"),
+      `[v1.7.1] GOUHFI card shows GitHub + Imaging Neuroscience & arXiv 2.0 DOIs (${gouhfiDois.join(", ")})`,
+    );
+
+    document.querySelector('[data-proc-select-tool="fastsurfervinn"]').click();
+    await sleep(60);
+    const vaSel = document.querySelector('[data-proc-param="viewagg_device"]');
+    const bsInp = document.querySelector('[data-proc-param="batch_size"]');
+    expect(
+      !!vaSel && vaSel.value === "cpu" && !!bsInp && String(bsInp.value) === "1",
+      `[v1.7.1] FastSurferVINN UI defaults to viewagg_device=cpu & batch_size=1 (got ${vaSel && vaSel.value}, ${bsInp && bsInp.value})`,
+    );
+
     setSetting("theme", "dark");
     await frame();
   };

@@ -96,6 +96,43 @@ import numpy as np
 # Fixed canonical names of the 3 UNETR decoder maps exposed by `micro-sam`'s AIS segmenter.
 MICROSAM_DECODER_MAPS: Tuple[str, str, str] = ("foreground", "center_distances", "boundary_distances")
 
+# Official BioImage.IO Hypha replacement URLs for released public `micro-sam` models whose older
+# `uk1s3.embassy.ebi.ac.uk` URLs were retired (exact same weights and `xxh128` hashes).
+MICROSAM_HYPHA_URLS: Dict[str, str] = {
+    "vit_b_lm": "https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-bug/files/vit_b.pt?version=v2",
+    "vit_b_lm_decoder": "https://hypha.aicell.io/bioimage-io/artifacts/diplomatic-bug/files/vit_b_decoder.pt?version=v2",
+    "vit_l_lm": "https://hypha.aicell.io/bioimage-io/artifacts/idealistic-rat/files/vit_l.pt?version=v2",
+    "vit_l_lm_decoder": "https://hypha.aicell.io/bioimage-io/artifacts/idealistic-rat/files/vit_l_decoder.pt?version=v2",
+    "vit_t_lm": "https://hypha.aicell.io/bioimage-io/artifacts/faithful-chicken/files/vit_t.pt?version=v2",
+    "vit_t_lm_decoder": "https://hypha.aicell.io/bioimage-io/artifacts/faithful-chicken/files/vit_t_decoder.pt?version=v2",
+}
+
+
+def patch_microsam_retired_ebi_urls(micro_sam_util) -> None:
+    """Rewrite retired `uk1s3.embassy.ebi.ac.uk` model URLs in `micro_sam.util.models()` to live BioImage.IO Hypha.
+
+    Action:
+        Wraps `micro_sam_util.models` once so any `pooch` registry entry still pointing to the retired
+        EBI Embassy S3 host (`uk1s3.embassy.ebi.ac.uk`) is updated in place to its official Hypha URL
+        (`MICROSAM_HYPHA_URLS`) before `pooch.fetch` runs.
+    """
+    if getattr(micro_sam_util, "_marvin_hypha_patched", False):
+        return
+    orig_models = micro_sam_util.models
+
+    def _patched_models(*pargs, **pkwargs):
+        reg = orig_models(*pargs, **pkwargs)
+        urls_map = getattr(reg, "urls", None)
+        if isinstance(urls_map, dict):
+            for key, hypha_url in MICROSAM_HYPHA_URLS.items():
+                old_url = str(urls_map.get(key, ""))
+                if "uk1s3.embassy.ebi.ac.uk" in old_url:
+                    urls_map[key] = hypha_url
+        return reg
+
+    micro_sam_util.models = _patched_models
+    micro_sam_util._marvin_hypha_patched = True
+
 
 def build_parser() -> argparse.ArgumentParser:
     """Create and return the command-line argument parser for `microsam_minc_runner.py`."""
@@ -395,6 +432,9 @@ def run_ensemble_or_dual_inference(
     from micro_sam import util as micro_sam_util
     from micro_sam.automatic_segmentation import get_predictor_and_segmenter
     from micro_sam.instance_segmentation import TiledInstanceSegmentationWithDecoder
+
+    # Rewrite retired EBI Embassy S3 URLs to official BioImage.IO Hypha URLs when fetching public models.
+    patch_microsam_retired_ebi_urls(micro_sam_util)
 
     n_models = len(checkpoints)
     assert n_models >= 1, "At least one model entry (None for released weights, or checkpoint path) is required."

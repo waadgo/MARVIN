@@ -40,7 +40,7 @@ EXAMPLE
 CITATION & LICENSE
     Dadar M, Collins DL. BISON: Brain tissue segmentation pipeline using T1-weighted magnetic
     resonance images and a random forest classifier. Magnetic Resonance in Medicine.
-    2021;85(4):1881-1894. https://doi.org/10.1002/mrm.28502
+    2021;85(4):1881-1894. https://doi.org/10.1002/mrm.28547
     Upstream BISON code & models: Copyright (c) 2019-2022 Mahsa Dadar, D. Louis Collins
     (preserved verbatim in `/opt/bison/LICENCE`). This thin wrapper: MIT License.
 """
@@ -243,7 +243,7 @@ def main() -> int:
 
     # Print transparent citation and mode notice to stdout (captured live by MARVIN).
     print("[bison] VANDAlab BISON (8-class pretrained Random Forest tissue segmentation)")
-    print("[bison] Please cite: Dadar M, Collins DL. Magnetic Resonance in Medicine. 2021;85(4):1881-1894. doi:10.1002/mrm.28502")
+    print("[bison] Please cite: Dadar M, Collins DL. Magnetic Resonance in Medicine. 2021;85(4):1881-1894. doi:10.1002/mrm.28547")
     if args.mode == "t1w_wmh":
         print("[bison] Notice: standalone VANDAlab/BISON bundles T1w 8-class pretrained weights (WMH-specific FLAIR classifiers are not bundled); running T1w 8-class segmentation.")
 
