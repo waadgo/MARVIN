@@ -336,7 +336,7 @@ APP_NAME = "marvin_open"
 # The MARVIN release this program belongs to (the same number as CITATION.cff; src/make_release.py
 # refuses to build a release when they differ, and src/check_launcher.py checks it). `marvin --version`
 # prints it, and the update check (section 13b) compares it with the newest release.
-MARVIN_VERSION = "1.6.2"
+MARVIN_VERSION = "1.7.0"
 
 # Section 13b (updates). The newest release's information file. GitHub answers an address of the form
 # .../releases/latest/download/<file name> with a redirection to that file of the newest release, so this
@@ -3487,15 +3487,15 @@ def history_read_response(
 PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
     {
         "id": "fondue",
-        "name": "FONDUE v1.6",
+        "name": "FONDUE v1.6.1",
         "category": "Denoising",
         "modality": "MRI",
-        "description": "Resolution-invariant anatomical MRI denoising using Nested UNets (v1.6 with fixed 7-slice stack loader).",
+        "description": "Resolution-invariant anatomical MRI denoising using Nested UNets (v1.6.1: RAVEN v1.6 local affine intensity matching enabled by default; fixed 7-slice stack loader).",
         "output_role": "volume",
         "output_suffix": "_fondue",
         "native_extensions": [".mnc", ".mnc.gz", ".nii", ".nii.gz"],
         "minc_bridge_supported": False,
-        "sif_filenames": ["fondue_v1_6.sif", "fondue*.sif"],
+        "sif_filenames": ["fondue_v1_6_1.sif", "fondue_v1_6.sif", "fondue*.sif"],
         "estimated_gb": "~4.4 GB",
         "license": "Check waadgo/FONDUE repository (MIT/Apache-2.0 planned; FastSurfer loader notice applies)",
         "license_url": "https://github.com/waadgo/FONDUE",
@@ -3519,10 +3519,11 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
         "download_spec": {
             "kind": "local_or_uri",
             "uri": "",
-            "target_filename": "fondue_v1_6.sif",
+            "target_filename": "fondue_v1_6_1.sif",
             "notes": (
-                "Register an existing local fondue_v1_6.sif via `marvin --register-tool fondue /path/to/fondue_v1_6.sif` "
-                "or `--tools-dir /path/to/containers`. Official weights live at https://zenodo.org/records/11403900."
+                "Register an existing local fondue_v1_6_1.sif (or fondue_v1_6.sif) via "
+                "`marvin --register-tool fondue /path/to/fondue_v1_6_1.sif` or `--tools-dir /path/to/containers`. "
+                "Official weights live at https://zenodo.org/records/11403900."
             ),
         },
         "params": [
@@ -3532,7 +3533,7 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
                 "type": "select",
                 "default": "FONDUE_LT",
                 "options": ["FONDUE_LT", "FONDUE_A_BN", "FONDUE_B_BN", "FONDUE_LT_X2"],
-                "help": "FONDUE_LT is embedded in fondue_v1_6.sif; other architectures require a matching local .pt checkpoint below.",
+                "help": "FONDUE_LT is embedded in fondue_v1_6_1.sif; other architectures require a matching local .pt checkpoint below.",
             },
             {
                 "id": "model_path",
@@ -3568,13 +3569,38 @@ PROCESSING_TOOLS_CATALOG: Tuple[Dict[str, Any], ...] = (
                 "help": "Slices processed per forward pass (default 1; higher values speed up GPU inference if VRAM allows).",
             },
             {
+                "id": "intensity_matching",
+                "label": "Local affine matching (RAVEN v1.6)",
+                "type": "select",
+                "default": "local_affine",
+                "options": ["local_affine", "none"],
+                "option_labels": {
+                    "local_affine": "Local affine matching (RAVEN v1.6, default)",
+                    "none": "None (raw network intensity scaling)",
+                },
+                "help": "Matches local brightness and contrast to the original input before optional range normalization (requires fondue_v1_6_1.sif).",
+            },
+            {
+                "id": "affine_sigma_mm",
+                "label": "Local affine sigma (mm)",
+                "type": "float",
+                "default": 2.0,
+                "min": 0.2,
+                "max": 20.0,
+                "help": "Gaussian neighbourhood width in mm used by local affine matching (RAVEN v1.6 default: 2.0 mm).",
+            },
+            {
                 "id": "intensity_range_mode",
                 "label": "Output intensity range",
                 "type": "select",
-                "default": "0",
-                "options": ["0", "1", "2"],
-                "option_labels": {"0": "0: [0-255] standard (recommended)", "1": "1: [0-1] normalized", "2": "2: original scale"},
-                "help": "FONDUE --intensity_range_mode (0 is recommended for downstream pipelines).",
+                "default": "2",
+                "options": ["2", "1", "0"],
+                "option_labels": {
+                    "2": "2: Original input range (default)",
+                    "1": "1: [0-1] normalized after matching",
+                    "0": "0: [0-255] normalized after matching",
+                },
+                "help": "Applied after local affine matching (2 keeps original input range; 1 normalizes to [0-1]; 0 normalizes to [0-255]).",
             },
             {
                 "id": "robust_rescale_input",
@@ -5240,11 +5266,11 @@ def build_tool_container_command(
         return cmd, plan_info
 
     if tool_id == "fondue":
-        # Validate the FONDUE architecture name against the 4 known models supported by `fondue_eval_simpleitk_v3.py`.
+        # Validate the FONDUE architecture name against the 4 known models supported by `fondue_eval_simpleitk_v4.py`.
         model_name = str(params.get("name", "FONDUE_LT")).strip()
         if model_name not in ("FONDUE_LT", "FONDUE_A_BN", "FONDUE_B_BN", "FONDUE_LT_X2"):
             raise ValueError(f"Unsupported FONDUE model name: {model_name!r}")
-        # Parse `--axis` (which `fondue_eval_simpleitk_v3.py` accepts with `nargs='+'`, e.g. `"first third"` -> `["first", "third"]`).
+        # Parse `--axis` (which `fondue_eval_simpleitk_v4.py` accepts with `nargs='+'`, e.g. `"first third"` -> `["first", "third"]`).
         axis_raw = str(params.get("axis", "all")).strip().lower() or "all"
         axis_tokens = axis_raw.split()
         # Allowlist every axis token strictly so arbitrary flags or paths can never be injected into `argv`.
@@ -5261,14 +5287,25 @@ def build_tool_container_command(
             raise ValueError(f"FONDUE --batch_size must be an integer between 1 and 64 (got {params.get('batch_size')!r}).")
         if not (1 <= batch_size <= 64):
             raise ValueError(f"FONDUE --batch_size must be between 1 and 64 (got {batch_size}).")
-        # Validate `--intensity_range_mode` (`"0"` keep original, `"1"` [0, 100], `"2"` [0, 255]).
-        intensity_mode = str(params.get("intensity_range_mode", "0")).strip()
+        # Validate `--intensity_range_mode` (A1 numbering: `"2"` original input range [default], `"1"` [0, 1], `"0"` [0, 255]).
+        intensity_mode = str(params.get("intensity_range_mode", "2")).strip()
         if intensity_mode not in ("0", "1", "2"):
             raise ValueError(f"Unsupported FONDUE intensity_range_mode: {intensity_mode!r}")
+        # Validate `--intensity_matching` (`"local_affine"` [RAVEN v1.6 default] or `"none"`).
+        matching_mode = str(params.get("intensity_matching", "local_affine")).strip().lower() or "local_affine"
+        if matching_mode not in ("local_affine", "none"):
+            raise ValueError(f"Unsupported FONDUE intensity_matching: {matching_mode!r}")
+        # Validate `--affine_sigma_mm` as a finite positive float in `[0.2, 20.0]` mm.
+        try:
+            affine_sigma_mm = float(params.get("affine_sigma_mm", 2.0))
+        except (TypeError, ValueError):
+            raise ValueError(f"FONDUE --affine_sigma_mm must be a number in [0.2, 20.0] (got {params.get('affine_sigma_mm')!r}).")
+        if not (0.2 <= affine_sigma_mm <= 20.0):
+            raise ValueError(f"FONDUE --affine_sigma_mm must be between 0.2 and 20.0 mm (got {affine_sigma_mm}).")
         # FONDUE expects the literal strings `"True"` or `"False"` for `--robust_rescale_input`.
         robust_flag = "True" if bool(params.get("robust_rescale_input", True)) else "False"
         extra_binds: List[str] = []
-        # Assemble the fixed argument vector passed inside `fondue_v1_6.sif` (`*axis_tokens` expands multi-axis cleanly).
+        # Assemble the fixed argument vector passed inside FONDUE (`*axis_tokens` expands multi-axis cleanly).
         # DEBUG CHECK: `inner` contains `--axis` followed by 1 or 2 valid axis tokens and `--batch_size <int>`.
         inner = [
             "--in_name", input_path,
@@ -5279,6 +5316,19 @@ def build_tool_container_command(
             "--intensity_range_mode", intensity_mode,
             "--robust_rescale_input", robust_flag,
         ]
+        # Only pass `--intensity_matching` and `--affine_sigma_mm` to FONDUE v1.6.1+ containers so older
+        # `fondue_v1_6.sif` images remain fully compatible without CLI argument errors.
+        sif_base_lower = os.path.basename(sif_path).lower()
+        supports_v161_affine = bool(re.search(r"(?:^|[_\-])v?(?:1[._]6[._][1-9]|1[._][7-9]|[2-9][._]\d)", sif_base_lower))
+        if supports_v161_affine:
+            inner.extend(["--intensity_matching", matching_mode])
+            if matching_mode == "local_affine":
+                inner.extend(["--affine_sigma_mm", f"{affine_sigma_mm:g}"])
+        elif matching_mode == "local_affine":
+            plan_info.setdefault("notices", []).append(
+                f"Container {os.path.basename(sif_path)} predates FONDUE v1.6.1; ran without RAVEN v1.6 local affine matching. "
+                "Register fondue_v1_6_1.sif to enable local affine matching."
+            )
         # Optional local .pt checkpoint (required when selecting an architecture other than embedded FONDUE_LT).
         ckpt_raw = str(params.get("model_path", "")).strip()
         if ckpt_raw:
@@ -5292,7 +5342,7 @@ def build_tool_container_command(
             inner.extend(["--model_path", ckpt_real])
         elif model_name != "FONDUE_LT":
             raise ValueError(
-                f"FONDUE model {model_name} is not embedded inside fondue_v1_6.sif. "
+                f"FONDUE model {model_name} is not embedded inside fondue_v1_6_1.sif. "
                 "Select FONDUE_LT (embedded default) or provide the matching local .pt file in Custom weights."
             )
         if not use_gpu:
@@ -5816,6 +5866,10 @@ class ProcessingManager:
             )
             with job.lock:
                 job.argv = list(argv)
+                for plan_note in plan_info.get("notices", []):
+                    job.notices.append(plan_note)
+            for plan_note in plan_info.get("notices", []):
+                emit("[marvin] Notice: " + plan_note)
             emit("[marvin] Command: " + " ".join(shlex.quote(tok) for tok in argv))
 
             # Launch in its own POSIX session so cancellation cleanly terminates container child processes.

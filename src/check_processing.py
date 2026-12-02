@@ -156,28 +156,46 @@ def main() -> int:
                     f.write(b"SYNTHETIC_TEST_VOLUME_BYTES_1234567890")
 
             fake_sif = os.path.join(sif_dir, "fondue_v1_6.sif")
+            fake_sif_v161 = os.path.join(sif_dir, "fondue_v1_6_1.sif")
             fake_raven_sif = os.path.join(sif_dir, "raven_v1_6.sif")
             fake_ckpt = os.path.join(sif_dir, "custom_neun_best.pt")
-            for p in (fake_sif, fake_raven_sif, fake_ckpt):
+            for p in (fake_sif, fake_sif_v161, fake_raven_sif, fake_ckpt):
                 with open(p, "wb") as f:
                     f.write(b"MOCK_BINARY")
 
             fake_rt = {"available": True, "kind": "apptainer", "path": "/usr/bin/apptainer", "version": "apptainer 1.5.5"}
 
-            # FONDUE GPU vs CPU, plus --axis and --batch_size validation
-            argv_fg, _ = launcher.build_tool_container_command(
-                launcher.PROCESSING_TOOLS_BY_ID["fondue"], fake_rt, fake_sif, sample_scan,
+            # FONDUE v1.6.1 GPU vs CPU, plus --axis, --batch_size, and RAVEN v1.6 local affine flags
+            argv_fg, fg_plan = launcher.build_tool_container_command(
+                launcher.PROCESSING_TOOLS_BY_ID["fondue"], fake_rt, fake_sif_v161, sample_scan,
                 os.path.join(out_dir, "out_fondue.nii.gz"), out_dir,
-                {"name": "FONDUE_LT", "axis": "first third", "batch_size": 4, "intensity_range_mode": "0", "robust_rescale_input": True},
+                {"name": "FONDUE_LT", "axis": "first third", "batch_size": 4, "intensity_range_mode": "2", "intensity_matching": "local_affine", "affine_sigma_mm": 2.5, "robust_rescale_input": True},
                 use_gpu=True, overwrite=False,
             )
             ax_i = argv_fg.index("--axis") if "--axis" in argv_fg else -1
             bs_i = argv_fg.index("--batch_size") if "--batch_size" in argv_fg else -1
+            im_i = argv_fg.index("--intensity_matching") if "--intensity_matching" in argv_fg else -1
+            sg_i = argv_fg.index("--affine_sigma_mm") if "--affine_sigma_mm" in argv_fg else -1
             check(
                 "--cleanenv" in argv_fg and "--nv" in argv_fg and "--no_cuda" not in argv_fg
                 and ax_i > 0 and argv_fg[ax_i + 1 : ax_i + 3] == ["first", "third"]
-                and bs_i > 0 and argv_fg[bs_i + 1] == "4",
-                "FONDUE GPU command uses --cleanenv, --nv, multi-plane --axis, and --batch_size",
+                and bs_i > 0 and argv_fg[bs_i + 1] == "4"
+                and im_i > 0 and argv_fg[im_i + 1] == "local_affine"
+                and sg_i > 0 and argv_fg[sg_i + 1] == "2.5"
+                and not fg_plan.get("notices"),
+                "FONDUE v1.6.1 GPU command uses --cleanenv, --nv, multi-plane --axis, --batch_size, --intensity_matching local_affine, and --affine_sigma_mm",
+            )
+
+            # Older fondue_v1_6.sif omits v1.6.1-only flags cleanly and adds an explanatory notice
+            argv_old_f, old_f_plan = launcher.build_tool_container_command(
+                launcher.PROCESSING_TOOLS_BY_ID["fondue"], fake_rt, fake_sif, sample_scan,
+                os.path.join(out_dir, "out_fondue_old.nii.gz"), out_dir,
+                {"name": "FONDUE_LT", "intensity_range_mode": "2", "intensity_matching": "local_affine"},
+                use_gpu=False, overwrite=False,
+            )
+            check(
+                "--intensity_matching" not in argv_old_f and bool(old_f_plan.get("notices")),
+                "Older fondue_v1_6.sif omits v1.6.1-only local affine flags and records a clear notice",
             )
 
             bad_axis_rejected = False

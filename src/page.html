@@ -102,13 +102,18 @@
         <button id="btnVolCalc" type="button" onclick="openVolCalcModal()" class="dp-tb" data-tip="Volume calculator: threshold masks (e.g. q_fdr < 0.05), scalar math, volume operations">
           <i data-lucide="calculator" class="w-3.5 h-3.5"></i><span class="dp-tb-label">Calc</span>
         </button>
-        <!-- MARVIN 1.1: the View menu: Save picture (PNG), Save view and Open view (js/36_viewstate.js) -->
+        <!-- MARVIN 1.7: Clean view toggle — hides/restores all surrounding bars, sliders, crosshairs, and letters -->
+        <button id="btnCleanView" type="button" onclick="toggleCleanView()" class="dp-tb" aria-pressed="false" data-tip="Clean view: hide or restore all viewer bars, controls, sliders, crosshairs, and letters" data-key="Shift+H" data-key-action="view.clean">
+          <i data-lucide="eye-off" class="w-3.5 h-3.5"></i><span class="dp-tb-label">Clean</span>
+        </button>
+        <!-- MARVIN 1.1 / 1.7: the View menu: Save picture (PNG), Save QC montage (PNG), Save view and Open view (js/36_viewstate.js) -->
         <div class="relative">
-          <button id="btnViewState" type="button" onclick="toggleViewStateMenu()" class="dp-tb" aria-haspopup="menu" aria-expanded="false" data-tip="Save a picture of the views (PNG), save or open a view (crosshair, zoom, layout)">
+          <button id="btnViewState" type="button" onclick="toggleViewStateMenu()" class="dp-tb" aria-haspopup="menu" aria-expanded="false" data-tip="Save a picture or QC montage (PNG), save or open a view (crosshair, zoom, layout)">
             <i data-lucide="camera" class="w-3.5 h-3.5"></i><span class="dp-tb-label">View</span>
           </button>
           <div id="viewStateMenu" class="dp-menu hidden" role="menu" aria-label="View">
-            <button type="button" role="menuitem" onclick="openPngExportModal()"><i data-lucide="image" class="w-3.5 h-3.5"></i><span>Save picture (PNG)…</span></button>
+            <button type="button" role="menuitem" onclick="openPngExportModal('current')"><i data-lucide="image" class="w-3.5 h-3.5"></i><span>Save picture (PNG)…</span></button>
+            <button type="button" role="menuitem" onclick="openPngExportModal('qc')"><i data-lucide="grid-3x3" class="w-3.5 h-3.5"></i><span>Save QC montage (PNG)…</span></button>
             <button type="button" role="menuitem" onclick="saveViewFile()"><i data-lucide="bookmark" class="w-3.5 h-3.5"></i><span>Save view…</span></button>
             <button type="button" role="menuitem" onclick="openViewFileDialog()"><i data-lucide="folder-open" class="w-3.5 h-3.5"></i><span>Open view…</span></button>
           </div>
@@ -176,6 +181,12 @@
     <!--     the bottom edge in the Touch layout)                               -->
     <!-- ===================================================================== -->
     <div id="toolStrip" class="dp-toolstrip" role="toolbar" aria-label="Tools">
+      <!-- MARVIN 1.7: Active workspace / tool mode sign with hover explanation of enabled vs unavailable tools -->
+      <div id="dpcModeBadge" class="dpc-mode-badge dpc-only" data-mode="display" role="status" tabindex="0" aria-live="polite" data-tip="Mode: Display (viewing). Enabled: Crosshair, Pan &amp; zoom, Measure, Tag point, New segmentation. Switch to Register for Move, Rotate, and Landmarks.">
+        <span class="dpc-mode-dot" aria-hidden="true"></span>
+        <span id="dpcModeShort" class="dpc-mode-short">DISP</span>
+        <span id="dpcModeLong" class="dpc-mode-long">Display</span>
+      </div>
       <button id="btnPanels" type="button" class="dp-tool dp-touch-only" onclick="toggleLeftBarOverlay()" data-tip="Files, colours, transform and segmentation panels">
         <i data-lucide="panel-left" class="w-4 h-4"></i><span>Panels</span>
       </button>
@@ -268,12 +279,17 @@
       <button id="dpDrawerBtn" type="button" class="dp-tool dpc-only dpc-drawer-btn" data-key-action="layout.dock" aria-expanded="false" aria-label="Pinned cards" data-tip="Pinned cards: open or close the drawer">
         <i data-lucide="panel-right-open" class="w-4 h-4"></i><span>Cards</span>
       </button>
-      <button id="dpShowBtn" type="button" class="dp-tool dpc-only dpc-rail-show" onclick="dpcToggleShowMenu()" aria-haspopup="menu" aria-expanded="false" data-tip="Show: which cards stay pinned at the right; Minimal or Everything">
+      <!-- MARVIN 1.7: Dock-position picker for the tool bar (Top-Left, Top-Right, Top horizontal, Bottom horizontal) -->
+      <button id="dpcRailPosBtn" type="button" class="dp-tool dpc-only dpc-rail-pos" onclick="dpcToggleRailPosMenu()" aria-haspopup="menu" aria-expanded="false" aria-label="Move tool bar" data-tip="Move tool bar: Top-Left (vertical), Top-Right (vertical), Top (horizontal), or Bottom (horizontal)">
+        <i data-lucide="panel-top" class="w-4 h-4"></i><span>Dock</span>
+      </button>
+      <button id="dpShowBtn" type="button" class="dp-tool dpc-only dpc-rail-show" onclick="dpcToggleShowMenu()" aria-haspopup="menu" aria-expanded="false" data-tip="Show: which cards stay pinned at the right; Default, Minimal or Everything">
         <i data-lucide="panel-right" class="w-4 h-4"></i><span>Show</span>
       </button>
     </div>
-    <!-- v5.0d (stage D, WP6): the Show menu and the host of the card open as a pop-over (34_canvasplus.js) -->
+    <!-- v5.0d (stage D, WP6): the Show menu, tool-bar dock menu, and pop-over host (34_canvasplus.js) -->
     <div id="dpShowMenu" class="dpc-float dpc-showmenu dpc-only hidden" role="menu" aria-label="Show"></div>
+    <div id="dpcRailPosMenu" class="dpc-float dpc-railposmenu dpc-only hidden" role="menu" aria-label="Tool bar position"></div>
     <div id="dpPopHost" class="dpc-float dpc-pophost dpc-only hidden" role="dialog"></div>
     <!-- v5.0d (stage D, WP6, step 7): the pop-over of the rail's Rows and Link buttons; it holds #regBar while open -->
     <div id="dpcRegPop" class="dpc-float dpc-regpop dpc-only hidden" role="dialog" aria-label="Register columns"></div>
@@ -300,6 +316,10 @@
     <!-- v5.0d (stage D, WP6, step 9, plan 5.6.0 rule 9): Help ▸ "What is what" dims the page and names each
          group with one line (dpcHelpLayer, 34_canvasplus.js); a click or Esc closes it -->
     <div id="dpHelpLayer" class="dpc-helplayer dpc-only hidden" role="dialog" aria-label="What is what"></div>
+    <!-- MARVIN 1.7: Floating restore button shown only while Clean view hides all surrounding UI chrome -->
+    <button id="dpCleanRestoreBtn" type="button" class="dp-clean-restore" onclick="setCleanView(false)" title="Exit clean view and restore all viewer bars and controls (Shift+H or Esc)" aria-label="Exit clean view and show UI">
+      <i data-lucide="eye" class="w-3.5 h-3.5"></i><span>Show UI</span>
+    </button>
 
     <!-- MARVIN 1.4: non-overlapping yellow failed-checkpoint warning stack (normal flex flow above #workspacePanel, 0 px slice overlap) -->
     <div id="historyWarnBar" class="dp-hwarn-bar hidden" aria-live="assertive"></div>
@@ -332,27 +352,15 @@
             <div id="procPanelBody" class="dp-sec-stack text-fs11"></div>
           </div>
         </section>
-        <!-- v5.0d (stage D, WP6, plan 5.6.7) + MARVIN 1.3: Readout card -->
-        <section id="sec_cross" class="dp-sec" data-sec="cross">
-          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('cross')" aria-expanded="true" aria-controls="dpCrossBody">
-            <span class="dp-sec-chev">▾</span><span class="dp-dup">At the crosshair</span><span class="dpc-only">Readout</span>
+        <!-- v5.0d (stage D, WP6, plan 5.6.7) + MARVIN 1.7: At the crosshair card (collapsed by default) -->
+        <section id="sec_cross" class="dp-sec dp-sec-closed" data-sec="cross">
+          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('cross')" aria-expanded="false" aria-controls="dpCrossBody">
+            <span class="dp-sec-chev">▾</span><span>At the crosshair</span>
           </button>
           <div id="dpCrossBody" class="dp-sec-body text-fs11"></div>
         </section>
-        <section id="sec_files" class="dp-sec" data-sec="files">
-          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('files')" aria-expanded="true" aria-controls="secBody_files">
-            <span class="dp-sec-chev">▾</span><span>Files</span><span class="dp-sec-key">[L]</span><span id="secInfo_files" class="dp-sec-info"></span>
-          </button>
-          <div id="secBody_files" class="dp-sec-body">
-            <div class="dp-files-tools flex flex-wrap items-center gap-1">
-              <button type="button" class="dp-btn" onclick="toggleFileModal()" title="Load or export .mnc, .mnc.gz, .nii, .nii.gz, .tag; self-test">File I/O…</button>
-              <button type="button" class="dp-btn flex items-center gap-1" onclick="toggleHeaderModal()" title="Header of the view-grid volume: format, 4×4 matrix, provenance [I] (each file: ⓘ in its row)"><i data-lucide="file-code-2" class="w-3.5 h-3.5"></i><span>Header</span><span id="badgeActiveFormat" class="font-mono-tech text-fs10 text-cyan-300">MINC/NIfTI</span></button>
-            </div>
-            <div id="layersPanelBody" class="dp-sec-stack text-fs11"></div>
-          </div>
-        </section>
-        <section id="sec_vis" class="dp-sec" data-sec="vis">
-          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('vis')" aria-expanded="true" aria-controls="secBody_vis">
+        <section id="sec_vis" class="dp-sec dp-sec-closed" data-sec="vis">
+          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('vis')" aria-expanded="false" aria-controls="secBody_vis">
             <span class="dp-sec-chev">▾</span><span>Colour</span><span id="secInfo_vis" class="dp-sec-info"></span>
           </button>
           <div id="secBody_vis" class="dp-sec-body">
@@ -593,6 +601,19 @@
                 <button id="btnUseAllPct" type="button" onclick="dpcUseColoursForAll('percentiles')" data-tip="Every other volume gets this colour map, with its minimum and maximum at the same percentiles of its own voxels">Same percentiles</button>
               </div>
             </div>
+          </div>
+        </section>
+        <!-- MARVIN 1.7: Files section placed directly after Colour (collapsed by default) -->
+        <section id="sec_files" class="dp-sec dp-sec-closed" data-sec="files">
+          <button type="button" class="dp-sec-head" onclick="toggleLeftSection('files')" aria-expanded="false" aria-controls="secBody_files">
+            <span class="dp-sec-chev">▾</span><span>Files</span><span class="dp-sec-key">[L]</span><span id="secInfo_files" class="dp-sec-info"></span>
+          </button>
+          <div id="secBody_files" class="dp-sec-body">
+            <div class="dp-files-tools flex flex-wrap items-center gap-1">
+              <button type="button" class="dp-btn" onclick="toggleFileModal()" title="Load or export .mnc, .mnc.gz, .nii, .nii.gz, .tag; self-test">File I/O…</button>
+              <button type="button" class="dp-btn flex items-center gap-1" onclick="toggleHeaderModal()" title="Header of the view-grid volume: format, 4×4 matrix, provenance [I] (each file: ⓘ in its row)"><i data-lucide="file-code-2" class="w-3.5 h-3.5"></i><span>Header</span><span id="badgeActiveFormat" class="font-mono-tech text-fs10 text-cyan-300">MINC/NIfTI</span></button>
+            </div>
+            <div id="layersPanelBody" class="dp-sec-stack text-fs11"></div>
           </div>
         </section>
         <!-- v5.0d (stage D, WP6, plan 5.6.1): the Labels card (Display, with a segmentation): when it is pinned the
@@ -962,10 +983,29 @@
               <div id="controls4th3D" class="dpc-hov flex items-center gap-1 min-w-0">
                 <button
                   onclick="extractActiveLabelIsosurface()"
-                  class="dp-seg-only px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-fs10 font-semibold hover:bg-emerald-500/30 whitespace-nowrap"
+                  class="dp-seg-only dp-proc-badge dp-proc-badge-ok px-2 py-0.5 rounded text-fs10 font-semibold whitespace-nowrap cursor-pointer"
                   title="Build the 3D surface of the active label [G]"
                 >
                   <span class="dp-long">+ Label surface [G]</span><span class="dp-short">+ Surface</span>
+                </button>
+                <button
+                  id="btnBuildAll3DMasks"
+                  type="button"
+                  onclick="extractAllLabelIsosurfaces()"
+                  class="dp-view-btn px-1.5 flex items-center gap-1 whitespace-nowrap"
+                  title="Render 3D surfaces for every mask in the active segmentation or open label layer (e.g. after microSAM and manual editing)"
+                >
+                  <i data-lucide="cuboid" class="w-3 h-3"></i><span class="dp-long">+ All masks</span><span class="dp-short dp-tiny-hide">+ All</span>
+                </button>
+                <button
+                  id="btn3DSlices"
+                  type="button"
+                  onclick="toggle3DSlices()"
+                  aria-pressed="true"
+                  class="dp-view-btn dp-on px-1.5 flex items-center gap-1 whitespace-nowrap"
+                  title="Show or hide the 3 orthogonal MRI volume underlay slices inside the 3D view (Freeview style)"
+                >
+                  <i data-lucide="layers-2" class="w-3 h-3"></i><span class="dp-long">Slices</span><span class="dp-short dp-tiny-hide">Slices</span>
                 </button>
                 <button
                   id="btnAutoRotate3D"
@@ -980,7 +1020,7 @@
                   type="button"
                   onclick="toggleObjectsDrawer()"
                   class="dp-view-btn px-1.5 flex items-center gap-1 whitespace-nowrap"
-                  title="Objects: 3D surfaces and tag points"
+                  title="Objects: 3D volume slices, label surfaces and tag points"
                 >
                   <i data-lucide="boxes" class="w-3 h-3"></i><span class="dp-long">Objects</span>
                 </button>
@@ -1094,12 +1134,40 @@
           </button>
         </div>
 
+        <!-- MARVIN 1.7: Freeview-style 3D Volume Slice Underlay controls -->
+        <div class="space-y-2 text-xs bg-slate-900/70 border border-slate-800 rounded-lg p-2">
+          <div class="flex items-center justify-between text-fs11 text-slate-300 font-semibold">
+            <label class="inline-flex items-center gap-1.5 cursor-pointer">
+              <input id="chk3DSlicesMaster" type="checkbox" checked onchange="toggle3DSlices(this.checked)" />
+              <span>3D Volume Slices (Underlay)</span>
+            </label>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 text-fs10 text-slate-300">
+            <label class="inline-flex items-center gap-1 cursor-pointer"><input id="chk3DSliceSag" type="checkbox" checked onchange="set3DSliceAxis(0, this.checked)" />Sag</label>
+            <label class="inline-flex items-center gap-1 cursor-pointer"><input id="chk3DSliceCor" type="checkbox" checked onchange="set3DSliceAxis(1, this.checked)" />Cor</label>
+            <label class="inline-flex items-center gap-1 cursor-pointer"><input id="chk3DSliceAx" type="checkbox" checked onchange="set3DSliceAxis(2, this.checked)" />Ax</label>
+            <label class="inline-flex items-center gap-1 cursor-pointer ml-auto" title="Show coloured slice boundary wireframes"><input id="chk3DSliceFrames" type="checkbox" checked onchange="set3DSliceFrames(this.checked)" />Frames</label>
+          </div>
+          <div class="flex items-center gap-2 text-fs10 text-slate-400">
+            <span>Opacity</span>
+            <input id="rng3DSliceOpacity" type="range" min="0" max="100" value="100" oninput="set3DSliceOpacity(this.value)" class="flex-1 accent-sky-400" aria-label="3D underlay slice opacity" />
+            <span id="val3DSliceOpacity" class="font-mono-tech text-slate-200 w-8 text-right">100%</span>
+          </div>
+        </div>
+
         <div class="space-y-2 text-xs">
           <div
             class="flex items-center justify-between text-fs11 text-slate-400 font-semibold"
           >
-            <span>3D surfaces of labels</span>
+            <span>3D surfaces of labels <span id="lblMeshCount" class="font-mono-tech text-fs10">(0)</span></span>
           </div>
+          <div class="flex flex-wrap items-center gap-1">
+            <button type="button" onclick="extractAllLabelIsosurfaces()" class="dp-btn dp-btn-primary py-0 px-1.5 text-fs10" title="Extract 3D meshes for every non-zero mask in the active segmentation or open label layer">+ All masks</button>
+            <button type="button" onclick="setAllLabelMeshesVisible(true)" class="dp-btn py-0 px-1.5 text-fs10" title="Show every extracted 3D label surface">Show all</button>
+            <button type="button" onclick="setAllLabelMeshesVisible(false)" class="dp-btn py-0 px-1.5 text-fs10" title="Hide every extracted 3D label surface">Hide all</button>
+            <button type="button" onclick="removeAllLabelMeshes()" class="dp-btn py-0 px-1.5 text-fs10" title="Remove all 3D label surfaces (voxels are not changed)">Clear</button>
+          </div>
+          <div id="meshBatchStatus" class="hidden bg-slate-900 border border-slate-800 rounded-lg p-1.5"></div>
           <div id="objectMeshList" class="space-y-1.5"></div>
         </div>
 
@@ -2733,49 +2801,204 @@
       </div>
     </div>
 
-    <!-- MARVIN 1.4: Theme-independent high-DPI PNG Saving configuration modal (js/41_pngexport.js) -->
+    <!-- MARVIN 1.4 / 1.7: Theme-independent high-DPI PNG Saving & QC Montage modal (js/41_pngexport.js + js/43_qcmontage.js) -->
     <div id="pngExportModal" class="fixed inset-0 bg-slate-950/75 z-[58] hidden flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="pngExportTitle">
-      <div class="bg-slate-900 border border-slate-700 rounded-lg max-w-2xl w-full p-4 space-y-3 shadow-lg max-h-[92vh] overflow-y-auto dp-scroll-y">
+      <div class="bg-slate-900 border border-slate-700 rounded-lg max-w-3xl w-full p-4 space-y-3 shadow-lg max-h-[92vh] overflow-y-auto dp-scroll-y">
         <div class="flex items-center justify-between gap-3 border-b border-slate-800 pb-2">
           <h3 id="pngExportTitle" class="text-sm font-semibold text-slate-100">Save picture (PNG)</h3>
           <button type="button" onclick="closeModal('pngExportModal')" class="text-slate-400 hover:text-slate-100 px-1.5 py-0.5 rounded" aria-label="Close">✕</button>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs text-slate-200">
-          <label class="inline-flex items-center gap-2"><input id="pngOptColorbar" type="checkbox" checked /> Show colourbar &amp; ranges</label>
-          <label class="inline-flex items-center gap-2"><input id="pngOptHistogram" type="checkbox" /> Include histogram per volume</label>
-          <label class="inline-flex items-center gap-2"><input id="pngOptLocation" type="checkbox" checked /> Show slice location (mm / voxel)</label>
-          <label class="inline-flex items-center gap-2"><input id="pngOptCrosshair" type="checkbox" /> Include crosshair lines</label>
-          <label class="inline-flex items-center gap-2"><input id="pngOptTitles" type="checkbox" checked /> Show row / column filenames</label>
-          <label class="inline-flex items-center gap-2"><input id="pngOptPaths" type="checkbox" checked /> Include full paths footer</label>
-          <label class="inline-flex items-center gap-2"><input id="pngOptMix" type="checkbox" checked /> Include Merged mix formula</label>
-          <label class="inline-flex items-center gap-2"><input id="pngOptFlush" type="checkbox" checked /> Flush tiles (no gap between slices)</label>
-          <label class="inline-flex items-center gap-2 sm:col-span-2"><input id="pngOptOrient" type="checkbox" checked /> Show orientation letters (L/R/A/P/S/I)</label>
-          <div class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            <label class="flex items-center gap-2">
-              <span class="shrink-0 text-slate-300">Resolution</span>
-              <select id="pngOptScale" class="dpc-field flex-1 min-w-0">
-                <option value="1">1× (standard)</option>
-                <option value="2" selected>2× (high DPI)</option>
-                <option value="3">3× (print)</option>
-                <option value="4">4× (ultra)</option>
-              </select>
-            </label>
-            <label class="flex items-center gap-2">
-              <span class="shrink-0 text-slate-300">PNG Theme</span>
-              <select id="pngOptTheme" class="dpc-field flex-1 min-w-0">
-                <option value="dark" selected>Dark</option>
-                <option value="light">Light</option>
-              </select>
-            </label>
+        <div class="dp-vc-tabs" role="tablist" aria-label="PNG export mode">
+          <button type="button" id="tabPngCurrent" role="tab" class="dp-vc-tab dp-on" data-png-tab="current" aria-selected="true" onclick="switchPngExportTab('current')">Current View</button>
+          <button type="button" id="tabPngQc" role="tab" class="dp-vc-tab" data-png-tab="qc" aria-selected="false" onclick="switchPngExportTab('qc')">QC Montage (3-Axis Cuts)</button>
+        </div>
+
+        <!-- TAB 1: Exact Current View PNG Export -->
+        <div id="pngPaneCurrent" class="space-y-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-2 text-xs text-slate-200">
+            <label class="inline-flex items-center gap-2"><input id="pngOptColorbar" type="checkbox" checked /> Show colourbar &amp; ranges</label>
+            <label class="inline-flex items-center gap-2"><input id="pngOptHistogram" type="checkbox" /> Include histogram per volume</label>
+            <label class="inline-flex items-center gap-2"><input id="pngOptLocation" type="checkbox" checked /> Show slice location (mm / voxel)</label>
+            <label class="inline-flex items-center gap-2"><input id="pngOptCrosshair" type="checkbox" /> Include crosshair lines</label>
+            <label class="inline-flex items-center gap-2"><input id="pngOptTitles" type="checkbox" checked /> Show row / column filenames</label>
+            <label class="inline-flex items-center gap-2"><input id="pngOptPaths" type="checkbox" checked /> Include full paths footer</label>
+            <label class="inline-flex items-center gap-2"><input id="pngOptMix" type="checkbox" checked /> Include Merged mix formula</label>
+            <label class="inline-flex items-center gap-2"><input id="pngOptFlush" type="checkbox" checked /> Flush tiles (no gap between slices)</label>
+            <label class="inline-flex items-center gap-2 sm:col-span-2"><input id="pngOptOrient" type="checkbox" checked /> Show orientation letters (L/R/A/P/S/I)</label>
+            <div class="sm:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <label class="flex items-center gap-2">
+                <span class="shrink-0 text-slate-300">Resolution</span>
+                <select id="pngOptScale" class="dpc-field flex-1 min-w-0">
+                  <option value="1">1× (standard)</option>
+                  <option value="2" selected>2× (high DPI)</option>
+                  <option value="3">3× (print)</option>
+                  <option value="4">4× (ultra)</option>
+                </select>
+              </label>
+              <label class="flex items-center gap-2">
+                <span class="shrink-0 text-slate-300">PNG Theme</span>
+                <select id="pngOptTheme" class="dpc-field flex-1 min-w-0">
+                  <option value="dark" selected>Dark</option>
+                  <option value="light">Light</option>
+                </select>
+              </label>
+            </div>
+          </div>
+          <div class="text-fs10 text-slate-400 flex items-center justify-between gap-2">
+            <span>Captures the exact field-of-view, zoom, pan and visible rows shown on screen, independent of the app UI theme.</span>
+            <span id="pngExportDims" class="font-mono-tech text-slate-300 shrink-0"></span>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-2 flex items-center justify-center overflow-hidden">
+            <canvas id="pngExportPreview" class="max-w-full max-h-64 rounded"></canvas>
           </div>
         </div>
-        <div class="text-fs10 text-slate-400 flex items-center justify-between gap-2">
-          <span>Output is independent of the app UI theme; text and colourbar proportions stay identical at every resolution.</span>
-          <span id="pngExportDims" class="font-mono-tech text-slate-300 shrink-0"></span>
+
+        <!-- TAB 2: MARVIN 1.7 QC-Style Multi-Slice Montage (js/43_qcmontage.js) -->
+        <div id="pngPaneQc" class="hidden space-y-3 text-xs text-slate-200">
+          <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 rounded-lg px-2.5 py-1.5">
+            <span id="qcSeedBadge" class="text-fs10 text-slate-300">Seeded from current workspace overlay (active open files only)</span>
+            <button type="button" id="btnQcSyncNow" onclick="qcSeedFromWorkspace(); renderQcMontageControls(); renderQcMontagePreview();" class="dp-btn py-0 px-2 text-fs10" title="Re-sync volumes, overlay mode, and masks from the active Register Merged column or Display view">Sync from current view</button>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <!-- Left column: Slice sampling & layout -->
+            <div class="space-y-2 bg-slate-950/40 border border-slate-800 rounded-lg p-2.5">
+              <div class="text-fs11 font-semibold text-slate-200">1. Axes &amp; Slice Cuts</div>
+              <div class="flex flex-wrap items-center gap-3 text-fs11">
+                <label class="inline-flex items-center gap-1.5"><input id="qcAx2" type="checkbox" checked /> Axial</label>
+                <label class="inline-flex items-center gap-1.5"><input id="qcAx1" type="checkbox" checked /> Coronal</label>
+                <label class="inline-flex items-center gap-1.5"><input id="qcAx0" type="checkbox" checked /> Sagittal</label>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="flex flex-col gap-0.5 text-fs10">
+                  <span class="text-slate-400">Cut spacing</span>
+                  <select id="qcSampleMode" class="dpc-field">
+                    <option value="count" selected>N slices per axis</option>
+                    <option value="step">Every N slices</option>
+                  </select>
+                </label>
+                <label id="qcCountWrap" class="flex flex-col gap-0.5 text-fs10">
+                  <span class="text-slate-400">Slices / axis</span>
+                  <input id="qcSlicesPerAxis" type="number" min="1" max="36" value="6" class="dpc-field font-mono-tech" />
+                </label>
+                <label id="qcStepWrap" class="hidden flex flex-col gap-0.5 text-fs10">
+                  <span class="text-slate-400">Every N slices</span>
+                  <input id="qcSliceStep" type="number" min="1" max="200" value="8" class="dpc-field font-mono-tech" />
+                </label>
+              </div>
+              <div class="grid grid-cols-3 gap-2 items-end">
+                <label class="inline-flex items-center gap-1.5 text-fs10 pb-1" title="Automatically skip blank outer slices along each axis"><input id="qcTrimEmpty" type="checkbox" checked /> Auto-trim</label>
+                <label class="flex flex-col gap-0.5 text-fs10">
+                  <span class="text-slate-400">Start %</span>
+                  <input id="qcRangeStart" type="number" min="0" max="95" value="10" class="dpc-field font-mono-tech" />
+                </label>
+                <label class="flex flex-col gap-0.5 text-fs10">
+                  <span class="text-slate-400">End %</span>
+                  <input id="qcRangeEnd" type="number" min="5" max="100" value="90" class="dpc-field font-mono-tech" />
+                </label>
+              </div>
+              <div class="grid grid-cols-2 gap-2">
+                <label class="flex flex-col gap-0.5 text-fs10">
+                  <span class="text-slate-400">Reference grid</span>
+                  <select id="qcRefGrid" class="dpc-field"></select>
+                </label>
+                <label class="flex flex-col gap-0.5 text-fs10">
+                  <span class="text-slate-400">Columns / row</span>
+                  <select id="qcCols" class="dpc-field">
+                    <option value="0" selected>Auto (1 row / axis)</option>
+                    <option value="4">4 columns</option>
+                    <option value="5">5 columns</option>
+                    <option value="6">6 columns</option>
+                    <option value="8">8 columns</option>
+                    <option value="10">10 columns</option>
+                    <option value="12">12 columns</option>
+                  </select>
+                </label>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <label class="flex flex-col gap-0.5 text-fs10">
+                  <span class="text-slate-400">Tile size</span>
+                  <select id="qcTileSize" class="dpc-field">
+                    <option value="140">Compact (140)</option>
+                    <option value="180" selected>Standard (180)</option>
+                    <option value="240">Large (240)</option>
+                    <option value="300">XL (300)</option>
+                  </select>
+                </label>
+                <label class="flex flex-col gap-0.5 text-fs10">
+                  <span class="text-slate-400">Resolution</span>
+                  <select id="qcScale" class="dpc-field">
+                    <option value="1">1×</option>
+                    <option value="2" selected>2×</option>
+                    <option value="3">3×</option>
+                    <option value="4">4×</option>
+                  </select>
+                </label>
+                <label class="flex flex-col gap-0.5 text-fs10">
+                  <span class="text-slate-400">PNG Theme</span>
+                  <select id="qcTheme" class="dpc-field">
+                    <option value="dark" selected>Dark</option>
+                    <option value="light">Light</option>
+                  </select>
+                </label>
+              </div>
+              <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-fs10 pt-0.5">
+                <label class="inline-flex items-center gap-1"><input id="qcShowSliceLbl" type="checkbox" checked /> Slice # &amp; mm</label>
+                <label class="inline-flex items-center gap-1"><input id="qcShowOrient" type="checkbox" checked /> L/R/A/P/S/I</label>
+                <label class="inline-flex items-center gap-1"><input id="qcShowAxisHdr" type="checkbox" checked /> Axis headers</label>
+                <label class="inline-flex items-center gap-1"><input id="qcShowCbar" type="checkbox" checked /> Colourbar</label>
+                <label class="inline-flex items-center gap-1"><input id="qcShowPaths" type="checkbox" checked /> Footer</label>
+              </div>
+              <label class="flex flex-col gap-0.5 text-fs10">
+                <span class="text-slate-400">Figure title (optional)</span>
+                <input id="qcTitle" type="text" class="dpc-field" placeholder="Auto: active filenames &amp; overlay summary" />
+              </label>
+            </div>
+
+            <!-- Right column: Multi-volume overlay & active mask outlines -->
+            <div class="space-y-2 bg-slate-950/40 border border-slate-800 rounded-lg p-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-fs11 font-semibold text-slate-200">2. Volume Overlay (Active Files)</span>
+                <select id="qcVolMode" class="dpc-field text-fs10 py-0" aria-label="Volume composite mode">
+                  <option value="opacity">Opacity overlay</option>
+                  <option value="weighted">Weighted blend</option>
+                  <option value="checker">Checkerboard</option>
+                  <option value="two">Two colours</option>
+                </select>
+              </div>
+              <div id="qcCheckerWrap" class="hidden flex items-center gap-2 text-fs10">
+                <span class="text-slate-400">Checker tile (px)</span>
+                <input id="qcCheckerTile" type="number" min="4" max="128" value="20" class="dpc-field w-20 font-mono-tech" />
+              </div>
+              <div id="qcTwoWrap" class="hidden flex items-center gap-2 text-fs10">
+                <span class="text-slate-400">Colour pair</span>
+                <select id="qcTwoScheme" class="dpc-field flex-1">
+                  <option value="mag_green">Magenta / Green (Register)</option>
+                  <option value="red_cyan">Red / Cyan</option>
+                  <option value="amber_blue">Amber / Blue</option>
+                </select>
+              </div>
+              <div id="qcVolumeList" class="space-y-1 max-h-28 overflow-y-auto dp-scroll-y"></div>
+
+              <div class="pt-2 border-t border-slate-800 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-fs11 font-semibold text-slate-200">3. Mask &amp; Label Outlines (Active Files)</span>
+                  <span class="text-fs10 text-slate-400">Outline / Fill · colour · width</span>
+                </div>
+                <div id="qcMaskList" class="space-y-1.5 max-h-40 overflow-y-auto dp-scroll-y"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="text-fs10 text-slate-400 flex items-center justify-between gap-2">
+            <span id="qcSummaryText">Ready</span>
+            <span id="qcExportDims" class="font-mono-tech text-slate-300 shrink-0"></span>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded-lg p-2 flex items-center justify-center overflow-hidden">
+            <canvas id="qcExportPreview" class="max-w-full max-h-64 rounded"></canvas>
+          </div>
         </div>
-        <div class="bg-slate-950 border border-slate-800 rounded-lg p-2 flex items-center justify-center overflow-hidden">
-          <canvas id="pngExportPreview" class="max-w-full max-h-64 rounded"></canvas>
-        </div>
+
         <div class="flex justify-end gap-2 pt-2 border-t border-slate-800">
           <button type="button" onclick="closeModal('pngExportModal')" class="dp-tb">Cancel</button>
           <button type="button" id="btnPngExportSave" onclick="runPngExportFromModal()" class="dp-tb dp-vc-primary">Save PNG…</button>

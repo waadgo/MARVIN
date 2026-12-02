@@ -353,16 +353,17 @@
     // v5.0 stage B: the suites written before it assume the Display grid of the first file and the
     // v4.6 Transform view in Register; the stage-B suites (v50grid, v50reg, v50lm) and the stage-B
     // screenshots (ui50b, and the 5.0c screenshots ui50c) use the new defaults
-    if (!/^(v50(grid|reg|lm|stable)|ui50b|ui50c)$/.test(hash.split("=")[0])) {
+    if (!/^(v50(grid|reg|lm|stable)|ui50b|ui50c|v17|v17proc)$/.test(hash.split("=")[0])) {
       if (typeof dpSettings === "object" && dpSettings) dpSettings.viewGrid = "file";
       if (typeof regUI === "object") regUI.layout = "grid";
     }
     // v5.0d (stage D, WP6): the suites written before style D assume 5.0c's left bar with all its sections:
     // in style D that is the preset "Everything" (every card pinned in the dock, 34_canvasplus.js);
-    // v50dui starts from the layout of a new browser and sets the presets itself.
+    // v50dui and v17/v17proc start from the layout of a new browser and test the real defaults.
     // (step 7) The column colour cards stay closed for these suites: 5.0c's column heads had none, so the
     // pictures keep the size those suites were written for.
-    if (hash.split("=")[0] !== "v50dui" && hash !== "v11=launcher" && typeof dpcApplyPreset === "function") {
+    const suiteName = hash.split("=")[0];
+    if (suiteName !== "v50dui" && suiteName !== "v17" && suiteName !== "v17proc" && hash !== "v11=launcher" && typeof dpcApplyPreset === "function") {
       dpcApplyPreset("everything", "both");
       dpcLayout.register.columnColour = false;
     }

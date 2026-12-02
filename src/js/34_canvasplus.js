@@ -28,16 +28,25 @@
       // The cards in the dock's fixed order. sec = the section node (one card = one section), ws = the
       // workspaces that have it (the same as the section's dp-ws-*-only class), left = the name of the
       // section in 18_leftbar.js (fold state), when it is one of 5.0c's six.
+      // MARVIN 1.7: right-bar order puts "At the crosshair", "Colour", and "Files" first (all 3 pinned and collapsed by default).
       const DPC_CARDS = [
         { id: "proc", title: "Processing Tools", sec: "sec_proc", ws: ["process"], left: "proc" },
         { id: "cross", title: "At the crosshair", sec: "sec_cross", ws: ["display", "register", "process"], left: "cross" },
-        { id: "files", title: "Files", sec: "sec_files", ws: ["display", "register", "process"], left: "files" },
         { id: "vis", title: "Colour", sec: "sec_vis", ws: ["display", "register", "process"], left: "vis" },
+        { id: "files", title: "Files", sec: "sec_files", ws: ["display", "register", "process"], left: "files" },
         { id: "labels", title: "Labels", sec: "sec_labels", ws: ["display"], left: "labels" },
         { id: "seg", title: "Segmentation", sec: "sec_seg", ws: ["display"], left: "seg" },
         { id: "lm", title: "Landmarks", sec: "sec_lm", ws: ["register"], left: "lm" },
         { id: "xfm", title: "Numbers", sec: "sec_xfm", ws: ["register"], left: "xfm" },
         { id: "rec", title: "Steps", sec: "sec_rec", ws: ["display", "register"], left: "rec" },
+      ];
+      // MARVIN 1.7 default pins and 4 supported tool-bar dock positions.
+      const DPC_DEFAULT_PINS = ["cross", "vis", "files"];
+      const DPC_RAIL_POSITIONS = [
+        { id: "left", label: "Top-Left (vertical)", short: "Left" },
+        { id: "right", label: "Top-Right (vertical)", short: "Right" },
+        { id: "top", label: "Top (horizontal)", short: "Top" },
+        { id: "bottom", label: "Bottom (horizontal)", short: "Bottom" },
       ];
       // MARVIN 1.3 / 1.6: Inspector tab groups per workspace (Readout stays pinned on top)
       const DPC_INS_TABS = {
@@ -63,16 +72,18 @@
       // register.cardSlots (step 11 extra): the slots (#1 = 1) whose column colour card is pinned with its
       // own pin (24_register.js regStoreCardPins / regRestoreCardPins)
       const dpcLayout = {
-        display: { pins: [], insTab: "files" },
-        register: { pins: [], insTab: "files", columnColour: false, cardSlots: [] },
-        process: { pins: ["proc", "files"], insTab: "proc" },
+        display: { pins: DPC_DEFAULT_PINS.slice(), insTab: "files" },
+        register: { pins: DPC_DEFAULT_PINS.slice(), insTab: "files", columnColour: false, cardSlots: [] },
+        process: { pins: ["proc", ...DPC_DEFAULT_PINS], insTab: "proc" },
         keys: true,
         dockHidden: false,
-        insAll: false,
+        insAll: true,
+        // MARVIN 1.7: tool bar dock position: "left" (vertical) | "right" (vertical) | "top" (horizontal) | "bottom" (horizontal)
+        railPos: "left",
       };
       // pop: the card open as a pop-over (its id) and the element it was opened from; slot: the comment node
       // that keeps the card's place in the dock while it is in the pop-over host
-      const dpc = { pop: null, popFrom: null, slot: null, chipSig: "", showOpen: false, bound: false, drawerOpen: false, drawerMode: false };
+      const dpc = { pop: null, popFrom: null, slot: null, chipSig: "", showOpen: false, railPosOpen: false, bound: false, drawerOpen: false, drawerMode: false };
       // v5.0d (stage D, WP6, step 10): below this window width (CSS px) the dock is a drawer (rule 12 of 5.6.0)
       const DPC_DRAWER_BELOW = 1000;
 
@@ -86,7 +97,8 @@
         }
         if (s && typeof s === "object") {
           for (const ws of ["display", "register", "process"]) {
-            const p = s[ws] && Array.isArray(s[ws].pins) ? s[ws].pins : ws === "process" ? ["proc", "files"] : [];
+            const defPins = ws === "process" ? ["proc", ...DPC_DEFAULT_PINS] : DPC_DEFAULT_PINS.slice();
+            const p = s[ws] && Array.isArray(s[ws].pins) ? s[ws].pins : defPins;
             dpcLayout[ws].pins = p.filter((id) => DPC_CARDS.some((c) => c.id === id && c.ws.includes(ws)));
             const defTab = ws === "process" ? "proc" : "files";
             const t = s[ws] && typeof s[ws].insTab === "string" ? s[ws].insTab : defTab;
@@ -98,15 +110,13 @@
           dpcLayout.keys = s.keys !== false;
           dpcLayout.dockHidden = !!s.dockHidden;
           dpcLayout.insAll = !!s.insAll;
+          dpcLayout.railPos = DPC_RAIL_POSITIONS.some((x) => x.id === s.railPos) ? s.railPos : "left";
           return;
         }
-        // First visit of style D: a browser that kept 5.0c's left bar (it was open in the Mouse layout)
-        // starts with Everything, a new browser with Minimal (plan 5.6.1)
-        let hadLeftBar = false;
-        try {
-          hadLeftBar = !!localStorage.getItem(LEFTBAR_KEY);
-        } catch (err) {}
-        dpcApplyPreset(hadLeftBar ? "everything" : "minimal", "both", false);
+        // MARVIN 1.7 default first-visit state: "At the crosshair", "Colour", and "Files" pinned in the right bar
+        // (all 3 collapsed by default via leftBar.open in 18_leftbar.js).
+        dpcLayout.railPos = "left";
+        dpcApplyPreset("default", "both", false);
       }
       function dpcSave() {
         try {
@@ -152,20 +162,34 @@
         dpcSave();
         dpcRefresh();
       }
-      // Minimal = nothing pinned (and the keys shown); Everything = every card pinned, every column's colour
-      // card open. which = "display" | "register" | "both".
+      // Default = At the crosshair, Colour, and Files pinned (collapsed); Minimal = nothing pinned; Everything = every card pinned.
       function dpcApplyPreset(name, which = dpcWs(), save = true) {
         const list = which === "both" ? ["display", "register"] : [which];
         for (const ws of list) {
-          dpcLayout[ws].pins = name === "everything" ? DPC_CARDS.filter((c) => c.ws.includes(ws)).map((c) => c.id) : [];
+          if (name === "everything") dpcLayout[ws].pins = DPC_CARDS.filter((c) => c.ws.includes(ws)).map((c) => c.id);
+          else if (name === "default") dpcLayout[ws].pins = (ws === "process" ? ["proc", ...DPC_DEFAULT_PINS] : DPC_DEFAULT_PINS.slice());
+          else dpcLayout[ws].pins = [];
           if (ws === "register") dpcLayout.register.columnColour = name === "everything";
         }
-        if (name === "minimal") dpcLayout.keys = true;
-        // Preset "Everything" shows all pinned cards stacked cleanly; clicking any Inspector tab enters B1 tabbed mode.
-        dpcLayout.insAll = name === "everything";
+        if (name === "minimal" || name === "default") dpcLayout.keys = true;
+        // Preset "Default" and "Everything" keep all pinned headers visible in the right dock.
+        dpcLayout.insAll = name !== "minimal";
         dpcLayout.dockHidden = false;
         if (save) dpcSave();
         if (dpc.bound) dpcRefresh();
+      }
+      // MARVIN 1.7: Move the tool bar (#toolStrip) to one of the 4 dock positions: left | right | top | bottom.
+      function dpcSetRailPos(pos, save = true) {
+        const clean = DPC_RAIL_POSITIONS.some((x) => x.id === pos) ? pos : "left";
+        dpcLayout.railPos = clean;
+        document.body.dataset.railPos = clean;
+        if (save) dpcSave();
+        dpcToggleRailPosMenu(false);
+        dpcCloseRegBar();
+        if (dpc.bound) {
+          dpcRefresh();
+          if (typeof regLayoutChanged === "function" && dpcWs() === "register") regLayoutChanged();
+        }
       }
       // MARVIN 1.5: Accordion Inspector bar inside #leftBar — all pinned section headers remain
       // visible at all times (never hidden behind single-tab mode), with always-visible
@@ -320,12 +344,14 @@
         }
         document.body.classList.toggle("dpc-dock-off", !dpcDockShown());
         document.body.classList.toggle("dpc-nokeys", !dpcLayout.keys);
+        document.body.dataset.railPos = DPC_RAIL_POSITIONS.some((x) => x.id === dpcLayout.railPos) ? dpcLayout.railPos : "left";
         dpcRenderInsBar();
         dpcPlaceNodes();
         dpcRenderCross();
         // v5.0d (step 9): the hint pill (the readout is drawn by dpcRenderCross)
         dpcRenderHint();
         if (dpc.showOpen) dpcRenderShowMenu();
+        if (dpc.railPosOpen) dpcRenderRailPosMenu();
         // v5.0d (extra): the mirror in Settings > Layout, while Settings is open
         dpcRenderSetShow();
         if (typeof markViewsDirty === "function") markViewsDirty();
@@ -406,9 +432,30 @@
         const w = Math.min(320, W - 24);
         host.style.width = `${w}px`;
         const r = dpc.popFrom && dpc.popFrom.isConnected ? dpc.popFrom.getBoundingClientRect() : null;
+        const fromRail = !!(dpc.popFrom && dpc.popFrom.closest && dpc.popFrom.closest("#toolStrip"));
+        const pos = dpcLayout.railPos || "left";
         let left = 68;
         let top = 68;
-        if (r && r.left < 60 && r.top > 60) {
+        if (r && fromRail) {
+          if (pos === "right") {
+            left = r.left - w - 10;
+            top = r.top;
+          } else if (pos === "top") {
+            left = r.left;
+            top = r.bottom + 10;
+          } else if (pos === "bottom") {
+            const hh = Math.min(host.scrollHeight || 280, r.top - 20);
+            left = Math.max(12, Math.min(r.left, W - w - 12));
+            top = Math.max(12, r.top - 10 - hh);
+            host.style.left = `${Math.round(left)}px`;
+            host.style.top = `${Math.round(top)}px`;
+            host.style.maxHeight = `${Math.max(140, r.top - 10 - top)}px`;
+            return;
+          } else {
+            left = r.right + 10;
+            top = r.top;
+          }
+        } else if (r && r.left < 60 && r.top > 60) {
           // a rail button: right of the rail, at the button's height
           left = r.right + 10;
           top = r.top;
@@ -435,11 +482,42 @@
         host.style.maxHeight = `${Math.max(140, H - top - 14)}px`;
       }
 
+      // Place a floating popover menu cleanly adjacent to button `btn` respecting the 4 rail positions.
+      function dpcPositionNearRailButton(menuEl, btn) {
+        if (!menuEl) return;
+        const W = window.innerWidth;
+        const H = window.innerHeight;
+        const r = btn && btn.isConnected ? btn.getBoundingClientRect() : { left: 12, right: 56, top: 80, bottom: 112 };
+        const mw = menuEl.offsetWidth || 220;
+        const mh = menuEl.offsetHeight || 200;
+        const pos = dpcLayout.railPos || "left";
+        let left, top;
+        if (pos === "right") {
+          left = r.left - mw - 10;
+          top = Math.min(r.top, H - mh - 14);
+        } else if (pos === "top") {
+          left = r.left;
+          top = r.bottom + 8;
+        } else if (pos === "bottom") {
+          left = r.left;
+          top = r.top - mh - 8;
+        } else {
+          left = r.right + 10;
+          top = Math.min(r.bottom - mh, H - mh - 14);
+          if (top < 50) top = r.top;
+        }
+        left = Math.max(8, Math.min(left, W - mw - 8));
+        top = Math.max(48, Math.min(top, H - mh - 8));
+        menuEl.style.left = `${Math.round(left)}px`;
+        menuEl.style.top = `${Math.round(top)}px`;
+      }
+
       // ---------- the Show menu (the rail's Show button) ----------
       function dpcToggleShowMenu(open = !dpc.showOpen) {
         const m = document.getElementById("dpShowMenu");
         const b = document.getElementById("dpShowBtn");
         if (!m) return;
+        if (open) dpcToggleRailPosMenu(false);
         dpc.showOpen = !!open;
         m.classList.toggle("hidden", !dpc.showOpen);
         if (b) {
@@ -448,16 +526,44 @@
         }
         if (!dpc.showOpen) return;
         dpcRenderShowMenu();
-        // beside the button, inside the window
-        const r = b ? b.getBoundingClientRect() : { right: 56, bottom: 400 };
-        const h = m.offsetHeight;
-        m.style.left = `${Math.round(r.right + 10)}px`;
-        m.style.top = `${Math.round(Math.max(68, Math.min(r.bottom - h, window.innerHeight - h - 14)))}px`;
+        dpcPositionNearRailButton(m, b);
       }
       function dpcRenderShowMenu() {
         const m = document.getElementById("dpShowMenu");
         if (!m) return;
         m.innerHTML = dpcShowMenuHtml();
+      }
+      // MARVIN 1.7: Dedicated 4-position dock popover on #toolStrip (#dpcRailPosBtn -> #dpcRailPosMenu)
+      function dpcToggleRailPosMenu(open = !dpc.railPosOpen) {
+        const m = document.getElementById("dpcRailPosMenu");
+        const b = document.getElementById("dpcRailPosBtn");
+        if (!m) return;
+        if (open) dpcToggleShowMenu(false);
+        dpc.railPosOpen = !!open;
+        m.classList.toggle("hidden", !dpc.railPosOpen);
+        if (b) {
+          b.setAttribute("aria-expanded", String(dpc.railPosOpen));
+          b.classList.toggle("dp-on", dpc.railPosOpen);
+        }
+        if (!dpc.railPosOpen) return;
+        dpcRenderRailPosMenu();
+        dpcPositionNearRailButton(m, b);
+      }
+      function dpcRenderRailPosMenu() {
+        const m = document.getElementById("dpcRailPosMenu");
+        if (!m) return;
+        const cur = dpcLayout.railPos || "left";
+        let html = `<div class="dpc-menu-title">Tool bar position</div>`;
+        for (const p of DPC_RAIL_POSITIONS) {
+          const on = cur === p.id;
+          html += `<button type="button" class="dpc-chkrow" role="menuitemradio" aria-checked="${on}" data-dpc-railpos="${p.id}"><span class="dpc-chk"></span><span>${escapeHtml(p.label)}</span></button>`;
+        }
+        m.innerHTML = html;
+      }
+      function dpcRailPosClick(e) {
+        const t = e.target.closest("[data-dpc-railpos]");
+        if (!t) return;
+        dpcSetRailPos(t.dataset.dpcRailpos);
       }
       // v5.0d (stage D, WP6, extra): Settings > Layout shows the same rows as the Show menu (#dpcSetShow, filled
       // by renderSettings of 21_settings.js and again after every change); its clicks go to dpcShowMenuClick
@@ -471,17 +577,22 @@
         }
       }
       // The rows of the Show menu for the workspace on screen: one per card, "Colour per column" (Register),
-      // "Keys on the buttons", the presets and the key of "Hide all pinned cards"
+      // "Keys on the buttons", tool bar dock position, the presets and the key of "Hide all pinned cards"
       function dpcShowMenuHtml() {
         const ws = dpcWs();
+        const curPos = dpcLayout.railPos || "left";
         const row = (act, on, text, note = "") =>
           `<button type="button" class="dpc-chkrow" role="menuitemcheckbox" aria-checked="${on}" data-dpc-show="${act}"><span class="dpc-chk"></span><span>${text}</span>${note ? `<span class="dpc-faint">${note}</span>` : ""}</button>`;
         let html = `<div class="dpc-menu-title">Show <span class="dpc-faint">· ${ws === "register" ? "Register" : ws === "process" ? "Processing Tools" : "Display"}</span></div>`;
         for (const c of dpcCardsOf(ws)) html += row(`card:${c.id}`, dpcPinned(c.id, ws), c.title);
         if (ws === "register") html += row("columnColour", dpcLayout.register.columnColour, "Colour per column");
         html += `<div class="dpc-hsep" style="width:100%"></div>`;
+        html += `<div class="dpc-menu-title" style="margin-top:2px">Tool bar position</div>`;
+        html += `<div class="dpc-seg dpc-sm" style="margin-bottom:4px">` +
+          DPC_RAIL_POSITIONS.map((p) => `<button type="button" class="${curPos === p.id ? "dp-on" : ""}" aria-pressed="${curPos === p.id}" data-dpc-show="railpos:${p.id}">${p.short}</button>`).join("") +
+          `</div>`;
         html += row("keys", dpcLayout.keys, "Keys on the buttons");
-        html += `<div class="dpc-seg dpc-sm" style="margin-top:6px"><button type="button" data-dpc-show="preset:minimal">Minimal</button><button type="button" data-dpc-show="preset:everything">Everything</button></div>`;
+        html += `<div class="dpc-seg dpc-sm" style="margin-top:6px"><button type="button" data-dpc-show="preset:default">Default</button><button type="button" data-dpc-show="preset:minimal">Minimal</button><button type="button" data-dpc-show="preset:everything">Everything</button></div>`;
         html += `<div class="dpc-faint" style="font-size:var(--dpc-fs2);margin-top:4px">Hide all pinned cards: <kbd data-action="layout.dock">${escapeHtml(keyHint("layout.dock") || "none")}</kbd></div>`;
         return html;
       }
@@ -491,6 +602,7 @@
         const [kind, arg] = t.dataset.dpcShow.split(":");
         if (kind === "card") dpcSetPin(arg, !dpcPinned(arg));
         else if (kind === "keys") dpcSetKeys(!dpcLayout.keys);
+        else if (kind === "railpos") dpcSetRailPos(arg);
         else if (kind === "columnColour") {
           dpcLayout.register.columnColour = !dpcLayout.register.columnColour;
           dpcSave();
@@ -616,52 +728,56 @@
         selectLayer(L);
       }
 
-      // ---------- corner texts of the views (5.6.2, rule 11) ----------
-      // In Display the views lie under the top bar and the rail. Each view's head (name, slice number,
-      // buttons) moves down until it is under the top bar's bottom edge, and right until it is right of the
-      // rail: --dpc-head-top and --dpc-head-left on the view (px from the view's own edges).
+      // ---------- corner texts of the views (5.6.2, rule 11 + MARVIN 1.7 docked topBar & 4-position toolStrip) ----------
+      // Moves each Display view's head cleanly out from behind #toolStrip regardless of whether the tool bar
+      // is docked at left, right, top, or bottom, and keeps view footers above the bottom strip + bottom rail.
       function dpcPlaceCornerTexts() {
         const panels = document.querySelectorAll("#viewGrid > .viewport-panel");
         const mouse = document.body.classList.contains("dp-mouse");
         const top = document.getElementById("topBar");
         const rail = document.getElementById("toolStrip");
-        const tb = mouse && top ? top.getBoundingClientRect() : null;
-        // (the rail is position: fixed, so it has no offsetParent: getClientRects tells whether it is drawn)
+        const tb = mouse && top && top.getClientRects().length ? top.getBoundingClientRect() : null;
         const rr = mouse && rail && rail.getClientRects().length ? rail.getBoundingClientRect() : null;
+        const railPos = dpcLayout.railPos || "left";
         let changed = false;
         for (const p of panels) {
           let dTop = 0;
           let dLeft = 0;
-          if (tb && tb.height) {
-            const r = p.getBoundingClientRect();
-            if (r.width && r.left < tb.right && r.right > tb.left) dTop = Math.max(0, Math.ceil(tb.bottom - r.top));
-            // the head's band after its move down: does the rail lie beside it?
-            const headTop = r.top + dTop;
-            const headBottom = headTop + 28;
-            if (rr && rr.height && headBottom > rr.top && headTop < rr.bottom) dLeft = Math.max(0, Math.ceil(rr.right + 8 - r.left));
+          let dRight = 0;
+          const r = p.getBoundingClientRect();
+          if (r.width && r.height && mouse) {
+            if (tb && tb.height && r.left < tb.right && r.right > tb.left) {
+              dTop = Math.max(0, Math.ceil(tb.bottom - r.top));
+            }
+            if (rr && rr.height && rr.width) {
+              if (railPos === "top" && r.left < rr.right && r.right > rr.left && r.top < rr.bottom && r.bottom > rr.top) {
+                dTop = Math.max(dTop, Math.ceil(rr.bottom + 6 - r.top));
+              } else if (railPos === "left") {
+                const headTop = r.top + dTop;
+                const headBottom = headTop + 28;
+                if (headBottom > rr.top && headTop < rr.bottom && r.left < rr.right + 8 && r.right > rr.left) {
+                  dLeft = Math.max(0, Math.ceil(rr.right + 8 - r.left));
+                }
+              } else if (railPos === "right") {
+                const headTop = r.top + dTop;
+                const headBottom = headTop + 28;
+                if (headBottom > rr.top && headTop < rr.bottom && r.right > rr.left - 8 && r.left < rr.right) {
+                  dRight = Math.max(0, Math.ceil(r.right - (rr.left - 8)));
+                }
+              }
+            }
           }
-          // v5.0d (step 8): --dpc-foot = how much of the view's bottom the band of floating parts at the
-          // window's bottom (hint pill, palette, readout) covers; the zoom badge, 3D Fit and the slice slider
-          // stay above it (css/ui50.css)
-          const dFoot = mouse ? dpcFootCover(p.getBoundingClientRect()) : 0;
+          const dFoot = mouse ? dpcFootCover(r) : 0;
           const vt = `${dTop}px`;
           const vl = `${dLeft}px`;
+          const vr = `${dRight}px`;
           const vf = `${dFoot}px`;
-          for (const [name, value] of [["--dpc-head-top", vt], ["--dpc-head-left", vl], ["--dpc-foot", vf]]) {
+          for (const [name, value] of [["--dpc-head-top", vt], ["--dpc-head-left", vl], ["--dpc-head-right", vr], ["--dpc-foot", vf]]) {
             if (p.style.getPropertyValue(name) === value) continue;
             p.style.setProperty(name, value);
             changed = true;
           }
         }
-        // v5.0d (stage D, builder E, part C): Register's views. Each cell of a column (.dp-reg-cell, made by
-        // regBuildColumns of 24_register.js: one canvas and its plane name "Sagittal" / "Coronal" / "Axial" in the
-        // bottom right corner) gets the same --dpc-foot, so its plane name stays above the hint pill, the palette
-        // and the readout (css/ui50.css, .dp-reg-plane). Before this, the readout at the window's bottom right
-        // covered the Merged column's "Coronal" (shots50d/d_register_minimal_dark_1600x1000.png). A cell that is
-        // not drawn (Display, or a closed Register) has an empty rectangle: dpcFootCover gives 0 for it.
-        // DEBUG CHECK: in Register, document.querySelector('[data-reg-cell="merged:1"]') (the Merged column's
-        // coronal cell, the bottom row) .style.getPropertyValue("--dpc-foot") is about 30-40px while the readout
-        // lies over that column, and "0px" in the cells above it.
         for (const cell of document.querySelectorAll("#regCols .dp-reg-cell")) {
           const cellFoot = mouse ? dpcFootCover(cell.getBoundingClientRect()) : 0;
           const cellValue = `${cellFoot}px`;
@@ -669,8 +785,6 @@
           cell.style.setProperty("--dpc-foot", cellValue);
           changed = true;
         }
-        // the orientation letters are drawn on the canvas around the parts above (drawOrientationLetters,
-        // 03_render.js): when a part moved, they are drawn again
         if (changed && typeof markOverlayDirty === "function") markOverlayDirty();
       }
       // The floating parts at the bottom of the window (hint pill, palette, readout) that are drawn, as
@@ -681,11 +795,12 @@
         const r = el.getBoundingClientRect();
         return r.width > 0 && r.height > 0 ? r : null;
       }
-      // How many px of the bottom of the rectangle `r` (a view, window pixels) lie under the bottom band:
-      // 0 when no part of the band is above the view's bottom edge in the view's columns
+      // How many px of the bottom of the rectangle `r` (a view, window pixels) lie under the bottom band
+      // (including #toolStrip when docked at "bottom").
       function dpcFootCover(r) {
         let cover = 0;
-        for (const id of DPC_FOOT_PARTS) {
+        const ids = dpcLayout.railPos === "bottom" ? DPC_FOOT_PARTS.concat("toolStrip") : DPC_FOOT_PARTS;
+        for (const id of ids) {
           const q = dpcDrawnRect(document.getElementById(id));
           if (!q || q.left >= r.right || q.right <= r.left || q.top >= r.bottom || q.bottom <= r.top) continue;
           cover = Math.max(cover, Math.ceil(r.bottom - q.top + 4));
@@ -759,7 +874,9 @@
           });
         const menu = document.getElementById("dpShowMenu");
         if (menu) menu.addEventListener("click", dpcShowMenuClick);
-        // Escape or a click elsewhere closes a pop-over and the Show menu (a pinned card stays)
+        const railMenu = document.getElementById("dpcRailPosMenu");
+        if (railMenu) railMenu.addEventListener("click", dpcRailPosClick);
+        // Escape or a click elsewhere closes a pop-over, the Show menu, and the tool-bar dock menu (a pinned card stays)
         document.addEventListener(
           "pointerdown",
           (e) => {
@@ -767,6 +884,8 @@
             if (dpc.pop && host && !host.contains(e.target) && !(dpc.popFrom && dpc.popFrom.contains(e.target)) && !e.target.closest(".dp-modal, .dp-menu, #ctxMenu")) dpcClosePop();
             const b = document.getElementById("dpShowBtn");
             if (dpc.showOpen && menu && !menu.contains(e.target) && !(b && b.contains(e.target))) dpcToggleShowMenu(false);
+            const rb = document.getElementById("dpcRailPosBtn");
+            if (dpc.railPosOpen && railMenu && !railMenu.contains(e.target) && !(rb && rb.contains(e.target))) dpcToggleRailPosMenu(false);
             // v5.0d (step 7): the pop-over of the rail's Rows / Link closes too (not on its own buttons:
             // their click closes or switches it)
             const rp = document.getElementById("dpcRegPop");
@@ -796,6 +915,7 @@
           if (dpcHelpLayerOpen()) dpcHelpLayer(false);
           if (dpc.pop) dpcClosePop();
           if (dpc.showOpen) dpcToggleShowMenu(false);
+          if (dpc.railPosOpen) dpcToggleRailPosMenu(false);
           dpcCloseRegBar();
         });
         // the corner texts follow every change of the views' size (dock, window, 2 × 2 / one view large)
@@ -842,6 +962,7 @@
         dpcClosePop();
         dpcCloseRegBar();
         dpcToggleShowMenu(false);
+        dpcToggleRailPosMenu(false);
         dpcRefresh();
         // v5.0d (step 7): the Register heads have pinned colour cards in style D only
         if (typeof regColumnColourChanged === "function") regColumnColourChanged();
@@ -875,11 +996,7 @@
         pop.setAttribute("aria-label", part === "rows" ? "Rows of the Register columns" : "Link the Register columns");
         pop.classList.remove("hidden");
         if (from) from.setAttribute("aria-expanded", "true");
-        // right of the rail, at the button's height, inside the window
-        const r = from ? from.getBoundingClientRect() : { right: 56, top: 120 };
-        const h = pop.offsetHeight;
-        pop.style.left = `${Math.round(r.right + 10)}px`;
-        pop.style.top = `${Math.round(Math.max(12, Math.min(r.top, window.innerHeight - h - 14)))}px`;
+        dpcPositionNearRailButton(pop, from);
       }
       function dpcCloseRegBar() {
         const pop = document.getElementById("dpcRegPop");

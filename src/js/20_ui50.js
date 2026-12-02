@@ -17,6 +17,9 @@
         maxPanel: null,
         preset: "mouse",
         leftOverlay: false,
+        // MARVIN 1.7: Clean view hides all surrounding bars, sliders, crosshairs, and letters,
+        // leaving pure slice/3D content plus one floating "Show UI" restore button.
+        cleanView: false,
       };
       const SEG_TOOL_RE = /^(brush|erase|poly|fill2d|fill3d)$/;
       const TOOL_NAMES = {
@@ -159,6 +162,80 @@
         else if (has && ui50.autoCross && state.interactionMode === "nav" && ui50.ws === "display") pickTool("brush", { quiet: true });
         else updateToolStrip();
       }
+      // MARVIN 1.7: Clean view toggle — hides/restores all surrounding UI bars, panels, slice headers,
+      // sliders, crosshairs, rulers, and orientation letters in one click (or Shift+H / Esc).
+      function setCleanView(on) {
+        const next = !!on;
+        if (next === ui50.cleanView) return;
+        ui50.cleanView = next;
+        document.body.classList.toggle("dp-clean-view", next);
+        const btn = dpEl("btnCleanView");
+        if (btn) {
+          btn.classList.toggle("dp-on", next);
+          btn.setAttribute("aria-pressed", String(next));
+        }
+        if (next) {
+          if (typeof dpcClosePop === "function") dpcClosePop();
+          if (typeof dpcToggleShowMenu === "function") dpcToggleShowMenu(false);
+          if (typeof dpcToggleRailPosMenu === "function") dpcToggleRailPosMenu(false);
+          if (typeof dpcCloseRegBar === "function") dpcCloseRegBar();
+          if (typeof toggleViewStateMenu === "function") toggleViewStateMenu(false);
+          if (typeof toggleHelpMenu === "function") toggleHelpMenu(false);
+          if (typeof closeCtxMenu === "function") closeCtxMenu();
+        }
+        markViewsDirty(true);
+        if (typeof refreshAllViews === "function") refreshAllViews();
+        if (typeof regLayoutChanged === "function" && ui50.ws === "register") regLayoutChanged();
+        if (typeof dpcPlaceCornerTexts === "function") requestAnimationFrame(dpcPlaceCornerTexts);
+        if (typeof request3D === "function") request3D();
+      }
+      function toggleCleanView() {
+        setCleanView(!ui50.cleanView);
+      }
+
+      // MARVIN 1.7: Keep the tool bar's Mode indicator sign (#dpcModeBadge) synced with the active workspace
+      // and segmentation state, with a detailed hover explanation of which tools are enabled vs unavailable.
+      function updateToolStripModeBadge() {
+        const badge = dpEl("dpcModeBadge");
+        if (!badge) return;
+        const shortEl = dpEl("dpcModeShort");
+        const longEl = dpEl("dpcModeLong");
+        let mode = "display";
+        let shortText = "DISP";
+        let longText = "Display";
+        let tip =
+          "Mode: Display (viewing). Enabled: Crosshair, Pan & zoom, Measure, Tag point, New segmentation. " +
+          "Unavailable in Display: Move, Rotate, and Landmarks (switch to Register tab) and Brush/Eraser/Lasso/Fill (open or create a segmentation first).";
+        if (ui50.ws === "register") {
+          mode = "register";
+          shortText = "REG";
+          longText = "Register";
+          tip =
+            "Mode: Register (alignment). Enabled: Crosshair, Pan & zoom, Measure, Tag point, Move file, Rotate file, Landmark, Columns / 2×2, Rows, Link. " +
+            "Unavailable in Register: Brush, Eraser, Lasso, and Fill tools (switch to Display tab to edit segmentations).";
+        } else if (ui50.ws === "process") {
+          mode = "process";
+          shortText = "PROC";
+          longText = "Processing";
+          tip =
+            "Mode: Processing Tools (containers). Enabled: Crosshair, Pan & zoom, Measure, Tag point, and local Apptainer methods in the right panel. " +
+            "Unavailable here: Move, Rotate, and Landmarks (switch to Register tab).";
+        } else if (typeof labelVolume !== "undefined" && labelVolume) {
+          mode = "segment";
+          shortText = "SEG";
+          longText = "Segment";
+          tip =
+            "Mode: Display · Segmentation active. Enabled: Crosshair, Pan & zoom, Measure, Tag point, Brush, Eraser, Lasso, Fill slice, Fill 3D. " +
+            "Unavailable here: Move, Rotate, and Landmarks (switch to Register tab).";
+        }
+        badge.dataset.mode = mode;
+        badge.dataset.tip = tip;
+        badge.title = tip;
+        badge.setAttribute("aria-label", tip);
+        if (shortEl && shortEl.textContent !== shortText) shortEl.textContent = shortText;
+        if (longEl && longEl.textContent !== longText) longEl.textContent = longText;
+      }
+
       function updateToolStrip() {
         const b = document.body;
         if (!b) return;
@@ -170,6 +247,7 @@
         }
         b.classList.toggle("dp-has-seg", !!labelVolume);
         b.dataset.tool = tool;
+        updateToolStripModeBadge();
         const set = (id, on) => {
           const el = dpEl(id);
           if (!el) return;
@@ -419,6 +497,7 @@
           { ids: ["file.toggleVisible"], words: "Show or hide the selected file" },
           { ids: ["file.checker"], words: "Checkerboard of the selected file against the files below" },
           { ids: ["view.underTransparent"], words: "Values below the minimum: transparent or solid" },
+          { ids: ["view.clean"], words: "Clean view: hide or show all bars, sliders, crosshairs and letters" },
           { ids: ["view.rulers"], words: "Millimetre rulers" },
           { fixed: "Esc", words: "Close a dialog or menu, cancel a drawing, leave Move / Rotate, back to four views" },
           {
@@ -563,7 +642,8 @@
           { label: ui50.navTool === "pan" && state.interactionMode === "nav" ? "Tool: Crosshair" : "Tool: Pan & zoom", run: () => pickTool(ui50.navTool === "pan" && state.interactionMode === "nav" ? "cross" : "pan") },
           // MARVIN 1.1 / 1.4: the items of the top bar's View menu (js/36_viewstate.js + js/41_pngexport.js)
           { sep: true },
-          { label: "Save picture (PNG)…", run: () => (typeof openPngExportModal === "function" ? openPngExportModal() : savePictureFile()) },
+          { label: "Save picture (PNG)…", run: () => (typeof openPngExportModal === "function" ? openPngExportModal("current") : savePictureFile()) },
+          { label: "Save QC montage (PNG)…", run: () => (typeof openQcMontageModal === "function" ? openQcMontageModal() : openPngExportModal("qc")) },
           { label: "Save view…", run: () => saveViewFile() },
           { label: "Open view…", run: () => openViewFileDialog() },
           { label: "Volume calculator…", run: () => openVolCalcModal() },
@@ -794,6 +874,7 @@
           hide();
           if (!t) return;
           cur = t;
+          const delayMs = t.id === "dpcModeBadge" ? 150 : 450;
           timer = setTimeout(() => {
             if (cur !== t) return;
             const key = t.dataset.key ? `<kbd>${escapeHtml(shortcutKeyText(t.dataset.key))}</kbd>` : "";
@@ -805,7 +886,7 @@
             if (y + b.height > window.innerHeight - 4) y = r.top - b.height - 6;
             box.style.left = `${Math.max(4, Math.min(r.left, window.innerWidth - b.width - 4))}px`;
             box.style.top = `${Math.max(4, y)}px`;
-          }, 450);
+          }, delayMs);
         });
         document.addEventListener("pointerdown", hide, true);
         window.addEventListener("blur", hide);
@@ -842,6 +923,11 @@
         if (scrim) scrim.addEventListener("pointerdown", (e) => {
           e.preventDefault();
           setLeftBarOverlay(false);
+        });
+        document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape" && ui50.cleanView && !(typeof anyModalOpen === "function" && anyModalOpen())) {
+            setCleanView(false);
+          }
         });
         ui50SyncSeg();
         updateToolStrip();

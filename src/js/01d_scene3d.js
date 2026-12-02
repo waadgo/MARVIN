@@ -12,12 +12,60 @@
       // the size of the scene, so it can come close to a mesh without cutting it (plan 6.2, item 13).
       let threeScene, threeCamera, threeRenderer;
       let slicePlanesGroup,
+        sliceTexGroup,
         labelMeshesGroup,
         tagSpheresGroup,
         surfaceMeshesGroup;
       let autoRotate3D = false;
       const extractedLabelMeshes = new Map(); // labelID -> { mesh, visible, wireframe }
       const CAM3D_FOV = 42; // vertical field of view of the 3D camera (degrees)
+
+      // MARVIN 1.7: Freeview-style 3 orthogonal MRI slice planes rendered inside the 3D scene.
+      // `sliceTexGroup` is placed in world millimetres using `scene3DViewToWorld()` (`anchorToWorld()`),
+      // so the textured quads align sub-voxel exactly with 3D label surfaces, surface files, and tags
+      // even when the volume has oblique affines, anisotropic voxels, or the automatic Display grid.
+      // Default opacity is 1.0 (opaque, depthWrite = true) so intersecting orthogonal planes and 3D
+      // label surfaces depth-test cleanly without alpha-sorting artifacts; lowering opacity (< 1.0)
+      // switches materials to semi-transparent so surfaces behind the planes remain visible.
+      const slice3D = {
+        enabled: true,
+        axes: [true, true, true], // [0: Sagittal, 1: Coronal, 2: Axial]
+        frames: true,
+        opacity: 1.0,
+        canvases: [null, null, null],
+        ctxs: [null, null, null],
+        imgs: [null, null, null],
+        img32s: [null, null, null],
+        textures: [null, null, null],
+        meshes: [null, null, null],
+        dimsKey: "",
+        matrixKey: "",
+        dirty: [true, true, true],
+      };
+
+      // Read-only slice-rendering space wrapper around `mainSpace` that draws only the visible
+      // underlay volume layers (no flat 2D segmentation fill), matching Freeview's 3D slice underlay
+      // while respecting each volume's colour map, window/level, invert, opacity, transforms, warps,
+      // and global Foreground mask (`viewMaskApplyToSlice`).
+      const slice3DUnderlaySpace = {
+        get dims() {
+          return mainSpace.dims;
+        },
+        get cursor() {
+          return mainSpace.cursor;
+        },
+        get P() {
+          return mainSpace.P;
+        },
+        drawList() {
+          return layers.filter((L) => L && L.kind === "volume");
+        },
+        geom(L) {
+          return mainSpace.geom(L);
+        },
+        showSeg: false,
+        ignoreOpacity: false,
+      };
 
       function initThree3DViewport() {
         const host = document.getElementById("threeCanvasHost");
@@ -48,11 +96,12 @@
 
         // Groups (see the header of this section for their coordinates)
         slicePlanesGroup = new THREE.Group();
+        sliceTexGroup = new THREE.Group();
         labelMeshesGroup = new THREE.Group();
         tagSpheresGroup = new THREE.Group();
         surfaceMeshesGroup = new THREE.Group();
-        for (const g of [slicePlanesGroup, labelMeshesGroup]) g.matrixAutoUpdate = false;
-        threeScene.add(slicePlanesGroup, labelMeshesGroup, tagSpheresGroup, surfaceMeshesGroup);
+        for (const g of [slicePlanesGroup, sliceTexGroup, labelMeshesGroup]) g.matrixAutoUpdate = false;
+        threeScene.add(sliceTexGroup, slicePlanesGroup, labelMeshesGroup, tagSpheresGroup, surfaceMeshesGroup);
 
         // 1. The three slice planes as wire rectangles (geometry made by build3DSlicePlanes)
         const planeColours = [0xf43f5e, 0x10b981, 0x38bdf8];
@@ -61,6 +110,8 @@
           slicePlanesGroup.add(new THREE.LineLoop(new THREE.BufferGeometry(), mat));
         }
         build3DSlicePlanes();
+        build3DSliceTexturedPlanes();
+        sync3DSliceControlsUI();
 
         // 2. Surfaces of the demo labels 1 and 2 (smooth, made in the worker)
         buildLabelSurface(1, { quiet: true });
@@ -72,6 +123,20 @@
         bindThreeOrbitAndRaycast(threeRenderer.domElement);
 
         start3DLoop(host);
+      }
+
+      // Voxel (i, j, k) of the Display view grid -> world mm, as a 4 x 4 row-major matrix.
+      // Matches `anchorToWorld()` whenever a real or phantom header exists, so textured 3D slice
+      // planes rendered on `mainSpace` land at the exact world millimetres of the 2D views.
+      function scene3DViewToWorld() {
+        if (anchorLayer || (state.volumeMeta && state.volumeMeta.affine4x4)) return anchorToWorld();
+        const D = viewDims();
+        return [
+          [VOXEL_STEP_MM, 0, 0, (-D[0] / 2) * VOXEL_STEP_MM],
+          [0, VOXEL_STEP_MM, 0, (-D[1] / 2) * VOXEL_STEP_MM],
+          [0, 0, VOXEL_STEP_MM, (-D[2] / 2) * VOXEL_STEP_MM],
+          [0, 0, 0, 1],
+        ];
       }
 
       // Voxel (i, j, k) of the segmentation grid → world mm, as a 4 × 4 matrix (rows). It agrees with
@@ -114,25 +179,259 @@
         });
       }
 
+      // Build (or rebuild after a grid resize) the 3 orthogonal textured underlay quads in `sliceTexGroup`.
+      // Corner order for each quad is [TL, TR, BR, BL] matching `slicePlane(axis, s, H)` (row 0 = top)
+      // and Three.js `CanvasTexture` (`flipY = true`, where UV (0, 1) samples the canvas top-left pixel).
+      // DEBUG CHECK: With the demo phantom, `slice3D.meshes.length === 3` and each quad spans
+      // `[-0.5, D[u] - 0.5]` by `[-0.5, D[v] - 0.5]` in `mainSpace` voxel coordinates.
+      function build3DSliceTexturedPlanes() {
+        if (!sliceTexGroup || typeof THREE === "undefined") return;
+        const D = viewDims();
+        const dimsKey = D.join(",");
+        const lo = -0.5;
+        const hi = [D[0] - 0.5, D[1] - 0.5, D[2] - 0.5];
+        // Quad vertex coordinates ordered [TL (0,1), TR (1,1), BR (1,0), BL (0,0)]
+        const quads = [
+          // Axis 0 (Sagittal): u = +Y (0..DY-1), r = 0..DZ-1 top-down (z = DZ-1..0)
+          [[0, lo, hi[2]], [0, hi[1], hi[2]], [0, hi[1], lo], [0, lo, lo]],
+          // Axis 1 (Coronal): u = +X (0..DX-1), r = 0..DZ-1 top-down (z = DZ-1..0)
+          [[lo, 0, hi[2]], [hi[0], 0, hi[2]], [hi[0], 0, lo], [lo, 0, lo]],
+          // Axis 2 (Axial): u = +X (0..DX-1), r = 0..DY-1 top-down (y = DY-1..0)
+          [[lo, hi[1], 0], [hi[0], hi[1], 0], [hi[0], lo, 0], [lo, lo, 0]],
+        ];
+        const uvs = new Float32Array([0, 1, 1, 1, 1, 0, 0, 0]);
+        const indices = [0, 1, 2, 0, 2, 3];
+        const useTransparent = slice3D.opacity < 0.999;
+
+        for (let a = 0; a < 3; a++) {
+          // Ensure offscreen 2D canvas and Three.js CanvasTexture exist for this axis
+          if (!slice3D.canvases[a]) {
+            const c = document.createElement("canvas");
+            c.width = 2;
+            c.height = 2;
+            slice3D.canvases[a] = c;
+            slice3D.ctxs[a] = c.getContext("2d");
+            const tex = new THREE.CanvasTexture(c);
+            tex.flipY = true;
+            tex.generateMipmaps = false;
+            tex.minFilter = THREE.LinearFilter;
+            tex.magFilter = state.filterMode === "linear" ? THREE.LinearFilter : THREE.NearestFilter;
+            tex.wrapS = THREE.ClampToEdgeWrapping;
+            tex.wrapT = THREE.ClampToEdgeWrapping;
+            slice3D.textures[a] = tex;
+          }
+          const positions = new Float32Array(quads[a].flat());
+          const geo = new THREE.BufferGeometry();
+          geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+          geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+          geo.setIndex(indices);
+          geo.computeVertexNormals();
+
+          if (slice3D.meshes[a]) {
+            slice3D.meshes[a].geometry.dispose();
+            slice3D.meshes[a].geometry = geo;
+          } else {
+            // MeshBasicMaterial keeps anatomical MRI greyscale/LUT intensities exact regardless of 3D lights
+            const mat = new THREE.MeshBasicMaterial({
+              map: slice3D.textures[a],
+              side: THREE.DoubleSide,
+              transparent: useTransparent,
+              opacity: slice3D.opacity,
+              depthWrite: !useTransparent,
+            });
+            const mesh = new THREE.Mesh(geo, mat);
+            mesh.name = `slice3D_axis_${a}`;
+            sliceTexGroup.add(mesh);
+            slice3D.meshes[a] = mesh;
+          }
+          slice3D.dirty[a] = true;
+        }
+        slice3D.dimsKey = dimsKey;
+        sync3DSlicePlanePositions();
+      }
+
+      // Render one orthogonal MRI underlay slice (`axis` = 0, 1, or 2) into its Three.js CanvasTexture.
+      // Called lazily right before a 3D frame when `slice3D.dirty[axis]` is true so 2D browsing incurs
+      // zero overhead while the 3D view is hidden or showing the intensity profile.
+      function render3DUnderlaySlice(axis) {
+        if (!slice3D.canvases[axis] || !slice3D.textures[axis]) return;
+        const d = viewDims();
+        const [W, H] = spaceSliceSize(mainSpace, axis);
+        if (W < 1 || H < 1) return;
+        const canvas = slice3D.canvases[axis];
+        if (canvas.width !== W || canvas.height !== H || !slice3D.imgs[axis]) {
+          canvas.width = W;
+          canvas.height = H;
+          slice3D.ctxs[axis] = canvas.getContext("2d");
+          slice3D.imgs[axis] = slice3D.ctxs[axis].createImageData(W, H);
+          slice3D.img32s[axis] = new Uint32Array(slice3D.imgs[axis].data.buffer);
+        }
+        const s = Math.max(0, Math.min(d[axis] - 1, state.cursor[axis]));
+        const NXY = d[0] * d[1];
+        let off, su, sv;
+        if (axis === 0) {
+          off = s;
+          su = d[0];
+          sv = NXY;
+        } else if (axis === 1) {
+          off = s * d[0];
+          su = 1;
+          sv = NXY;
+        } else {
+          off = s * NXY;
+          su = 1;
+          sv = d[0];
+        }
+        renderSliceInto(slice3D.img32s[axis], W, H, off, su, sv, axis, s, slice3DUnderlaySpace);
+        if (typeof viewMaskApplyToSlice === "function") {
+          viewMaskApplyToSlice(views[axis] || { axis }, slice3D.img32s[axis], W, H, axis, s, slice3DUnderlaySpace);
+        }
+        slice3D.ctxs[axis].putImageData(slice3D.imgs[axis], 0, 0);
+        const tex = slice3D.textures[axis];
+        tex.magFilter = state.filterMode === "linear" ? THREE.LinearFilter : THREE.NearestFilter;
+        tex.needsUpdate = true;
+        slice3D.dirty[axis] = false;
+      }
+
+      // Mark one (or all 3, when `axis` is omitted) 3D underlay slice textures dirty and request a 3D frame.
+      function update3DSliceTexture(axis) {
+        if (axis === 0 || axis === 1 || axis === 2) {
+          slice3D.dirty[axis] = true;
+        } else {
+          slice3D.dirty[0] = slice3D.dirty[1] = slice3D.dirty[2] = true;
+        }
+        if (slice3D.enabled) request3D();
+      }
+
+      // Move the 3 textured underlay quads to the current crosshair slice and apply visibility flags.
+      function sync3DSlicePlanePositions() {
+        if (slicePlanesGroup) slicePlanesGroup.visible = !!slice3D.frames;
+        if (!sliceTexGroup || slice3D.meshes.length !== 3) return;
+        const c = state.cursor;
+        if (slice3D.meshes[0]) {
+          slice3D.meshes[0].position.x = c[0];
+          slice3D.meshes[0].visible = !!(slice3D.enabled && slice3D.axes[0]);
+        }
+        if (slice3D.meshes[1]) {
+          slice3D.meshes[1].position.y = c[1];
+          slice3D.meshes[1].visible = !!(slice3D.enabled && slice3D.axes[1]);
+        }
+        if (slice3D.meshes[2]) {
+          slice3D.meshes[2].position.z = c[2];
+          slice3D.meshes[2].visible = !!(slice3D.enabled && slice3D.axes[2]);
+        }
+        request3D();
+      }
+
+      // Toggle all 3 MRI underlay slice planes inside the 3D view on or off.
+      function toggle3DSlices(force) {
+        slice3D.enabled = typeof force === "boolean" ? force : !slice3D.enabled;
+        if (slice3D.enabled) update3DSliceTexture();
+        sync3DSlicePlanePositions();
+        sync3DSliceControlsUI();
+      }
+
+      // Toggle an individual orthogonal underlay slice plane (0 = Sagittal, 1 = Coronal, 2 = Axial).
+      function set3DSliceAxis(axis, on) {
+        if (axis < 0 || axis > 2) return;
+        slice3D.axes[axis] = !!on;
+        if (slice3D.axes[axis]) slice3D.dirty[axis] = true;
+        sync3DSlicePlanePositions();
+        sync3DSliceControlsUI();
+      }
+
+      // Toggle the coloured wire slice boundary frames inside the 3D view.
+      function set3DSliceFrames(on) {
+        slice3D.frames = !!on;
+        sync3DSlicePlanePositions();
+        sync3DSliceControlsUI();
+      }
+
+      // Set 3D slice underlay opacity (0..100%). At 100%, `depthWrite` stays true for clean intersections.
+      function set3DSliceOpacity(pct) {
+        const clampedPct = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+        slice3D.opacity = clampedPct / 100;
+        const useTransparent = slice3D.opacity < 0.999;
+        for (const m of slice3D.meshes) {
+          if (!m || !m.material) continue;
+          m.material.opacity = slice3D.opacity;
+          m.material.transparent = useTransparent;
+          m.material.depthWrite = !useTransparent;
+          m.material.needsUpdate = true;
+        }
+        sync3DSliceControlsUI();
+        request3D();
+      }
+
+      // Synchronize the 3D viewport header button and the Objects drawer slice controls with `slice3D`.
+      function sync3DSliceControlsUI() {
+        const btn = document.getElementById("btn3DSlices");
+        if (btn) {
+          btn.classList.toggle("dp-on", !!slice3D.enabled);
+          btn.setAttribute("aria-pressed", String(!!slice3D.enabled));
+        }
+        const mChk = document.getElementById("chk3DSlicesMaster");
+        if (mChk) mChk.checked = !!slice3D.enabled;
+        const ids = ["chk3DSliceSag", "chk3DSliceCor", "chk3DSliceAx"];
+        for (let a = 0; a < 3; a++) {
+          const el = document.getElementById(ids[a]);
+          if (el) {
+            el.checked = !!slice3D.axes[a];
+            el.disabled = !slice3D.enabled;
+          }
+        }
+        const fChk = document.getElementById("chk3DSliceFrames");
+        if (fChk) fChk.checked = !!slice3D.frames;
+        const rng = document.getElementById("rng3DSliceOpacity");
+        const val = document.getElementById("val3DSliceOpacity");
+        const pct = Math.round(slice3D.opacity * 100);
+        if (rng) {
+          rng.value = String(pct);
+          rng.disabled = !slice3D.enabled;
+        }
+        if (val) val.textContent = `${pct}%`;
+      }
+
       // Called before every 3D frame: puts the voxel → world matrix on the voxel groups when it changed
-      // (a new scan, a transform of the view-grid volume, the automatic Display grid switching).
+      // (a new scan, a transform of the view-grid volume, the automatic Display grid switching), and
+      // flushes any dirty 3D slice underlay textures before WebGL renders.
       let scene3DMatrixKey = "";
       function sync3DSceneFrame() {
         if (!labelMeshesGroup) return;
         const m = scene3DVoxelToWorld();
         const key = `${NX},${NY},${NZ}:` + m.map((r) => r.map((v) => v.toFixed(6)).join(",")).join(";");
-        if (key === scene3DMatrixKey) return;
-        const firstTime = !scene3DMatrixKey;
-        scene3DMatrixKey = key;
-        const matrix = m4ToThree(m);
-        for (const g of [labelMeshesGroup, slicePlanesGroup]) {
-          g.matrix.copy(matrix);
-          g.matrixWorldNeedsUpdate = true;
+        if (key !== scene3DMatrixKey) {
+          const firstTime = !scene3DMatrixKey;
+          scene3DMatrixKey = key;
+          const matrix = m4ToThree(m);
+          for (const g of [labelMeshesGroup, slicePlanesGroup]) {
+            g.matrix.copy(matrix);
+            g.matrixWorldNeedsUpdate = true;
+          }
+          rebuild3DTagMarkers(); // their size follows the scene size
+          cam3DLimits();
+          if (firstTime || !cam3D.target) cam3DFit();
+          else cam3DApply();
         }
-        rebuild3DTagMarkers(); // their size follows the scene size
-        cam3DLimits();
-        if (firstTime || !cam3D.target) cam3DFit();
-        else cam3DApply();
+        // Sync Freeview-style 3D underlay slice group matrix, dimensions, and dirty slice textures
+        if (sliceTexGroup) {
+          const D = viewDims();
+          const dimsKey = D.join(",");
+          if (dimsKey !== slice3D.dimsKey) build3DSliceTexturedPlanes();
+          const vm = scene3DViewToWorld();
+          const vKey = `${dimsKey}:` + vm.map((r) => r.map((v) => v.toFixed(6)).join(",")).join(";");
+          if (vKey !== slice3D.matrixKey) {
+            slice3D.matrixKey = vKey;
+            sliceTexGroup.matrix.copy(m4ToThree(vm));
+            sliceTexGroup.matrixWorldNeedsUpdate = true;
+            slice3D.dirty[0] = slice3D.dirty[1] = slice3D.dirty[2] = true;
+          }
+          if (slice3D.enabled) {
+            for (let a = 0; a < 3; a++) {
+              if (slice3D.axes[a] && slice3D.dirty[a]) render3DUnderlaySlice(a);
+            }
+          }
+        }
       }
 
       /*************************************************************************

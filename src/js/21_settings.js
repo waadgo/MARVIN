@@ -9,7 +9,7 @@
       const SETTINGS_KEY = "marvin-settings"; // MARVIN 1.0: was "mni-displaypad-settings" (copied once, 00a_storage_names.js)
       const SETTINGS_DEFAULTS = {
         theme: "dark", // dark | light | dim | contrast
-        textSize: "M", // S | M | L | XL
+        textSize: "L", // S | M | L | XL (MARVIN 1.7 default: L)
         layout: "auto", // auto (from the device) | touch | mouse
         crossColor: "#38bdf8",
         crossOpacity: 55, // %

@@ -148,6 +148,25 @@
           );
         }
       }
+
+      // MARVIN 1.7 ("+ All masks"): extract 3D surfaces for every non-zero mask in the active
+      // editable segmentation (e.g. after microSAM + manual editing) or in an open label layer.
+      async function extractAllLabelIsosurfaces(layer = null) {
+        if (typeof THREE === "undefined" || !labelMeshesGroup)
+          return showToast("The 3D view is unavailable (three.js or WebGL did not load)");
+        switchFourthMode("3d");
+        const res = await buildAllLabelSurfaces({ layer });
+        if (!res || !res.total) return res;
+        if (res.cancelled) {
+          showToast(`Stopped 3D build after ${res.built} of ${res.total} masks (${res.sourceName})`);
+        } else {
+          showToast(
+            `Rendered ${res.built} of ${res.total} 3D mask${res.built === 1 ? "" : "s"} from ${res.sourceName}` +
+              (res.failed ? ` (${res.failed} skipped)` : ""),
+          );
+        }
+        return res;
+      }
       function fmtVolumeMM3(v) {
         return v >= 1000 ? `${(v / 1000).toFixed(v >= 1e5 ? 0 : 1)} cm³` : `${v.toFixed(0)} mm³`;
       }
@@ -253,6 +272,7 @@
           if (typeof bindRegHistoryV14 === "function") bindRegHistoryV14();
           if (typeof bindViewMaskControls === "function") bindViewMaskControls();
           if (typeof bindPngExportModal === "function") bindPngExportModal();
+          if (typeof bindQcMontageModal === "function") bindQcMontageModal();
         });
         step("settings", bindSettings);
         // v5.0d (stage D, WP1d): the user's own keys from the browser (35_keys.js), before the interface step

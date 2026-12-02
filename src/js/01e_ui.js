@@ -184,7 +184,7 @@
         const btn = document.getElementById("btnThresholdLock");
         btn.textContent = state.thresholdLock ? "LOCKED" : "OFF";
         btn.className = state.thresholdLock
-          ? "px-2 py-0.5 rounded text-fs10 font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
+          ? "px-2 py-0.5 rounded text-fs10 font-semibold dp-proc-badge-ok"
           : "px-2 py-0.5 rounded text-fs10 font-semibold bg-slate-800 text-slate-400 border border-slate-700";
         refreshAllViews();
       }
@@ -277,6 +277,10 @@
         const meshContainer = document.getElementById("objectMeshList");
         if (!meshContainer) return;
         meshContainer.innerHTML = "";
+        const countEl = document.getElementById("lblMeshCount");
+        if (countEl) countEl.textContent = `(${extractedLabelMeshes.size})`;
+        if (typeof renderMeshBatchStatus === "function") renderMeshBatchStatus();
+        if (typeof sync3DSliceControlsUI === "function") sync3DSliceControlsUI();
 
         // 1. Label surfaces: show / hide, wire frame, and the ⋯ menu (smoothing, auto-update, rebuild,
         //    save as .obj / FreeSurfer / STL, remove; section 32). The second line says how the surface

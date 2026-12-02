@@ -1,7 +1,35 @@
 # Changelog
 
-Only MARVIN 1.6.2 is distributed. The earlier versions, under the name MNI DisplayPad and MARVIN 1.0–1.6.1, are
+Only MARVIN 1.7.0 is distributed. The earlier versions, under the name MNI DisplayPad and MARVIN 1.0–1.6.2, are
 described here for reference; their pages are not part of this release.
+
+## MARVIN 1.7.0 (2026-12-01)
+
+Exact UI PNG capture, 3-axis QC montage PNG mode, 3D all-masks + Freeview-style MRI slice underlay, FONDUE v1.6.1 local affine intensity matching, Register visibility & opacity controls, and polished docked UI defaults across all four themes.
+
+- **Exact PNG Capture (`src/js/41_pngexport.js`):**
+  - Replaced independent tile clamping and `pad = 0` refitting with exact 1:1 projection of `computeViewMetrics(v)` and uniform grid scaling across both Display (2×2 and maximized single-panel) and Register (all rows, 1–2 collapsed rows, and custom row weights), matching live zoomed/panned views pixel-for-pixel (`meanRGBDiff = 0.00`).
+  - Preserves live annotations (crop box, surface outlines, Display tags, Register landmarks) and fixes the fourth-panel intensity profile canvas ID (`#canvasProfilePlot`).
+- **Clean View Toggle (`src/page.html`, `src/css/ui50.css`, `src/js/20_ui50.js`, `src/js/03_render.js`, `src/js/35_keys.js`):**
+  - Added `#btnCleanView` (and `Shift+H` / `Esc`) to hide all surrounding UI chrome, headers, slice sliders, crosshairs, rulers, and orientation letters in both Display and Register, leaving only the slice/3D views plus a compact floating `#dpCleanRestoreBtn` restore button.
+- **3-Axis QC-Style PNG Montage Mode (`src/js/43_qcmontage.js`, `src/page.html`, `src/js/41_pngexport.js`):**
+  - Added tabbed `Current View | QC Montage (3-Axis Cuts)` inside `#pngExportModal` and `View ▸ Save QC montage (PNG)…`.
+  - Defaults to the exact active **Register Merged** column overlay configuration (or Display layer stack), using strictly active open files (preserving rigid/affine transforms and thin-plate-spline nonlinear warps).
+  - Supports Axial/Coronal/Sagittal cuts by either `N slices per axis` or `Every N slices` (with auto-trim of empty outer slices), multi-volume overlay modes (`Opacity overlay`, `Weighted blend`, `Checkerboard`, `Two colours`), and active mask/label/segmentation overlays as `Outline`, `Fill`, or `Fill + Outline` with custom colour (or label LUT) and resolution-independent vector contour linewidth (`0.5–8 px`).
+- **3D All-Masks Rendering & Freeview-Style MRI Slice Underlay (`src/js/01d_scene3d.js`, `src/js/32_labelmesh.js`, `src/js/10_boot.js`, `src/js/03_render.js`, `src/js/42_processing.js`):**
+  - Added `+ All masks` (3D viewport bar & Objects drawer) and `Render all in 3D` (Processing Tools & Files label details) to extract 3D surfaces for every non-zero mask in the active segmentation (after microSAM + manual editing) or an open label layer in a single O(N) bounding-box pass with worker progress, Cancel, `Show all`, `Hide all`, and `Clear`.
+  - Added 3 orthogonal textured MRI underlay slice planes inside the 3D viewport synced live with crosshair, LUT, window/level, transforms, and view mask, with `Slices` toggle, per-axis Sag/Cor/Ax toggles, wire Frames toggle, and 0–100% opacity slider.
+- **Register Eye Toggle & Column Opacity Sync (`src/js/24_register.js`):**
+  - Added an eye visibility button next to each volume and label filename in Register column headers.
+  - Per-file opacity sliders in `Files` now modulate both `Merged` and that volume's own Register column.
+- **FONDUE v1.6.1 Integration (`src/launcher/marvin_open.py`):**
+  - Updated the Processing Tools FONDUE entry to prefer `fondue_v1_6_1.sif` (with RAVEN v1.6 Step 2 local affine intensity matching enabled by default via `--intensity_matching local_affine` and `--affine_sigma_mm 2.0`, applied before optional `[0, 1]` or `[0, 255]` normalization; backward-compatible fallback with clear notice when running older `fondue_v1_6.sif`).
+- **Defaults, Theme Tag Contrast, Docked Top Bar & 4-Position Tool Strip (`src/js/21_settings.js`, `src/js/18_leftbar.js`, `src/js/34_canvasplus.js`, `src/css/ui50.css`):**
+  - Default configuration is now `L` text size, `dark` theme, and right bar showing `At the crosshair`, `Colour`, and `Files` collapsed by default.
+  - Replaced low-contrast tag colours with semantic theme tokens achieving WCAG ≥ 4.5:1 across all 4 themes (Light theme Processing badges ≥ 7.00:1).
+  - Docked `#topBar` full-width flush at the top of the canvas (0 px top/bottom margin, 0 px radius, flush workspace tabs).
+  - Made `#toolStrip` dockable in 4 positions (`Top-Left vertical`, `Top-Right vertical`, `Top horizontal`, `Bottom horizontal`) and added a live Mode indicator sign (`DISP` / `SEG` / `REG` / `PROC`) with hover tooltip listing enabled vs unavailable tools.
+- **Verification:** `build.py` checks OK; `check_processing.py` 93/93 pass; `check_launcher.py` 299/299 pass; `check_licences.py` 109/109 pass; headless Chrome suites `v17` (28/28), `v17proc` (3/3), `v16` (5/5), `v16proc` (34/34), `v15` (11/11), `v14` (13/13), `v50mesh` (41/41), `v42about` (61/61) all pass with 0 errors.
 
 ## MARVIN 1.6.2 (2026-12-01)
 

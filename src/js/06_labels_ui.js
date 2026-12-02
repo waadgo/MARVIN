@@ -15,6 +15,7 @@
         "saveMovedModal",
         "volCalcModal",
         "safeSaveModal",
+        "pngExportModal",
         "settingsModal",
         "shortcutModal",
       ];

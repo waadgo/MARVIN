@@ -837,7 +837,9 @@
         // MARVIN 1.1: the safety-net note comes last in the same message
         for (const note of safetyNotes) reportTexts.push(note);
         if (reportTexts.length) showToast(`Opened ${reportTexts.join(" · ")}`);
-        if (newLayers.length > 1 || layers.length > 1) toggleLayersPanel(true);
+        // MARVIN 1.7 (item 7): keep the right-bar Files section collapsed by default instead of
+        // force-expanding it on multi-file open; update its collapsed header summary counter instead.
+        if (typeof renderLeftBarInfo === "function") renderLeftBarInfo();
       }
       function applyRowsToSegmentationTable(rows, name) {
         for (const r of rows) {

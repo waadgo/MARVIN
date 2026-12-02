@@ -123,6 +123,7 @@
         { id: "view.fit", name: "Fit the picture in the active view", group: "Views and slices", ws: "both", keys: ["0"], run: () => resetViewZoom(state.activeAxis ?? 2) },
         { id: "view.rulers", name: "Millimetre rulers", group: "Views and slices", ws: "both", keys: ["m", "F10"], run: () => toggleRulers() },
         { id: "view.underTransparent", name: "Values below the minimum: transparent or solid", group: "Views and slices", ws: "both", keys: ["z"], run: () => toggleUnderTransparent() },
+        { id: "view.clean", name: "Clean view (hide or restore all viewer bars, sliders, crosshairs and letters)", group: "Views and slices", ws: "both", keys: ["Shift+h"], run: () => toggleCleanView() },
         { id: "view.autoRotate3D", name: "Turn the 3D view slowly", group: "Views and slices", ws: "both", keys: ["a"], run: () => toggleAutoRotate3D() },
         // Labels (5.0c: 1 … 9 = the quick-bar slots, [ ] = previous / next label)
         { id: "seg.toggleShow", name: "Show or hide the segmentation", group: "Labels", ws: "both", keys: ["b"], run: () => toggleShowLabels() },

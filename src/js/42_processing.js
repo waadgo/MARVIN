@@ -836,6 +836,19 @@
         }
       }
 
+      // MARVIN 1.7: Switch straight to Display 3D view and render 3D surfaces for every mask in a label output.
+      function procRenderLayerAllIn3D(layerId) {
+        const L = findLayer(Number(layerId));
+        if (!L || L.kind !== "labels") {
+          showToast("That label layer is no longer open.");
+          return;
+        }
+        setWorkspaceMode("display");
+        if (typeof extractAllLabelIsosurfaces === "function") {
+          extractAllLabelIsosurfaces(L);
+        }
+      }
+
       // Render the inline workstation file/folder picker when `procUI.browse` is open.
       function procBrowseHtml() {
         if (!procUI.browse) return "";
@@ -931,9 +944,9 @@
         }
         if (!procIsEnabled()) {
           if (procTabVisible()) {
-            body.innerHTML = `<div class="dp-proc-card border-amber-500/60 bg-amber-950/30 text-amber-200">
+            body.innerHTML = `<div class="dp-proc-card dp-proc-notice-warn">
               <div class="font-semibold">Terminal launcher disconnected</div>
-              <div class="text-fs10 text-amber-100/90">${escapeHtml((typeof launcherUI === "object" && launcherUI.error) || "Lost contact with marvin_open.py. Keep the terminal open and click Reconnect.")}</div>
+              <div class="text-fs10">${escapeHtml((typeof launcherUI === "object" && launcherUI.error) || "Lost contact with marvin_open.py. Keep the terminal open and click Reconnect.")}</div>
               <div class="flex gap-1.5 pt-1"><button type="button" class="dp-btn dp-btn-primary py-0 text-fs10" data-proc-act="reconnect">Reconnect launcher</button></div>
             </div>`;
           } else {
@@ -975,7 +988,7 @@
         </div>`;
 
         if (procUI.error) {
-          html += `<div class="dp-proc-card border-rose-500/60 bg-rose-950/40 text-rose-200 text-fs10">
+          html += `<div class="dp-proc-card dp-proc-notice-err text-fs10">
             <div class="flex items-start justify-between gap-2">
               <span class="break-words">${escapeHtml(procUI.error)}</span>
               <button type="button" class="dp-btn py-0 text-fs10 shrink-0" data-proc-act="clearerr">✕</button>
@@ -986,7 +999,7 @@
         // 2. Input volume picker
         const isMinc1Input = !!(inputLayer && inputLayer.meta && /^MINC\s*1/i.test(String(inputLayer.meta.format || "")));
         const minc1PreNotice = isMinc1Input
-          ? `<div class="text-fs10 text-amber-200 bg-amber-950/35 border border-amber-500/40 rounded px-2 py-1" data-proc-minc1-notice><strong>MINC 1 (NetCDF) detected:</strong> SimpleITK containers (FONDUE, RAVEN, microSAM) require MINC 2 (HDF5). MARVIN will transparently convert a temporary copy to MINC 2 before running (via host <code>mincconvert -2</code> if available, or built-in Python <code>nibabel → SimpleITK</code> inside the container). Your original file is never modified; the output will be saved as MINC 2.</div>`
+          ? `<div class="text-fs10 dp-proc-notice-warn rounded px-2 py-1" data-proc-minc1-notice><strong>MINC 1 (NetCDF) detected:</strong> SimpleITK containers (FONDUE, RAVEN, microSAM) require MINC 2 (HDF5). MARVIN will transparently convert a temporary copy to MINC 2 before running (via host <code>mincconvert -2</code> if available, or built-in Python <code>nibabel → SimpleITK</code> inside the container). Your original file is never modified; the output will be saved as MINC 2.</div>`
           : "";
         const volOpts = vols
           .map((L) => `<option value="${L.id}"${inputLayer && L.id === inputLayer.id ? " selected" : ""}>#${layerSlot(L)} ${escapeHtml(L.name)} (${L.dims.join("×")})</option>`)
@@ -999,7 +1012,7 @@
           ${
             vols.length
               ? `<select id="procInputSelect" class="dp-input text-fs11" data-proc-input-layer>${volOpts}</select>
-                 <div class="font-mono-tech text-fs10 ${inputPath ? "text-slate-400" : inputCanStage ? "text-sky-300" : "text-amber-300"} break-all">${escapeHtml(
+                 <div class="font-mono-tech text-fs10 ${inputPath ? "text-slate-400" : inputCanStage ? "dp-proc-text-info" : "dp-proc-text-warn"} break-all">${escapeHtml(
                    inputPath ||
                      (inputCanStage
                        ? "Dropped/picked in browser: MARVIN will stage a private local copy automatically when you click Run."
@@ -1042,9 +1055,9 @@
             .join("");
 
           const installBlock = tool.available
-            ? `<div class="text-fs10 text-emerald-300 font-mono-tech break-all">Container: ${escapeHtml(tool.sif_path)}</div>`
+            ? `<div class="text-fs10 dp-proc-text-ok font-mono-tech break-all">Container: ${escapeHtml(tool.sif_path)}</div>`
             : `<div class="flex flex-col gap-1.5 pt-1 border-t border-slate-800">
-                <div class="text-fs10 text-amber-300">Not installed locally. MARVIN never downloads containers automatically — run this in your terminal, or locate an existing <code>.sif</code>:</div>
+                <div class="text-fs10 dp-proc-text-warn">Not installed locally. MARVIN never downloads containers automatically — run this in your terminal, or locate an existing <code>.sif</code>:</div>
                 <div class="dp-proc-cmd"><span>${escapeHtml(tool.download_command)}</span><button type="button" class="dp-btn py-0 text-fs10 shrink-0" data-proc-copy-cmd="${escapeHtml(tool.download_command)}">Copy</button></div>
                 <div class="dp-proc-cmd"><span>${escapeHtml(tool.register_command)}</span><button type="button" class="dp-btn py-0 text-fs10 shrink-0" data-proc-copy-cmd="${escapeHtml(tool.register_command)}">Copy</button></div>
                 <div class="flex flex-wrap gap-1"><button type="button" class="dp-btn py-0 text-fs10" data-proc-browse-kind="sif">Locate existing .sif…</button></div>
@@ -1091,7 +1104,7 @@
             <div class="flex flex-col gap-0.5">
               <span class="text-fs10 text-slate-300 font-medium">${tool.id === "microsam_neun" ? "AIS watershed output filename" : "Output filename"}</span>
               <input id="procOutName" type="text" value="${escapeHtml(procUI.outputName)}" class="dp-input text-fs11 font-mono-tech" data-proc-outname />
-              ${tool.id === "microsam_neun" ? `<div class="text-fs10 text-sky-300/90" data-proc-dual-out-hint>Also writes &amp; auto-opens binary raw ensemble: <span class="font-mono-tech">${escapeHtml(procDeriveNeunRawName(procUI.outputName))}</span></div>` : ""}
+              ${tool.id === "microsam_neun" ? `<div class="text-fs10 dp-proc-text-info" data-proc-dual-out-hint>Also writes &amp; auto-opens binary raw ensemble: <span class="font-mono-tech">${escapeHtml(procDeriveNeunRawName(procUI.outputName))}</span></div>` : ""}
             </div>
             <label class="flex items-center gap-2 cursor-pointer">
               <input id="procAutoOpen" type="checkbox" data-proc-autoopen${procUI.autoOpen ? " checked" : ""} />
@@ -1124,7 +1137,7 @@
                   : "dp-proc-badge-warn";
           const logText = (j.log_lines || []).join("\n");
           const jobNoticesHtml = (Array.isArray(j.notices) ? j.notices : [])
-            .map((note) => `<div class="text-fs10 text-amber-200 bg-amber-950/35 border border-amber-500/40 rounded px-2 py-1">${escapeHtml(note)}</div>`)
+            .map((note) => `<div class="text-fs10 dp-proc-notice-warn rounded px-2 py-1">${escapeHtml(note)}</div>`)
             .join("");
           html += `<div class="dp-proc-card" data-proc-job-card>
             <div class="flex items-center justify-between gap-1">
@@ -1149,7 +1162,7 @@
                 ? entry.outputLayers
                 : procJobOutputsList(j).map((output) => ({ output, layerId: entry.layerId }));
               const histNoticesHtml = (Array.isArray(j.notices) ? j.notices : [])
-                .map((note) => `<div class="text-fs10 text-amber-300/90">${escapeHtml(note)}</div>`)
+                .map((note) => `<div class="text-fs10 dp-proc-text-warn">${escapeHtml(note)}</div>`)
                 .join("");
               const subItemsHtml = outRows
                 .map((sub, subIdx) => {
@@ -1165,14 +1178,18 @@
                     L && L.kind === "labels"
                       ? `<button type="button" class="dp-btn dp-btn-primary py-0 text-fs10" data-proc-finetune="${L.id}">Fine-tune in Display</button>`
                       : "";
+                  const render3DBtn =
+                    L && L.kind === "labels"
+                      ? `<button type="button" class="dp-btn py-0 text-fs10" data-proc-render3d="${L.id}" title="Render 3D surfaces for every mask in this label volume">Render all in 3D</button>`
+                      : "";
                   const cmpBtn = L ? `<button type="button" class="dp-btn py-0 text-fs10" data-proc-act="register">Compare in Register</button>` : "";
                   const labelTag = sub.output.label
-                    ? `<span class="text-fs10 text-sky-300 font-medium">${escapeHtml(sub.output.label)}:</span> `
+                    ? `<span class="text-fs10 dp-proc-text-info font-medium">${escapeHtml(sub.output.label)}:</span> `
                     : "";
                   return `<div class="flex flex-col gap-0.5 ${subIdx > 0 ? "pt-1 border-t border-slate-800/70" : ""}">
                     ${outRows.length > 1 ? `<div class="text-fs10 text-slate-200 truncate">${labelTag}<span class="font-mono-tech">${escapeHtml(sub.output.name)}</span></div>` : ""}
                     <div class="font-mono-tech text-fs10 text-slate-400 break-all">${escapeHtml(sub.output.path)}</div>
-                    <div class="flex flex-wrap gap-1">${openBtn}${editBtn}${chainBtn}${cmpBtn}</div>
+                    <div class="flex flex-wrap gap-1">${openBtn}${editBtn}${render3DBtn}${chainBtn}${cmpBtn}</div>
                   </div>`;
                 })
                 .join("");
@@ -1276,6 +1293,7 @@
           }
           if (btn.dataset.procChain) return procUseLayerAsNextInput(btn.dataset.procChain);
           if (btn.dataset.procFinetune) return procFineTuneLayerInDisplay(btn.dataset.procFinetune);
+          if (btn.dataset.procRender3d) return procRenderLayerAllIn3D(btn.dataset.procRender3d);
         });
 
         body.addEventListener("change", (e) => {

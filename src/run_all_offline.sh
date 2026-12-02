@@ -272,6 +272,12 @@ echo "cli_v15history: $(tail -1 cli_v15history_off.txt)" >> all_results_offline.
 # manual on-demand download hints, mock Apptainer GPU run -> auto-load -> chaining -> Fine-tune in Display).
 run v16 v16 150
 run v16_launcher v16proc 180 "PAGE=test.html?launcher=dp-test-launcher-key-v16&fresh=1"
+# MARVIN 1.7.0: exact zoomed/collapsed PNG capture, clean-view toggle, 3-axis QC montage PNG mode,
+# 3D all-masks rendering & Freeview-style MRI slice underlay, Register eye button & column opacity sync,
+# FONDUE v1.6.1 UI defaults, L/dark/collapsed right-bar defaults, WCAG contrast in all 4 themes,
+# flush docked top bar, and 4-position dockable tool strip with live mode sign.
+run v17 v17 180
+run v17_launcher v17proc 120 "PAGE=test.html?launcher=dp-test-launcher-key-v16&fresh=1"
 "$DP_PYTHON" check_processing.py > cli_processing_off.txt 2>&1
 echo "cli_processing: $(tail -1 cli_processing_off.txt)" >> all_results_offline.txt
 # v5.0d (stage D, WP5): thin-plate splines in the page (the type, Apply as a warp drawn in Display and Merged,

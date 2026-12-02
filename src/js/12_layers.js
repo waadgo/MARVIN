@@ -1380,7 +1380,8 @@
               <label class="dp-btn dp-file-btn" title="FreeSurfer LUT, ITK-SNAP, .tsv or .json colour table">Load colour table…<input type="file" data-act="lutfile" accept=".txt,.lut,.ctbl,.tsv,.csv,.json" /></label>
               <label class="text-fs10 text-slate-400 flex items-center gap-1"><input type="checkbox" data-act="outline" ${L.outline ? "checked" : ""}/>outline</label>
               <button type="button" class="dp-btn" data-act="legend">List labels</button>
-              <button type="button" class="dp-btn dp-btn-primary" data-act="segfrom" title="Copy this label map (and its colours) into a new editable segmentation">Edit as segmentation…</button>`;
+              <button type="button" class="dp-btn dp-btn-primary" data-act="segfrom" title="Copy this label map (and its colours) into a new editable segmentation">Edit as segmentation…</button>
+              <button type="button" class="dp-btn" data-act="render3d" title="Render 3D surfaces for every non-zero mask in this label map">Render all in 3D</button>`;
             det += labelHostDetailHtml(L);
           }
           det += `<button type="button" class="dp-btn" data-act="xfm" title="Move / rotate this layer, load or save its transform [T]">Transform…</button>
@@ -1610,6 +1611,10 @@
           else if (act === "anchor") setAnchorLayer(L);
           else if (act === "newseg") openNewSegmentationDialog({ ref: L });
           else if (act === "segfrom") openNewSegmentationDialog({ from: L });
+          else if (act === "render3d") {
+            if (typeof setWorkspaceMode === "function") setWorkspaceMode("display");
+            if (typeof extractAllLabelIsosurfaces === "function") extractAllLabelIsosurfaces(L);
+          }
           else if (act === "xfm") openAlignPanel(L);
           else if (act === "savemoved") openSaveMovedDialog(L);
           else if (act === "resample") openResampleDialog(L);

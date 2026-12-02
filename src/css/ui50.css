@@ -34,25 +34,77 @@
         font-weight: 600;
         white-space: nowrap;
       }
+      /* MARVIN 1.7: WCAG AA/AAA (>= 7:1) theme-aware semantic tag/badge/notice tokens across ALL 4 themes
+         (Dark, Light, Dim, High contrast) so Apptainer/GPU/Ready/Status/Registration tags stay crisp everywhere. */
+      :root,
+      :root[data-theme="dark"],
+      :root[data-theme="dim"],
+      :root[data-theme="contrast"] {
+        --dp-tag-ok-bg: rgb(16 185 129 / 0.18);
+        --dp-tag-ok-fg: #6ee7b7;
+        --dp-tag-ok-bd: rgb(52 211 153 / 0.55);
+        --dp-tag-warn-bg: rgb(245 158 11 / 0.2);
+        --dp-tag-warn-fg: #fde68a;
+        --dp-tag-warn-bd: rgb(251 191 36 / 0.55);
+        --dp-tag-err-bg: rgb(244 63 94 / 0.2);
+        --dp-tag-err-fg: #fecdd3;
+        --dp-tag-err-bd: rgb(251 113 133 / 0.55);
+        --dp-tag-info-bg: rgb(56 189 248 / 0.18);
+        --dp-tag-info-fg: #bae6fd;
+        --dp-tag-info-bd: rgb(56 189 248 / 0.55);
+      }
+      :root[data-theme="light"] {
+        --dp-tag-ok-bg: #dcfce7;
+        --dp-tag-ok-fg: #065f46;
+        --dp-tag-ok-bd: #15803d;
+        --dp-tag-warn-bg: #fef3c7;
+        --dp-tag-warn-fg: #78350f;
+        --dp-tag-warn-bd: #b45309;
+        --dp-tag-err-bg: #ffe4e6;
+        --dp-tag-err-fg: #881337;
+        --dp-tag-err-bd: #be123c;
+        --dp-tag-info-bg: #e0f2fe;
+        --dp-tag-info-fg: #0c4a6e;
+        --dp-tag-info-bd: #0369a1;
+      }
       .dp-proc-badge-ok {
-        background: rgb(16 185 129 / 0.16);
-        color: rgb(110 231 183);
-        border: 1px solid rgb(16 185 129 / 0.45);
+        background: var(--dp-tag-ok-bg);
+        color: var(--dp-tag-ok-fg);
+        border: 1px solid var(--dp-tag-ok-bd);
       }
       .dp-proc-badge-warn {
-        background: rgb(245 158 11 / 0.16);
-        color: rgb(252 211 77);
-        border: 1px solid rgb(245 158 11 / 0.45);
+        background: var(--dp-tag-warn-bg);
+        color: var(--dp-tag-warn-fg);
+        border: 1px solid var(--dp-tag-warn-bd);
       }
       .dp-proc-badge-off {
         background: rgb(var(--c-slate-800));
-        color: rgb(var(--t-slate-400));
+        color: rgb(var(--t-slate-300));
         border: 1px solid rgb(var(--b-slate-700));
       }
       .dp-proc-badge-err {
-        background: rgb(244 63 94 / 0.16);
-        color: rgb(253 164 175);
-        border: 1px solid rgb(244 63 94 / 0.45);
+        background: var(--dp-tag-err-bg);
+        color: var(--dp-tag-err-fg);
+        border: 1px solid var(--dp-tag-err-bd);
+      }
+      .dp-proc-notice-warn {
+        background: var(--dp-tag-warn-bg);
+        color: var(--dp-tag-warn-fg);
+        border: 1px solid var(--dp-tag-warn-bd);
+      }
+      .dp-proc-notice-err {
+        background: var(--dp-tag-err-bg);
+        color: var(--dp-tag-err-fg);
+        border: 1px solid var(--dp-tag-err-bd);
+      }
+      .dp-proc-text-ok {
+        color: var(--dp-tag-ok-fg);
+      }
+      .dp-proc-text-warn {
+        color: var(--dp-tag-warn-fg);
+      }
+      .dp-proc-text-info {
+        color: var(--dp-tag-info-fg);
       }
       .dp-proc-log {
         max-height: 180px;
@@ -2412,22 +2464,25 @@
       body:not(.dp-mouse) .dpc-only {
         display: none !important;
       }
-      /* ---- the floating top bar: chips at the left, Display / Register in the centre, actions at the right */
+      /* ---- MARVIN 1.7: docked non-floating top bar flush with the top of the canvas (0 px top/bottom space) */
       body.dp-mouse #topBar {
-        position: fixed;
-        top: var(--dpc-gap);
-        left: var(--dpc-gap);
-        right: var(--dpc-gap);
+        position: relative;
+        top: 0;
+        left: 0;
+        right: 0;
+        width: 100%;
         height: var(--dpc-top-h);
         min-height: 0;
-        padding: 0 7px;
+        margin: 0;
+        padding: 0 8px;
         flex-wrap: nowrap;
         gap: 6px;
         z-index: 45;
         background: rgb(var(--dpc-panel));
-        border: 1px solid rgb(var(--dpc-line));
-        border-radius: var(--dpc-radius);
-        box-shadow: 0 10px 30px rgb(var(--dpc-shadow) / 0.4);
+        border: 0;
+        border-bottom: 1px solid rgb(var(--dpc-line));
+        border-radius: 0;
+        box-shadow: none;
       }
       body.dp-mouse #topBar .dp-brand {
         display: none; /* 5.6.8: the version and © are in Help ▸ About */
@@ -2435,13 +2490,37 @@
       body.dp-mouse #topBar > div:first-child {
         order: 2;
       }
+      /* Flush top-edge workspace tabs (Display | Register | Processing Tools) with zero vertical gap */
       body.dp-mouse #wsSwitch {
         position: absolute;
         left: 50%;
-        top: 50%;
-        transform: translate(-50%, -50%);
+        top: 0;
+        height: 100%;
+        transform: translateX(-50%);
+        background: transparent;
+        border: 0;
+        border-radius: 0;
+        padding: 0;
+        gap: 0;
+        align-items: stretch;
+      }
+      body.dp-mouse #wsSwitch > button {
+        height: 100%;
+        border-radius: 0;
+        padding: 0 13px;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        background: transparent;
+        color: rgb(var(--dpc-muted));
+      }
+      body.dp-mouse #wsSwitch > button:hover {
+        color: rgb(var(--dpc-text));
+        background: rgb(var(--t-white) / 0.05);
+      }
+      body.dp-mouse #wsSwitch > button[aria-selected="true"] {
         background: rgb(var(--dpc-panel2));
-        border-color: transparent;
+        color: rgb(var(--dpc-text));
+        border-bottom-color: rgb(var(--dpc-accent));
       }
       body.dp-mouse #dpTopbar {
         order: 1;
@@ -2450,12 +2529,12 @@
         gap: 2px;
         min-width: 0;
         /* the chips never reach the Display / Register switch (about 190 px wide, centred) */
-        max-width: calc(50% - 112px);
+        max-width: calc(50% - 118px);
         flex: 0 1 auto;
       }
       /* MARVIN 1.6: reserve extra centre space when the 3-tab switcher (Display | Register | Processing Tools) is shown */
       body.dp-mouse.dp-has-proc #dpTopbar {
-        max-width: calc(50% - 182px);
+        max-width: calc(50% - 196px);
       }
       body.dp-mouse .dp-top-actions {
         order: 3;
@@ -2504,26 +2583,30 @@
         background: rgb(var(--t-white) / 0.07);
         color: rgb(var(--dpc-text));
       }
+      body.dp-mouse .dp-top-actions .dp-tb.dp-on {
+        background: rgb(var(--dpc-accent) / 0.16);
+        color: rgb(var(--dpc-accent-text));
+      }
       body.dp-mouse .dp-top-actions .dp-tb-group {
         background: transparent;
         border-color: transparent;
       }
-      /* the Instructions / Examples / About tabs start under the top bar */
+      /* MARVIN 1.7: #topBar is in normal flow above .workspace-tabs, so zero extra top margin */
       body.dp-mouse .workspace-tabs {
-        margin-top: calc(var(--dpc-top-h) + 2 * var(--dpc-gap));
+        margin-top: 0;
       }
 
-      /* ---- the tool rail (#toolStrip): icons in groups, key badges (5.6.3), Show at the bottom */
+      /* ---- the tool bar (#toolStrip): 4 dock positions (left | right | top | bottom) + Mode sign */
       body.dp-mouse #toolStrip {
         position: fixed;
         left: var(--dpc-gap);
-        top: calc(var(--dpc-top-h) + 2 * var(--dpc-gap));
+        top: calc(var(--dpc-top-h) + 8px);
         width: var(--dpc-rail-w);
-        max-height: calc(100vh - var(--dpc-top-h) - 2 * var(--dpc-gap) - 110px);
+        max-height: calc(100vh - var(--dpc-top-h) - 116px);
         flex-direction: column;
         align-items: center;
         gap: 4px;
-        padding: 6px;
+        padding: 5px;
         overflow-x: hidden;
         overflow-y: auto;
         scrollbar-width: none;
@@ -2531,7 +2614,103 @@
         background: rgb(var(--dpc-panel));
         border: 1px solid rgb(var(--dpc-line));
         border-radius: var(--dpc-radius);
-        box-shadow: 0 10px 30px rgb(var(--dpc-shadow) / 0.4);
+        box-shadow: 0 8px 24px rgb(var(--dpc-shadow) / 0.36);
+      }
+      /* Dock position 2: Top-Right (vertical), automatically staying left of the right Inspector dock when open */
+      body.dp-mouse[data-rail-pos="right"] #toolStrip {
+        left: auto;
+        right: var(--dpc-gap);
+      }
+      body.dp-mouse[data-rail-pos="right"]:not(.dpc-dock-off):not(.dpc-drawer) #toolStrip {
+        right: calc(var(--dp-left-w) + var(--dpc-gap) + 8px);
+      }
+      /* Dock positions 3 & 4: Top (horizontal) and Bottom (horizontal) */
+      body.dp-mouse[data-rail-pos="top"] #toolStrip,
+      body.dp-mouse[data-rail-pos="bottom"] #toolStrip {
+        left: 50%;
+        right: auto;
+        transform: translateX(-50%);
+        width: auto;
+        max-width: calc(100vw - 24px);
+        height: auto;
+        max-height: none;
+        flex-direction: row;
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overflow-y: hidden;
+        padding: 4px 6px;
+        gap: 4px;
+      }
+      body.dp-mouse[data-rail-pos="top"]:not(.dpc-dock-off):not(.dpc-drawer) #toolStrip,
+      body.dp-mouse[data-rail-pos="bottom"]:not(.dpc-dock-off):not(.dpc-drawer) #toolStrip {
+        left: calc((100vw - var(--dp-left-w) - 6px) / 2);
+        max-width: calc(100vw - var(--dp-left-w) - 26px);
+      }
+      body.dp-mouse[data-rail-pos="top"] #toolStrip {
+        top: calc(var(--dpc-top-h) + 6px);
+        bottom: auto;
+      }
+      body.dp-mouse[data-rail-pos="bottom"] #toolStrip {
+        top: auto;
+        bottom: 6px;
+      }
+      /* Active workspace/tool mode sign on #toolStrip */
+      .dpc-mode-badge {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        width: 100%;
+        padding: 2px 4px;
+        border-radius: 7px;
+        font-size: calc(9px * var(--ts, 1));
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        line-height: 1.25;
+        cursor: help;
+        flex: none;
+        border: 1px solid var(--dp-tag-info-bd);
+        background: var(--dp-tag-info-bg);
+        color: var(--dp-tag-info-fg);
+      }
+      .dpc-mode-badge[data-mode="segment"] {
+        border-color: var(--dp-tag-ok-bd);
+        background: var(--dp-tag-ok-bg);
+        color: var(--dp-tag-ok-fg);
+      }
+      .dpc-mode-badge[data-mode="register"] {
+        border-color: var(--dp-tag-warn-bd);
+        background: var(--dp-tag-warn-bg);
+        color: var(--dp-tag-warn-fg);
+      }
+      .dpc-mode-badge[data-mode="process"] {
+        border-color: var(--dp-tag-info-bd);
+        background: var(--dp-tag-info-bg);
+        color: var(--dp-tag-info-fg);
+      }
+      .dpc-mode-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: currentColor;
+        flex: none;
+      }
+      .dpc-mode-long {
+        display: none;
+      }
+      body.dp-mouse[data-rail-pos="top"] .dpc-mode-badge,
+      body.dp-mouse[data-rail-pos="bottom"] .dpc-mode-badge {
+        width: auto;
+        padding: 3px 8px;
+        font-size: calc(10px * var(--ts, 1));
+      }
+      body.dp-mouse[data-rail-pos="top"] .dpc-mode-short,
+      body.dp-mouse[data-rail-pos="bottom"] .dpc-mode-short {
+        display: none;
+      }
+      body.dp-mouse[data-rail-pos="top"] .dpc-mode-long,
+      body.dp-mouse[data-rail-pos="bottom"] .dpc-mode-long {
+        display: inline;
       }
       body.dp-mouse #toolStrip .dp-tool-group {
         flex-direction: column;
@@ -2539,6 +2718,14 @@
         padding: 0 0 4px;
         border-right: 0;
         border-bottom: 1px solid rgb(var(--dpc-line));
+      }
+      body.dp-mouse[data-rail-pos="top"] #toolStrip .dp-tool-group,
+      body.dp-mouse[data-rail-pos="bottom"] #toolStrip .dp-tool-group {
+        flex-direction: row;
+        align-items: center;
+        padding: 0 4px 0 0;
+        border-bottom: 0;
+        border-right: 1px solid rgb(var(--dpc-line));
       }
       /* a group whose buttons all moved elsewhere (rule 2) draws no line */
       body.dp-mouse #toolStrip .dp-tool-group:not(:has(> :not(.dp-dup):not(.dp-tool-note))) {
@@ -2555,6 +2742,7 @@
         color: rgb(var(--dpc-muted));
         background: transparent;
         font-weight: 500;
+        flex: none;
       }
       body.dp-mouse #toolStrip .dp-tool > span:not(.dpc-kbadge),
       body.dp-mouse #toolStrip .dp-tool-note {
@@ -2570,12 +2758,13 @@
         color: rgb(var(--dpc-accent-text));
       }
       body.dp-mouse #toolStrip .dp-tool-opt.dp-on,
-      body.dp-mouse #toolStrip .dpc-rail-show.dp-on {
+      body.dp-mouse #toolStrip .dpc-rail-show.dp-on,
+      body.dp-mouse #toolStrip .dpc-rail-pos.dp-on {
         background: rgb(var(--dpc-badge));
         color: rgb(var(--dpc-text));
       }
       body.dp-mouse #toolStrip .dp-tool-cta {
-        color: rgb(var(--dpc-ok));
+        color: var(--dp-tag-ok-fg);
       }
       body.dp-mouse #toolStrip .dp-tool-menu {
         margin-left: 0;
@@ -2593,19 +2782,25 @@
         display: none;
       }
 
-      /* ---- the canvas: the views under the floating parts. Register's columns (with their heads: name, T, M,
-         the colour line) start right of the rail and under the bar; Register's 2 x 2 views stay exactly where
-         Display has them, so switching the workspace moves no picture (v46: opening Transform changes no pixel) */
+      /* ---- the canvas: #topBar is docked above #workspacePanel, so Register margins only reserve #toolStrip */
       body.dp-mouse #viewGrid {
         padding: 0;
         gap: 2px;
       }
       body.dp-mouse[data-ws="register"] #regGrid {
-        margin: calc(var(--dpc-top-h) + 2 * var(--dpc-gap)) 0 0 calc(var(--dpc-rail-w) + 2 * var(--dpc-gap));
+        margin: 0 0 0 calc(var(--dpc-rail-w) + 2 * var(--dpc-gap));
       }
-      /* the view's head lies over the top of its picture; 34_canvasplus.js (dpcPlaceCornerTexts) moves it down
-         under the top bar and right of the rail (--dpc-head-top, --dpc-head-left), so the name and the slice
-         number are never under them (rule 11) */
+      body.dp-mouse[data-ws="register"][data-rail-pos="right"] #regGrid {
+        margin: 0 calc(var(--dpc-rail-w) + 2 * var(--dpc-gap)) 0 0;
+      }
+      body.dp-mouse[data-ws="register"][data-rail-pos="top"] #regGrid {
+        margin: calc(var(--dpc-rail-w) + 12px) 0 0 0;
+      }
+      body.dp-mouse[data-ws="register"][data-rail-pos="bottom"] #regGrid {
+        margin: 0 0 calc(var(--dpc-rail-w) + 14px) 0;
+      }
+      /* the view's head lies over the top of its picture; 34_canvasplus.js (dpcPlaceCornerTexts) moves it out
+         from behind #toolStrip (--dpc-head-top, --dpc-head-left, --dpc-head-right) */
       body.dp-mouse #viewGrid > .viewport-panel {
         position: relative;
       }
@@ -2615,10 +2810,8 @@
         right: 0;
         top: var(--dpc-head-top, 0px);
         padding-left: calc(8px + var(--dpc-head-left, 0px));
+        padding-right: calc(6px + var(--dpc-head-right, 0px));
         z-index: 12;
-        /* the head lies over the picture, so a second line costs no picture: when the name, the slice number and
-           the buttons do not fit on one line (a narrow view right of the rail, XL text) the buttons go to a
-           second line instead of cutting the name (5.0c ellipsis) */
         height: auto;
         min-height: 1.75rem;
         flex-wrap: wrap;
@@ -2628,27 +2821,28 @@
         height: 100%;
       }
 
-      /* ---- the dock: #leftBar at the right, from under the top bar cleanly to the workspace bottom (MARVIN 1.3 bug 8) */
+      /* ---- the dock: #leftBar flush at the right, immediately below the docked #topBar */
       body.dp-mouse #leftBar {
         order: 3;
-        margin: calc(var(--dpc-top-h) + 2 * var(--dpc-gap)) var(--dpc-gap) 4px 0;
+        margin: 0;
         padding: 0;
         gap: 0;
-        border: 1px solid rgb(var(--dpc-line));
-        border-radius: 8px;
+        border: 0;
+        border-left: 1px solid rgb(var(--dpc-line));
+        border-radius: 0;
         background: rgb(var(--dpc-panel));
-        box-shadow: 0 2px 10px rgb(var(--dpc-shadow) / 0.22);
+        box-shadow: none;
       }
       body.dp-mouse #leftBarResizer {
         order: 2;
-        flex: 0 0 var(--dpc-gap);
-        width: var(--dpc-gap);
-        margin: calc(var(--dpc-top-h) + 2 * var(--dpc-gap)) 0 4px;
+        flex: 0 0 6px;
+        width: 6px;
+        margin: 0;
         background: transparent;
         border: 0;
       }
       body.dp-mouse #leftBarResizer::after {
-        left: 4px;
+        left: 2px;
       }
       body.dp-mouse.dpc-dock-off #leftBar,
       body.dp-mouse.dpc-dock-off #leftBarResizer {
@@ -2671,7 +2865,7 @@
         right: 5px;
         z-index: 2;
       }
-      /* ---- the pop-over host and the Show menu float above the pictures */
+      /* ---- the pop-over host, tool-bar dock menu, and Show menu float above the pictures */
       .dpc-pophost {
         position: fixed;
         z-index: 47;
@@ -2680,12 +2874,18 @@
         padding: 6px;
       }
       .dpc-pophost.hidden,
-      .dpc-showmenu.hidden {
+      .dpc-showmenu.hidden,
+      .dpc-railposmenu.hidden {
         display: none !important;
       }
-      .dpc-showmenu {
+      .dpc-showmenu,
+      .dpc-railposmenu {
         position: fixed;
         z-index: 48;
+      }
+      .dpc-railposmenu {
+        min-width: 190px;
+        padding: 8px;
       }
       .dpc-showmenu kbd {
         font-family: var(--dpc-mono);
@@ -3207,8 +3407,29 @@
         cursor: pointer;
       }
       body.dp-mouse:not(.dpc-dock-off) .dpc-readout-pill {
-        right: calc(var(--dp-left-w) + 3 * var(--dpc-gap));
+        right: calc(var(--dp-left-w) + 2 * var(--dpc-gap));
         max-width: calc(100vw - var(--dp-left-w) - 2 * (var(--dpc-rail-w) + 3 * var(--dpc-gap)));
+      }
+      /* MARVIN 1.7: bottom strip adjusts seamlessly to all 4 tool-bar dock positions */
+      body.dp-mouse[data-rail-pos="right"] .dpc-hintpill,
+      body.dp-mouse[data-rail-pos="top"] .dpc-hintpill,
+      body.dp-mouse[data-rail-pos="bottom"] .dpc-hintpill {
+        left: var(--dpc-gap);
+      }
+      body.dp-mouse[data-rail-pos="right"] .dpc-readout-pill {
+        right: calc(var(--dpc-rail-w) + 2 * var(--dpc-gap));
+      }
+      body.dp-mouse[data-rail-pos="right"]:not(.dpc-dock-off):not(.dpc-drawer) .dpc-readout-pill {
+        right: calc(var(--dp-left-w) + var(--dpc-rail-w) + 3 * var(--dpc-gap));
+      }
+      body.dp-mouse[data-rail-pos="bottom"] .dpc-hintpill,
+      body.dp-mouse[data-rail-pos="bottom"] .dpc-readout-pill,
+      body.dp-mouse[data-rail-pos="bottom"] .dpc-palette,
+      body.dp-mouse[data-rail-pos="bottom"] #toastBanner {
+        bottom: calc(var(--dpc-rail-w) + 12px);
+      }
+      body.dp-mouse[data-rail-pos="bottom"] .dpc-palette.dpc-palette-up {
+        bottom: calc(var(--dpc-rail-w) + var(--dpc-foot-h, 38px) + 14px);
       }
       .dpc-readout-pill:hover {
         background: rgb(var(--dpc-panel2));
@@ -3412,12 +3633,12 @@
          the pop-overs (47), the Show menu (48) and the dialogs (z-50). */
       body.dp-mouse.dpc-drawer #leftBar {
         position: fixed;
-        right: var(--dpc-gap);
-        top: calc(var(--dpc-top-h) + 2 * var(--dpc-gap));
-        bottom: var(--dpc-gap);
+        right: 0;
+        top: var(--dpc-top-h);
+        bottom: 0;
         margin: 0;
         z-index: 46;
-        width: min(var(--dp-left-w), calc(100vw - var(--dpc-rail-w) - 4 * var(--dpc-gap)));
+        width: min(var(--dp-left-w), calc(100vw - var(--dpc-rail-w) - 3 * var(--dpc-gap)));
         max-width: none;
         box-shadow: 0 18px 48px rgb(var(--dpc-shadow) / 0.55);
       }
@@ -3930,15 +4151,20 @@
         display: none !important;
       }
       body.dp-mouse #historyWarnBar:not(.hidden) {
-        margin: calc(var(--dpc-top-h) + 2 * var(--dpc-gap) - 4px) var(--dpc-gap) 4px calc(var(--dpc-rail-w) + 2 * var(--dpc-gap));
+        margin: 4px var(--dpc-gap) 4px calc(var(--dpc-rail-w) + 2 * var(--dpc-gap));
         padding: 0;
+      }
+      body.dp-mouse[data-rail-pos="right"] #historyWarnBar:not(.hidden),
+      body.dp-mouse[data-rail-pos="top"] #historyWarnBar:not(.hidden),
+      body.dp-mouse[data-rail-pos="bottom"] #historyWarnBar:not(.hidden) {
+        margin-left: var(--dpc-gap);
       }
       body.dp-mouse.dp-hwarn-shown[data-ws="register"] #regGrid {
         margin-top: 4px;
       }
       body.dp-mouse.dp-hwarn-shown #leftBar,
       body.dp-mouse.dp-hwarn-shown #leftBarResizer {
-        margin-top: 4px;
+        margin-top: 0;
       }
       .dp-hwarn-row {
         display: flex;
@@ -4093,20 +4319,23 @@
         white-space: nowrap;
       }
       .dp-regobj-ok {
-        background: rgba(16, 185, 129, 0.18);
-        color: #34d399;
+        background: var(--dp-tag-ok-bg);
+        color: var(--dp-tag-ok-fg);
+        border: 1px solid var(--dp-tag-ok-bd);
       }
       .dp-regobj-idle {
         background: rgba(148, 163, 184, 0.16);
         color: rgb(var(--dpc-muted, var(--t-slate-400)));
       }
       .dp-regobj-warn {
-        background: rgba(245, 158, 11, 0.24);
-        color: #fbbf24;
+        background: var(--dp-tag-warn-bg);
+        color: var(--dp-tag-warn-fg);
+        border: 1px solid var(--dp-tag-warn-bd);
       }
       .dp-regobj-applied {
-        background: rgb(var(--dpc-accent, var(--c-sky-500)) / 0.2);
-        color: rgb(var(--dpc-accent-text, var(--t-sky-300)));
+        background: var(--dp-tag-info-bg);
+        color: var(--dp-tag-info-fg);
+        border: 1px solid var(--dp-tag-info-bd);
       }
       .dp-regobj-draft {
         background: rgba(148, 163, 184, 0.16);
@@ -4138,19 +4367,20 @@
         line-height: 1.3;
       }
       .dp-regobj-note-info {
-        background: rgb(var(--dpc-accent, var(--c-sky-500)) / 0.12);
-        color: rgb(var(--dpc-accent-text, var(--t-sky-300)));
+        background: var(--dp-tag-info-bg);
+        color: var(--dp-tag-info-fg);
       }
       .dp-regobj-note-warn {
-        background: rgba(245, 158, 11, 0.16);
-        color: #fbbf24;
+        background: var(--dp-tag-warn-bg);
+        color: var(--dp-tag-warn-fg);
       }
       .dp-regobj-disc {
         padding: 6px;
         margin-bottom: 6px;
         border-radius: 6px;
-        border: 1px solid rgba(245, 158, 11, 0.55);
-        background: rgba(120, 53, 15, 0.35);
+        border: 1px solid var(--dp-tag-warn-bd);
+        background: var(--dp-tag-warn-bg);
+        color: var(--dp-tag-warn-fg);
         display: flex;
         flex-direction: column;
         gap: 5px;
@@ -4227,8 +4457,13 @@
         display: none !important;
       }
       body.dp-mouse #sessionResumeBar:not(.hidden) {
-        margin: calc(var(--dpc-top-h) + 2 * var(--dpc-gap) - 4px) var(--dpc-gap) 4px calc(var(--dpc-rail-w) + 2 * var(--dpc-gap));
+        margin: 4px var(--dpc-gap) 4px calc(var(--dpc-rail-w) + 2 * var(--dpc-gap));
         padding: 0;
+      }
+      body.dp-mouse[data-rail-pos="right"] #sessionResumeBar:not(.hidden),
+      body.dp-mouse[data-rail-pos="top"] #sessionResumeBar:not(.hidden),
+      body.dp-mouse[data-rail-pos="bottom"] #sessionResumeBar:not(.hidden) {
+        margin-left: var(--dpc-gap);
       }
       body.dp-mouse.dp-hwarn-shown #sessionResumeBar:not(.hidden) {
         margin-top: 4px;
@@ -4238,7 +4473,7 @@
       }
       body.dp-mouse.dp-resume-shown #leftBar,
       body.dp-mouse.dp-resume-shown #leftBarResizer {
-        margin-top: 4px;
+        margin-top: 0;
       }
       .dp-resume-row {
         display: flex;
@@ -4381,4 +4616,93 @@
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
+      }
+
+      /* =====================================================================
+         MARVIN 1.7:
+         - Clean view toggle (hides all surrounding chrome, sliders, headers, bars)
+         - Register column header eye toggle button
+         ===================================================================== */
+      .dp-clean-restore {
+        display: none;
+        position: fixed;
+        top: 10px;
+        right: 12px;
+        z-index: 85;
+        align-items: center;
+        gap: 6px;
+        padding: 5px 11px;
+        border-radius: 999px;
+        border: 1px solid rgb(var(--dpc-line));
+        background: rgb(var(--dpc-panel) / 0.82);
+        color: rgb(var(--dpc-text));
+        font-size: var(--dpc-fs2);
+        font-weight: 600;
+        cursor: pointer;
+        opacity: 0.55;
+        transition: opacity 0.15s ease, background 0.15s ease;
+        box-shadow: 0 6px 20px rgb(var(--dpc-shadow) / 0.35);
+      }
+      .dp-clean-restore:hover,
+      .dp-clean-restore:focus-visible {
+        opacity: 1;
+        background: rgb(var(--dpc-panel2));
+      }
+      body.dp-clean-view .dp-clean-restore {
+        display: inline-flex;
+      }
+      body.dp-clean-view #topBar,
+      body.dp-clean-view #toolStrip,
+      body.dp-clean-view #leftBar,
+      body.dp-clean-view #leftBarResizer,
+      body.dp-clean-view #dpHint,
+      body.dp-clean-view #dpReadout,
+      body.dp-clean-view #dpPalette,
+      body.dp-clean-view #dpPopHost,
+      body.dp-clean-view #dpShowMenu,
+      body.dp-clean-view #dpcRailPosMenu,
+      body.dp-clean-view #dpcRegPop,
+      body.dp-clean-view #historyWarnBar,
+      body.dp-clean-view #sessionResumeBar,
+      body.dp-clean-view #editingFooter,
+      body.dp-clean-view #viewGrid > .viewport-panel > .dp-view-head,
+      body.dp-clean-view #viewGrid .dp-slicebar,
+      body.dp-clean-view #viewGrid .dp-view-zoom,
+      body.dp-clean-view #controls4th3D,
+      body.dp-clean-view #btnFit3D,
+      body.dp-clean-view #regGrid > #regBar,
+      body.dp-clean-view #regCols .dp-reg-head,
+      body.dp-clean-view #regCols .dp-reg-plane {
+        display: none !important;
+      }
+      body.dp-clean-view .dp-reg-col {
+        grid-template-rows: var(--reg-row-tpl, repeat(var(--reg-rows, 3), minmax(0, 1fr))) !important;
+        border: 0;
+        padding: 0;
+      }
+      body.dp-clean-view[data-ws="register"] #regGrid {
+        margin: 0 !important;
+      }
+
+      /* Register column header eye button (MARVIN 1.7 item 5) */
+      .dp-reg-eye {
+        display: inline-grid;
+        place-items: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: rgb(var(--dpc-muted, var(--t-slate-400)));
+        cursor: pointer;
+        flex: none;
+      }
+      .dp-reg-eye:hover {
+        background: rgb(var(--t-white) / 0.08);
+        color: rgb(var(--dpc-text, var(--t-slate-100)));
+      }
+      .dp-reg-eye svg {
+        width: 14px;
+        height: 14px;
       }

@@ -609,7 +609,9 @@
             return { M, fast: X.dims.every((n, a) => n === curDims[a]) && m4IsIdentity(M, 1e-6) };
           },
           drawList: () => [L, ...regLabelsOn(L)],
-          dispOf: (X) => ({ ...layerDisp(X), opacity: 1, checker: false }),
+          // MARVIN 1.7 (item 11): respect L.opacity (from the Files opacity slider) in the volume's own
+          // Register column as well as in Merged, while keeping checker off in the single-volume column.
+          dispOf: (X) => ({ ...layerDisp(X), opacity: Math.max(0, Math.min(1, Number(X.opacity ?? 1))), checker: false }),
           ignoreOpacity: true,
           showSeg: true,
           drawOverlays: regDrawOverlays,
@@ -799,6 +801,8 @@
         regUI.mix[L.id] = { enabled: w > 0, weight: w };
         if (regUI.mixBlendMode === "opacity") {
           L.opacity = w / 100;
+          const vsp = regUI.spaces.get(L.id);
+          if (vsp) regMarkSpace(vsp, true);
           if (typeof renderLayersPanelSoon === "function") renderLayersPanelSoon();
         }
         regMarkSpace(regMergedSpace(), true);
@@ -828,6 +832,8 @@
             V.opacity = pct / 100;
           }
           regUI.mix[V.id] = { enabled: true, weight: pct };
+          const vsp = regUI.spaces.get(V.id);
+          if (vsp) regMarkSpace(vsp, true);
         }
         regUI.flickerIdx = 0;
         regMarkSpace(regMergedSpace(), true);
@@ -859,6 +865,9 @@
           return;
         }
         if (L.kind === "volume" && regActive()) {
+          // MARVIN 1.7 (item 11): redraw L's own Register column whenever its Files opacity slider changes.
+          const ownSp = regUI.spaces.get(L.id);
+          if (ownSp) regMarkSpace(ownSp, true);
           regEnsureMix();
           const vols = regVolumes();
           // If the user has not explicitly opened a custom N-volume Mix / All (N) view and every
@@ -1457,6 +1466,9 @@
         // in the Touch layout, which keeps the TARGET badge and the word "moving" of 5.0c). T calls
         // regSetTarget, M regSetMoving (the click handler of bindRegister); no second path.
         const mv = regMoving();
+        const regEyeSvg = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`;
+        const eyeBtnHtml = (L) =>
+          `<button type="button" class="dp-reg-eye" data-reg-eye="${L.id}" aria-label="Hide #${layerSlot(L)} ${escapeHtml(L.name)}" title="Hide this file from Register and Display (show again from its top-bar chip or Files list)">${regEyeSvg}</button>`;
         const tmHtml = (L) =>
           `<span class="dpc-tm dpc-only"><button type="button" class="dpc-t${L === t ? " dpc-on" : ""}" data-reg-t="${L.id}" aria-pressed="${L === t}" title="${L === t ? "T: the target (the other volumes are moved onto it)" : "T: make this volume the target"}">T</button><button type="button" class="dpc-m${L === mv ? " dpc-on" : ""}" data-reg-m="${L.id}" aria-pressed="${L === mv}" title="${L === mv ? "M: the moving volume (drawn on the target in Merged)" : "M: make this volume the moving one"}">M</button></span>`;
         // v5.0d (stage D, WP6, step 7, plan 5.6.5): the merged column's mode as one select in style D (the
@@ -1486,7 +1498,7 @@
             const overHost = regLabelOverlayHostOn(L);
             const lutTitle = (L.lut && L.lut.name) || "Labels";
             const ulOpts = `<option value="0"${!ul ? " selected" : ""}>Underlay: Off</option>` + vols.map((V) => `<option value="${V.id}"${ul === V ? " selected" : ""}>#${layerSlot(V)} ${escapeHtml(V.name)}</option>`).join("");
-            head = `<div class="dp-reg-title"><span class="dp-grip dp-reg-grip" data-reg-grip="${L.id}" aria-hidden="true" title="Drag sideways: move this label column freely (the Files list follows). Right-click the head: Move left / Move right">⠿</span><span class="dp-reg-labpill" title="Independent label column (own transform, freely movable)">LABELS</span><span class="dp-reg-name" title="${escapeHtml(fileTag(L))} (${escapeHtml(lutTitle)})">${fileTagHtml(L)}</span><button type="button" class="dp-reg-give" data-reg-give="${L.id}" style="visibility:hidden" title="">⚠</button></div>
+            head = `<div class="dp-reg-title"><span class="dp-grip dp-reg-grip" data-reg-grip="${L.id}" aria-hidden="true" title="Drag sideways: move this label column freely (the Files list follows). Right-click the head: Move left / Move right">⠿</span>${eyeBtnHtml(L)}<span class="dp-reg-labpill" title="Independent label column (own transform, freely movable)">LABELS</span><span class="dp-reg-name" title="${escapeHtml(fileTag(L))} (${escapeHtml(lutTitle)})">${fileTagHtml(L)}</span><button type="button" class="dp-reg-give" data-reg-give="${L.id}" style="visibility:hidden" title="">⚠</button></div>
                <div class="dp-reg-labctrls">
                  <button type="button" class="dp-reg-lchip${underOn ? " dp-on" : ""}" data-reg-underlay="${L.id}" aria-pressed="${underOn}" title="Toggle dimmed grayscale underlay behind this label map">${underOn ? "Underlay: Dimmed" : "Underlay: Off"}</button>
                  <select class="dp-reg-select dp-reg-ulsel" data-reg-underlay-src="${L.id}" aria-label="Underlay volume for ${escapeHtml(fileTag(L))}" title="Pick any open volume as optional grayscale underlay">${ulOpts}</select>
@@ -1505,7 +1517,7 @@
                   ? `<span class="dp-reg-rolepill dp-reg-role-moving dpc-only" data-reg-active-moving="${L.id}" title="ACTIVE MOVING: drags, nudges, and landmark fits in Merged move THIS volume">MOVING</span>`
                   : `<button type="button" class="dp-reg-setmov dpc-only" data-reg-m="${L.id}" title="Make #${layerSlot(L)} the active moving volume">Set moving</button>`;
             const viewToggle = `<button type="button" class="dp-reg-lchip${showMoved ? " dp-on" : ""}${isMoved ? "" : " hidden"}" data-reg-colview="${L.id}" title="${showMoved ? "Showing moved/warped volume; click to view original native grid" : "Showing native voxels; click to view moved/warped position"}">${showMoved ? "Moved" : "Native"}</button>`;
-            head = `<div class="dp-reg-title"><span class="dp-grip dp-reg-grip" data-reg-grip="${L.id}" aria-hidden="true" title="Drag sideways: move this column (the Files list follows). Right-click the head: Move left / Move right">⠿</span><button type="button" class="dp-reg-name" data-reg-target="${L.id}" title="${L === t ? "The target: the other volumes are moved onto it" : "Click: make this volume the target"}">${fileTagHtml(L)}</button>${L === t ? `<span class="dp-reg-badge" title="The other volumes are registered to this one">TARGET</span>` : isMov ? `<span class="dp-reg-sub">moving</span>` : ""}${rolePill}${viewToggle}${tmHtml(L)}</div>
+            head = `<div class="dp-reg-title"><span class="dp-grip dp-reg-grip" data-reg-grip="${L.id}" aria-hidden="true" title="Drag sideways: move this column (the Files list follows). Right-click the head: Move left / Move right">⠿</span>${eyeBtnHtml(L)}<button type="button" class="dp-reg-name" data-reg-target="${L.id}" title="${L === t ? "The target: the other volumes are moved onto it" : "Click: make this volume the target"}">${fileTagHtml(L)}</button>${L === t ? `<span class="dp-reg-badge" title="The other volumes are registered to this one">TARGET</span>` : isMov ? `<span class="dp-reg-sub">moving</span>` : ""}${rolePill}${viewToggle}${tmHtml(L)}</div>
                <button type="button" class="dp-reg-cbar" data-reg-cbar="${L.id}" title="Colour map, Mmin and Mmax of this column (click for the histogram)"><span class="dpc-lut dpc-only" data-reg-lut="${L.id}"></span><canvas data-reg-cbar-canvas="${L.id}"></canvas><span class="dp-reg-cbar-lo" data-reg-lo="${L.id}"></span><span class="dp-reg-cbar-hi" data-reg-hi="${L.id}"></span><span class="dpc-chev dpc-only" aria-hidden="true">▾</span></button>
                <div class="dp-reg-read" data-reg-read="${L.id}"></div>${labLines(L)}${regCardPinned(L) ? regCardHtml(L, true) : ""}`;
           }
@@ -3218,6 +3230,13 @@
           if (gv) {
             const lab = layers.find((x) => String(x.id) === gv.dataset.regGive);
             if (lab) labelGive(labelHost(lab), [lab]);
+            return;
+          }
+          // MARVIN 1.7 (item 5): Eye button next to filename hides/shows the file (same path as top-bar chip / Files eye)
+          const eyeBtn = t.closest("[data-reg-eye]");
+          if (eyeBtn) {
+            const L = layers.find((x) => String(x.id) === eyeBtn.dataset.regEye);
+            if (L) setLayerVisible(L, !L.visible);
             return;
           }
           // v5.0d (stage D, WP6, step 7, plan 5.6.4): T and M of a column head. T on the target does

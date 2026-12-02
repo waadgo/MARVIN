@@ -28,16 +28,15 @@ import jsfive_patch
 import tailwind_css
 import themes
 
-VERSION = "1.6.2"
-# MARVIN 1.6: Processing Tools workspace tab beside Display and Register (enabled by default only when
-# launched from the terminal launcher), sharing Display's slice views, open layers, and segmentation
-# editor; hybrid on-demand Apptainer/Singularity container catalog (FONDUE v1.6, RAVEN v1.6, GOUHFI,
-# FastSurferVINN --seg_only, standalone Apache-2.0 SynthSeg, BISON, native microSAM, and 5-fold
-# microSAM_neun ensemble outputting both binary raw + AIS watershed masks); manual terminal container
-# management (--list-tools, --download-tools, --register-tool, --tools-dir); GPU auto-detection (--nv)
-# with CPU fallback, transparent MINC 1 -> MINC 2 conversion, browser-dropped file staging, live log
-# streaming, cancel, automatic output loading (immune to /api/stat tracker blockers), instant chaining,
-# one-click Fine-tune in Display, and provenance/BibTeX export.
+VERSION = "1.7.0"
+# MARVIN 1.7.0: exact zoomed/collapsed UI PNG capture; clean-view toggle (Shift+H); 3-axis QC
+# montage PNG mode with multi-volume overlays and customizable vector mask outlines (colour,
+# linewidth, fill/outline); 3D all-masks rendering (microSAM + manual editing) and Freeview-style
+# 3D orthogonal MRI underlay slice planes; Register eye toggle next to filename and per-column
+# opacity slider sync; FONDUE v1.6.1 integration (default RAVEN v1.6 local affine matching before
+# optional 0-1 / 0-255 normalization); L-text / dark-mode / collapsed At the crosshair + Colour +
+# Files defaults; WCAG-verified tag contrast across all themes; flush docked top workspace bar;
+# 4-position dockable tool strip with live mode sign & tooltip.
 VERSION_DATE = "1 December 2026"
 
 problems = []

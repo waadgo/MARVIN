@@ -14,8 +14,10 @@
       // in both workspaces, folded at first (its header shows how many steps there are)
       // MARVIN 1.3: register cross & labels alongside the 6 classic sections so
       // collapse state and aria-expanded stay consistent everywhere and popovers auto-unfold them.
-      const leftBar = { open: { proc: true, cross: true, files: true, vis: true, labels: true, xfm: true, lm: true, rec: false, seg: true }, width: 292 }; // (v5.0d, WP6: the dock's width, LEFTBAR_DEFAULT)
-      const LEFTBAR_SECTIONS = ["proc", "cross", "files", "vis", "labels", "xfm", "lm", "rec", "seg"];
+      // MARVIN 1.7: default right-bar sections ("At the crosshair", "Colour", "Files") start collapsed;
+      // Processing Tools stays expanded when the Processing Tools tab is active.
+      const leftBar = { open: { proc: true, cross: false, vis: false, files: false, labels: false, xfm: false, lm: false, rec: false, seg: false }, width: 292 }; // (v5.0d, WP6: the dock's width, LEFTBAR_DEFAULT)
+      const LEFTBAR_SECTIONS = ["proc", "cross", "vis", "files", "labels", "xfm", "lm", "rec", "seg"];
       const LB_ICO_CLOCK = `<svg class="dp-ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>`;
       const LB_ICO_X = `<svg class="dp-ico-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
       const LEFTBAR_KEY = "marvin-leftbar"; // MARVIN 1.0: was "mni-displaypad-leftbar" (copied once, 00a_storage_names.js)

@@ -243,6 +243,8 @@
         // MARVIN 1.4: apply optional global view-only foreground/background render mask (40_viewmask.js)
         if (typeof viewMaskApplyToSlice === "function") viewMaskApplyToSlice(v, v.img32, W, H, a, s, sp);
         v.baseCtx.putImageData(v.img, 0, 0);
+        // MARVIN 1.7: keep the matching orthogonal MRI slice underlay plane in the 3D viewport fresh
+        if (sp === mainSpace && typeof update3DSliceTexture === "function") update3DSliceTexture(a);
       }
 
       function bigLabelColor(id) {
@@ -424,11 +426,14 @@
         const st = state.activeCalliperStart;
         if (st && st.axis === axis && st.u2 !== undefined) drawCalliper(st, true);
 
-        drawCrosshairLines(v, ctx, m, state.cursor);
+        // MARVIN 1.7: Clean view hides crosshairs, orientation letters, and rulers so the slices show pure image data.
+        const cleanOn = typeof ui50 === "object" && !!ui50.cleanView;
+        if (!cleanOn) drawCrosshairLines(v, ctx, m, state.cursor);
 
         // Brush outline under the pointer or Apple Pencil hover
         const hv = state.hoverVoxel;
         if (
+          !cleanOn &&
           hv &&
           hv.axis === axis &&
           (state.activeTool === "brush" || state.activeTool === "erase") &&
@@ -455,9 +460,9 @@
           ctx.restore();
         }
 
-        if (state.showOrientLetters !== false) drawOrientationLetters(v, ctx);
+        if (!cleanOn && state.showOrientLetters !== false) drawOrientationLetters(v, ctx);
 
-        if (state.showRulers) {
+        if (!cleanOn && state.showRulers) {
           ctx.save();
           ctx.strokeStyle = "#94a3b8";
           ctx.fillStyle = "#94a3b8";
@@ -522,10 +527,15 @@
       // own (crosshair, landmarks); the orientation letters are the same as in Display
       function drawSpaceOverlays(v, ctx, m) {
         const sp = v.space;
+        const cleanOn = typeof ui50 === "object" && !!ui50.cleanView;
         if (typeof cropDrawOverlay === "function") cropDrawOverlay(v, ctx, m);
-        if (sp.drawOverlays) sp.drawOverlays(v, ctx, m);
-        else drawCrosshairLines(v, ctx, m, sp.cursor);
-        if (state.showOrientLetters !== false) drawOrientationLetters(v, ctx);
+        if (!cleanOn) {
+          if (sp.drawOverlays) sp.drawOverlays(v, ctx, m);
+          else drawCrosshairLines(v, ctx, m, sp.cursor);
+          if (state.showOrientLetters !== false) drawOrientationLetters(v, ctx);
+        } else {
+          v.letterBoxes = [];
+        }
       }
 
       // ---------- anatomical direction letters at the edges of a view ----------
@@ -855,6 +865,8 @@
           slicePlanesGroup.children[2].position.z = q[2];
           request3D();
         }
+        // MARVIN 1.7: move the Freeview-style textured underlay slice quads to the live crosshair
+        if (typeof sync3DSlicePlanePositions === "function") sync3DSlicePlanePositions();
       }
       function setSliceIndex(axis, val) {
         const n = Math.max(0, Math.min(viewDims()[axis] - 1, Math.round(Number(val) || 0)));

@@ -167,8 +167,15 @@
       }
 
       // Draw ONE slice view `v` cleanly onto offscreen `ctx` inside logical rectangle `(x, y, w, h)`.
-      // Re-renders `v.base` first so all current colours, labels, and Global View Mask pixels
-      // are fresh; never copies hover toolbars or UI buttons from the live DOM.
+      // MARVIN 1.7 (exact UI capture fix):
+      //   Previously this helper recomputed `fit` with `pad = 0` and scaled `panX`/`panY`
+      //   independently along X and Y, which shifted or cropped zoomed views whenever the tile
+      //   aspect ratio differed from the live on-screen viewport (especially when 1-2 Register rows
+      //   were collapsed or a Display view was maximized).
+      //   Now we project `computeViewMetrics(v)` 1:1 from live CSS pixels `[0..v.cssW, 0..v.cssH]`
+      //   into `(x, y, w, h)` using one uniform scale factor `tileScale`, guaranteeing that the
+      //   exact anatomical field-of-view, zoom, pan, crop box, surface outlines, tags, and
+      //   landmarks displayed on screen appear in the saved PNG pixel-for-pixel.
       function pngDrawSliceTile(ctx, v, x, y, w, h, cfg, pal) {
         const tileBg = pngSliceTileBg(pal);
         const lightTile = pngHexLuminance(tileBg) > 0.55;
@@ -186,26 +193,111 @@
         const [ua, va] = sliceAxes(v.axis);
         const stepLens = axisLengths(sp === mainSpace ? viewStepMatrix() : sp.P);
 
-        // Compute clean aspect-preserving metrics inside `(x, y, w, h)` using `v.zoom` / `v.pan`.
-        const pad = cfg.flushTiles ? 0 : 2;
-        const availW = Math.max(8, w - 2 * pad);
-        const availH = Math.max(8, h - 2 * pad);
-        const fit = Math.min(availW / (W * stepLens[ua]), availH / (H * stepLens[va]));
-        const zoom = Number.isFinite(v.zoom) && v.zoom > 0 ? v.zoom : 1;
-        const scale = fit * zoom;
-        const scaleX = scale * stepLens[ua];
-        const scaleY = scale * stepLens[va];
-        const drawW = W * scaleX;
-        const drawH = H * scaleY;
-        // Scale pan proportionally from the on-screen view size into our logical tile size.
-        const panScaleX = v.cssW > 0 ? w / v.cssW : 1;
-        const panScaleY = v.cssH > 0 ? h / v.cssH : 1;
-        const offsetX = x + (w - drawW) * 0.5 + (v.panX || 0) * panScaleX;
-        const offsetY = y + (h - drawH) * 0.5 + (v.panY || 0) * panScaleY;
+        let offsetX, offsetY, scaleX, scaleY, drawW, drawH, tileScale, mTile;
+        if (v.cssW > 1 && v.cssH > 1 && typeof computeViewMetrics === "function") {
+          // Exact 1:1 projection of the live screen viewport `[0..v.cssW, 0..v.cssH]` into `(x, y, w, h)`.
+          const liveM = computeViewMetrics(v);
+          const sX = w / v.cssW;
+          const sY = h / v.cssH;
+          tileScale = Math.min(sX, sY);
+          const padX = (w - v.cssW * tileScale) * 0.5;
+          const padY = (h - v.cssH * tileScale) * 0.5;
+          offsetX = x + padX + liveM.offsetX * tileScale;
+          offsetY = y + padY + liveM.offsetY * tileScale;
+          scaleX = liveM.scaleX * tileScale;
+          scaleY = liveM.scaleY * tileScale;
+          drawW = liveM.drawW * tileScale;
+          drawH = liveM.drawH * tileScale;
+          mTile = {
+            offsetX,
+            offsetY,
+            scaleX,
+            scaleY,
+            drawW,
+            drawH,
+            axis: v.axis,
+            W,
+            H,
+            scale: liveM.scale * tileScale,
+            fit: liveM.fit * tileScale,
+          };
+        } else {
+          // Fallback when a view has not been laid out yet (matches `computeViewMetrics` 4 px margin).
+          tileScale = 1;
+          const pad = 4;
+          const availW = Math.max(10, w - 2 * pad);
+          const availH = Math.max(10, h - 2 * pad);
+          const fit = Math.min(availW / (W * stepLens[ua]), availH / (H * stepLens[va]));
+          const zoom = Number.isFinite(v.zoom) && v.zoom > 0 ? v.zoom : 1;
+          const scale = fit * zoom;
+          scaleX = scale * stepLens[ua];
+          scaleY = scale * stepLens[va];
+          drawW = W * scaleX;
+          drawH = H * scaleY;
+          offsetX = x + (availW - drawW) * 0.5 + pad + (v.panX || 0);
+          offsetY = y + (h - drawH) * 0.5 + (v.panY || 0);
+          mTile = { offsetX, offsetY, scaleX, scaleY, drawW, drawH, axis: v.axis, W, H, scale, fit };
+        }
 
         if (v.base) {
           ctx.imageSmoothingEnabled = state.filterMode === "linear";
-          ctx.drawImage(v.base, 0, 0, W, H, offsetX, offsetY, drawW, drawH);
+          // Draw the exact visible slice sub-rectangle matching `composeView(v)` so extreme zoom levels stay crisp.
+          const u0 = Math.max(0, Math.floor((x - offsetX) / scaleX));
+          const u1 = Math.min(W, Math.ceil((x + w - offsetX) / scaleX));
+          const r0 = Math.max(0, Math.floor((y - offsetY) / scaleY));
+          const r1 = Math.min(H, Math.ceil((y + h - offsetY) / scaleY));
+          if (u1 > u0 && r1 > r0) {
+            ctx.drawImage(
+              v.base,
+              u0,
+              r0,
+              u1 - u0,
+              r1 - r0,
+              offsetX + u0 * scaleX,
+              offsetY + r0 * scaleY,
+              (u1 - u0) * scaleX,
+              (r1 - r0) * scaleY,
+            );
+          }
+        }
+
+        // Reproduce live on-slice visual annotations (crop box, surface outlines, landmarks, tags, rulers)
+        // inside the exact projected tile coordinate frame `mTile`.
+        if (sp === mainSpace) {
+          if (typeof cropDrawOverlay === "function") cropDrawOverlay(v, ctx, mTile);
+          if (typeof surfDrawOutlines === "function") surfDrawOutlines(v, ctx, mTile);
+          if (Array.isArray(state.tagMarkers) && state.tagMarkers.length) {
+            const sliceIdx = state.cursor[v.axis];
+            for (let idx = 0; idx < state.tagMarkers.length; idx++) {
+              const mk = state.tagMarkers[idx];
+              if (Math.abs(mk.ijk[v.axis] - sliceIdx) > 2) continue;
+              const [mu, mv] = voxelToSliceUV(v.axis, mk.ijk[0], mk.ijk[1], mk.ijk[2]);
+              const sx = offsetX + (mu + 0.5) * scaleX;
+              const sy = offsetY + (mv + 0.5) * scaleY;
+              const isAct = idx === state.activeMarkerIdx;
+              const rad = isAct ? 5.5 : 4;
+              ctx.save();
+              ctx.beginPath();
+              ctx.arc(sx, sy, rad, 0, Math.PI * 2);
+              ctx.fillStyle = mk.color || "#e879f9";
+              ctx.fill();
+              ctx.lineWidth = isAct ? 2 : 1.3;
+              ctx.strokeStyle = "#ffffff";
+              ctx.stroke();
+              const labelTxt = mk.name || `Tag ${idx + 1}`;
+              ctx.font = "600 10px Inter, system-ui, sans-serif";
+              ctx.textAlign = "left";
+              ctx.textBaseline = "middle";
+              ctx.lineWidth = 2.6;
+              ctx.strokeStyle = "rgba(0,0,0,0.85)";
+              ctx.strokeText(labelTxt, sx + rad + 4, sy);
+              ctx.fillStyle = "#f8fafc";
+              ctx.fillText(labelTxt, sx + rad + 4, sy);
+              ctx.restore();
+            }
+          }
+        } else if (typeof lmDrawOverlays === "function") {
+          lmDrawOverlays(v, ctx, mTile);
         }
 
         // Optional crosshair lines (disabled by default in MARVIN 1.4 per Decision 5A).
@@ -455,26 +547,57 @@
 
         if (inRegister) {
           // -------------------- REGISTER COLUMNS LAYOUT --------------------
+          // MARVIN 1.7 (exact UI capture fix): preserve each column's live width and each active
+          // row's live height (including 1-row or 2-row collapsed views and custom row weights)
+          // using ONE uniform scale factor `k` across the entire grid so every tile keeps the
+          // exact aspect ratio of its on-screen canvas (`tileW / tileH === v.cssW / v.cssH`).
           const spaces = regSpaces();
           const rowAxes = regActiveRows();
           if (!spaces.length || !rowAxes.length) throw new Error("no Register view is shown");
           const nCols = spaces.length;
           const nRows = rowAxes.length;
 
-          // Choose crisp logical tile dimensions (derived from current cells, clamped reasonably).
-          let sampleW = 240;
-          let sampleH = 220;
-          const firstView = spaces[0].views.find((vw) => vw.axis === rowAxes[0]);
-          if (firstView && firstView.cssW >= 80 && firstView.cssH >= 80) {
-            sampleW = Math.round(Math.max(180, Math.min(360, firstView.cssW)));
-            sampleH = Math.round(Math.max(160, Math.min(320, firstView.cssH)));
+          const rawColWs = spaces.map((sp) => {
+            for (const axis of rowAxes) {
+              const vw = sp.views.find((q) => q.axis === axis);
+              if (vw && vw.cssW >= 40) return vw.cssW;
+            }
+            return 260;
+          });
+          const rawRowHs = rowAxes.map((axis) => {
+            for (const sp of spaces) {
+              const vw = sp.views.find((q) => q.axis === axis);
+              if (vw && vw.cssH >= 40) return vw.cssH;
+            }
+            return 220;
+          });
+
+          const rawSumW = rawColWs.reduce((a, b) => a + b, 0);
+          const rawSumH = rawRowHs.reduce((a, b) => a + b, 0);
+          // Uniform scale `k` bounded only for extreme canvases so aspect ratio stays 1:1 exact.
+          let k = Math.min(1, 1800 / Math.max(1, rawSumW), 1400 / Math.max(1, rawSumH));
+          if (rawSumW * k < 260 && rawSumW > 0) k = Math.min(2, 260 / rawSumW);
+          const colWs = rawColWs.map((w) => w * k);
+          const rowHs = rawRowHs.map((h) => h * k);
+          const colXs = [];
+          let curX = 0;
+          for (let ci = 0; ci < nCols; ci++) {
+            colXs.push(curX);
+            curX += colWs[ci] + (ci < nCols - 1 ? tileGap : 0);
           }
+          const rowYs = [];
+          let curY = 0;
+          for (let ri = 0; ri < nRows; ri++) {
+            rowYs.push(curY);
+            curY += rowHs[ri] + (ri < nRows - 1 ? tileGap : 0);
+          }
+
           const titleH = cfg.showTitles ? 22 : 0;
           const hasAnyVol = spaces.some((sp) => sp.kind === "volume");
           const cbarH = cfg.showColorbar && hasAnyVol ? 38 : 0;
           const histH = cfg.showHistogram && hasAnyVol ? 44 : 0;
-          const gridW = nCols * sampleW + (nCols - 1) * tileGap;
-          const gridH = nRows * sampleH + (nRows - 1) * tileGap;
+          const gridW = curX;
+          const gridH = curY;
           const contentW = Math.max(360, gridW);
 
           // Wrap footer lines to fit `contentW`.
@@ -487,12 +610,13 @@
           const footerPadTop = wrappedFooter.length ? 10 : 0;
           const footerH = wrappedFooter.length ? footerPadTop + wrappedFooter.length * 15 + 6 : 0;
 
-          const totalLogicalW = outerPad * 2 + contentW;
-          const totalLogicalH = outerPad * 2 + titleH + gridH + cbarH + histH + footerH;
+          // Round logical outer dims to integers so `scale: 4` is always strictly `2 * scale: 2`.
+          const totalLogicalW = Math.round(outerPad * 2 + contentW);
+          const totalLogicalH = Math.round(outerPad * 2 + titleH + gridH + cbarH + histH + footerH);
 
           const out = document.createElement("canvas");
-          out.width = Math.round(totalLogicalW * scale);
-          out.height = Math.round(totalLogicalH * scale);
+          out.width = totalLogicalW * scale;
+          out.height = totalLogicalH * scale;
           const ctx = out.getContext("2d");
           ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
@@ -501,12 +625,13 @@
           ctx.fillRect(0, 0, totalLogicalW, totalLogicalH);
 
           // Draw column titles, slice tiles, per-column colorbars, and optional histograms.
-          const startX = outerPad + Math.floor((contentW - gridW) / 2);
+          const startX = outerPad + (contentW - gridW) * 0.5;
           const tilesTop = outerPad + titleH;
 
           for (let ci = 0; ci < nCols; ci++) {
             const sp = spaces[ci];
-            const colX = startX + ci * (sampleW + tileGap);
+            const colX = startX + colXs[ci];
+            const colW = colWs[ci];
             // Column title (base filename, or "Merged").
             if (cfg.showTitles) {
               const titleText = sp.kind === "merged" ? "Merged" : (sp.layer && (sp.layer.fileName || sp.layer.name)) || `Col ${ci + 1}`;
@@ -514,38 +639,38 @@
               ctx.fillStyle = pal.text;
               ctx.textAlign = "center";
               ctx.textBaseline = "middle";
-              ctx.fillText(titleText, colX + sampleW / 2, outerPad + titleH / 2, sampleW - 8);
+              ctx.fillText(titleText, colX + colW / 2, outerPad + titleH / 2, colW - 8);
             }
-            // Slice rows for this column.
+            // Slice rows for this column, using each row's exact live height.
             for (let ri = 0; ri < nRows; ri++) {
               const axis = rowAxes[ri];
               const vw = sp.views.find((q) => q.axis === axis);
-              const tileY = tilesTop + ri * (sampleH + tileGap);
-              if (vw) pngDrawSliceTile(ctx, vw, colX, tileY, sampleW, sampleH, cfg, pal);
+              const tileY = tilesTop + rowYs[ri];
+              if (vw) pngDrawSliceTile(ctx, vw, colX, tileY, colW, rowHs[ri], cfg, pal);
             }
             // Per-column colorbar directly underneath intensity volume columns.
             const underTilesY = tilesTop + gridH;
             if (cbarH > 0) {
               if (sp.kind === "volume" && sp.layer) {
-                pngDrawVolumeColorbar(ctx, sp.layer, colX, underTilesY + 2, sampleW, cbarH - 2, pal);
+                pngDrawVolumeColorbar(ctx, sp.layer, colX, underTilesY + 2, colW, cbarH - 2, pal);
               } else if (sp.kind === "merged") {
                 ctx.font = "600 9.5px Inter, system-ui, sans-serif";
                 ctx.fillStyle = pal.muted;
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
                 const mSum = typeof regMergedMixShort === "function" ? regMergedMixShort() : `Mode: ${regUI.merged}`;
-                ctx.fillText(mSum, colX + sampleW / 2, underTilesY + cbarH / 2, sampleW - 8);
+                ctx.fillText(mSum, colX + colW / 2, underTilesY + cbarH / 2, colW - 8);
               } else if (sp.kind === "label" && sp.layer) {
                 ctx.font = "600 9.5px Inter, system-ui, sans-serif";
                 ctx.fillStyle = pal.muted;
                 ctx.textAlign = "center";
                 ctx.textBaseline = "middle";
-                ctx.fillText("Labels (discrete)", colX + sampleW / 2, underTilesY + cbarH / 2, sampleW - 8);
+                ctx.fillText("Labels (discrete)", colX + colW / 2, underTilesY + cbarH / 2, colW - 8);
               }
             }
             // Optional per-column histogram underneath the colorbar.
             if (histH > 0 && sp.kind === "volume" && sp.layer) {
-              pngDrawVolumeHistogram(ctx, sp.layer, colX, underTilesY + cbarH + 2, sampleW, histH - 2, pal);
+              pngDrawVolumeHistogram(ctx, sp.layer, colX, underTilesY + cbarH + 2, colW, histH - 2, pal);
             }
           }
 
@@ -570,23 +695,78 @@
         }
 
         // -------------------- DISPLAY WORKSPACE LAYOUT --------------------
+        // MARVIN 1.7 (exact UI capture fix): measure the actual live visible Display panel(s)
+        // (including whichever single panel is maximized via `ui50.maxPanel`) and scale with ONE
+        // uniform scalar `k` so every tile keeps its exact on-screen aspect ratio and framing.
         const maxPanel = typeof ui50 === "object" ? ui50.maxPanel : null;
         const singleAxis = maxPanel ? VIEW_IDS.findIndex((d) => d.panelId === maxPanel) : -1;
         const singleFourth = maxPanel === VIEWSTATE_FOURTH_PANEL;
-        const colsN = singleAxis >= 0 || singleFourth ? 1 : 2;
-        const rowsN = singleAxis >= 0 || singleFourth ? 1 : 2;
 
-        // Logical tile size derived from current Display axial canvas (bounded cleanly).
-        const refV = views[2] || views[0];
-        const tileW = Math.round(Math.max(260, Math.min(480, (refV && refV.cssW) || 360)));
-        const tileH = Math.round(Math.max(220, Math.min(400, (refV && refV.cssH) || 300)));
+        const measureFourthLive = () => {
+          const el =
+            state.fourthMode === "3d"
+              ? document.getElementById("threeCanvasHost")
+              : document.getElementById("canvasProfilePlot");
+          if (el && el.clientWidth >= 40 && el.clientHeight >= 40) {
+            return [el.clientWidth, el.clientHeight];
+          }
+          return [360, 300];
+        };
+
+        const panelSlots = [
+          { id: "panelSagittal", v: views[0] },
+          { id: "panelCoronal", v: views[1] },
+          { id: "panelAxial", v: views[2] },
+          { id: VIEWSTATE_FOURTH_PANEL, fourth: true },
+        ];
+        const gridEl = document.getElementById("viewGrid");
+        const domOrder = gridEl
+          ? [...gridEl.children]
+              .map((ch) => panelSlots.find((p) => p.id === ch.id))
+              .filter(Boolean)
+          : panelSlots;
+
+        let dispColWs, dispRowHs;
+        if (singleAxis >= 0) {
+          const refV = views[singleAxis];
+          const rw = refV && refV.cssW >= 40 ? refV.cssW : 560;
+          const rh = refV && refV.cssH >= 40 ? refV.cssH : 440;
+          dispColWs = [rw];
+          dispRowHs = [rh];
+        } else if (singleFourth) {
+          const [rw, rh] = measureFourthLive();
+          dispColWs = [rw];
+          dispRowHs = [rh];
+        } else {
+          // 2x2 Display grid: read each slot's true live CSS width & height.
+          const slotSize = (slot) => {
+            if (!slot) return [360, 300];
+            if (slot.fourth) return measureFourthLive();
+            if (slot.v && slot.v.cssW >= 40 && slot.v.cssH >= 40) return [slot.v.cssW, slot.v.cssH];
+            return [360, 300];
+          };
+          const s0 = slotSize(domOrder[0]);
+          const s1 = slotSize(domOrder[1]);
+          const s2 = slotSize(domOrder[2]);
+          const s3 = slotSize(domOrder[3]);
+          dispColWs = [Math.max(s0[0], s2[0]), Math.max(s1[0], s3[0])];
+          dispRowHs = [Math.max(s0[1], s1[1]), Math.max(s2[1], s3[1])];
+        }
+
+        const rawSumW = dispColWs.reduce((a, b) => a + b, 0);
+        const rawSumH = dispRowHs.reduce((a, b) => a + b, 0);
+        let kDisp = Math.min(1, 1400 / Math.max(1, rawSumW), 1000 / Math.max(1, rawSumH));
+        if (rawSumW * kDisp < 360 && rawSumW > 0) kDisp = Math.min(2, 360 / rawSumW);
+        const colWsD = dispColWs.map((w) => w * kDisp);
+        const rowHsD = dispRowHs.map((h) => h * kDisp);
+
         const titleH = cfg.showTitles ? 22 : 0;
         const visVols = layers.filter((L) => L && L.kind === "volume" && L.visible && L.data);
         const barVols = visVols.length ? visVols : dispLayer ? [dispLayer] : [];
         const cbarH = cfg.showColorbar && barVols.length ? 38 : 0;
         const histH = cfg.showHistogram && barVols.length ? 46 : 0;
-        const gridW = colsN * tileW + (colsN - 1) * tileGap;
-        const gridH = rowsN * tileH + (rowsN - 1) * tileGap;
+        const gridW = colWsD.reduce((a, b) => a + b, 0) + (colWsD.length - 1) * tileGap;
+        const gridH = rowHsD.reduce((a, b) => a + b, 0) + (rowHsD.length - 1) * tileGap;
         const contentW = Math.max(360, gridW);
 
         // Compute Display location header if requested.
@@ -607,12 +787,12 @@
         const footerPadTop = wrappedFooter.length ? 10 : 0;
         const footerH = wrappedFooter.length ? footerPadTop + wrappedFooter.length * 15 + 6 : 0;
 
-        const totalLogicalW = outerPad * 2 + contentW;
-        const totalLogicalH = outerPad * 2 + titleH + locBannerH + gridH + cbarH + histH + footerH;
+        const totalLogicalW = Math.round(outerPad * 2 + contentW);
+        const totalLogicalH = Math.round(outerPad * 2 + titleH + locBannerH + gridH + cbarH + histH + footerH);
 
         const out = document.createElement("canvas");
-        out.width = Math.round(totalLogicalW * scale);
-        out.height = Math.round(totalLogicalH * scale);
+        out.width = totalLogicalW * scale;
+        out.height = totalLogicalH * scale;
         const ctx = out.getContext("2d");
         ctx.setTransform(scale, 0, 0, scale, 0, 0);
 
@@ -637,7 +817,7 @@
         }
 
         const tilesTop = outerPad + titleH + locBannerH;
-        const tilesLeft = outerPad + Math.floor((contentW - gridW) / 2);
+        const tilesLeft = outerPad + (contentW - gridW) * 0.5;
 
         const drawFourthInto = (tx, ty, tw, th) => {
           ctx.save();
@@ -646,42 +826,39 @@
           if (state.fourthMode === "3d" && typeof threeRenderer !== "undefined" && threeRenderer && threeScene && threeCamera) {
             if (typeof sync3DSceneFrame === "function") sync3DSceneFrame();
             threeRenderer.render(threeScene, threeCamera);
-            ctx.drawImage(threeRenderer.domElement, tx, ty, tw, th);
+            const src = threeRenderer.domElement;
+            if (src.width > 0 && src.height > 0) {
+              // Aspect-preserving draw so 3D view is never stretched even if container resized.
+              const s = Math.min(tw / src.width, th / src.height);
+              const dw = src.width * s;
+              const dh = src.height * s;
+              ctx.drawImage(src, tx + (tw - dw) * 0.5, ty + (th - dh) * 0.5, dw, dh);
+            }
           } else {
-            const pc = document.getElementById("canvasProfile");
-            if (pc && pc.width > 0 && pc.height > 0) ctx.drawImage(pc, tx, ty, tw, th);
+            // MARVIN 1.7 fix: element ID is `#canvasProfilePlot` (was `#canvasProfile`).
+            const pc = document.getElementById("canvasProfilePlot");
+            if (pc && pc.width > 0 && pc.height > 0) {
+              ctx.drawImage(pc, tx, ty, tw, th);
+            }
           }
           ctx.restore();
         };
 
         if (singleAxis >= 0) {
-          pngDrawSliceTile(ctx, views[singleAxis], tilesLeft, tilesTop, tileW, tileH, cfg, pal);
+          pngDrawSliceTile(ctx, views[singleAxis], tilesLeft, tilesTop, colWsD[0], rowHsD[0], cfg, pal);
         } else if (singleFourth) {
-          drawFourthInto(tilesLeft, tilesTop, tileW, tileH);
+          drawFourthInto(tilesLeft, tilesTop, colWsD[0], rowHsD[0]);
         } else {
-          // Standard Display 2x2 order: Top-left Axial (2), Top-right Coronal (1),
-          // Bottom-left Sagittal (0), Bottom-right 3D/Profile (matching MARVIN's grid).
-          // Match DOM visual order dynamically from `#viewGrid`!
-          const panelSlots = [
-            { id: "panelSagittal", v: views[0] },
-            { id: "panelCoronal", v: views[1] },
-            { id: "panelAxial", v: views[2] },
-            { id: VIEWSTATE_FOURTH_PANEL, fourth: true },
-          ];
-          const gridEl = document.getElementById("viewGrid");
-          const domOrder = gridEl
-            ? [...gridEl.children]
-                .map((ch) => panelSlots.find((p) => p.id === ch.id))
-                .filter(Boolean)
-            : panelSlots;
           for (let idx = 0; idx < Math.min(4, domOrder.length); idx++) {
             const slot = domOrder[idx];
             const col = idx % 2;
             const row = Math.floor(idx / 2);
-            const tx = tilesLeft + col * (tileW + tileGap);
-            const ty = tilesTop + row * (tileH + tileGap);
-            if (slot.fourth) drawFourthInto(tx, ty, tileW, tileH);
-            else if (slot.v) pngDrawSliceTile(ctx, slot.v, tx, ty, tileW, tileH, cfg, pal);
+            const tx = tilesLeft + (col === 0 ? 0 : colWsD[0] + tileGap);
+            const ty = tilesTop + (row === 0 ? 0 : rowHsD[0] + tileGap);
+            const tw = colWsD[col];
+            const th = rowHsD[row];
+            if (slot.fourth) drawFourthInto(tx, ty, tw, th);
+            else if (slot.v) pngDrawSliceTile(ctx, slot.v, tx, ty, tw, th, cfg, pal);
           }
         }
 
@@ -752,10 +929,39 @@
         }
       }
 
-      // Synchronize `#pngExportModal` inputs with `pngExportCfg` and open the modal.
-      function openPngExportModal() {
+      // Active tab inside `#pngExportModal`: "current" (exact live UI capture) or "qc" (QC montage).
+      let pngModalTab = "current";
+
+      // Switch `#pngExportModal` between "current" (Current View) and "qc" (QC Montage).
+      function switchPngExportTab(tab) {
+        pngModalTab = tab === "qc" ? "qc" : "current";
+        const paneCur = document.getElementById("pngPaneCurrent");
+        const paneQc = document.getElementById("pngPaneQc");
+        if (paneCur) paneCur.classList.toggle("hidden", pngModalTab !== "current");
+        if (paneQc) paneQc.classList.toggle("hidden", pngModalTab !== "qc");
+        for (const btn of document.querySelectorAll("[data-png-tab]")) {
+          const on = btn.dataset.pngTab === pngModalTab;
+          btn.classList.toggle("dp-on", on);
+          btn.setAttribute("aria-selected", String(on));
+        }
+        const saveBtn = document.getElementById("btnPngExportSave");
+        if (saveBtn) saveBtn.textContent = pngModalTab === "qc" ? "Save QC Montage PNG…" : "Save PNG…";
+        const titleEl = document.getElementById("pngExportTitle");
+        if (titleEl) titleEl.textContent = pngModalTab === "qc" ? "QC Montage (PNG)" : "Save picture (PNG)";
+        if (pngModalTab === "qc") {
+          if (typeof qcRefreshFromActiveLayers === "function") qcRefreshFromActiveLayers(false);
+          if (typeof renderQcMontageControls === "function") renderQcMontageControls();
+          if (typeof renderQcMontagePreview === "function") renderQcMontagePreview();
+        } else {
+          renderPngExportPreview();
+        }
+      }
+
+      // Synchronize `#pngExportModal` inputs with `pngExportCfg` and open the modal on `initialTab`.
+      function openPngExportModal(initialTab = "current") {
         if (typeof toggleViewStateMenu === "function") toggleViewStateMenu(false);
-        if (!anchorLayer || isDemo) return showToast("Save picture: open a scan first");
+        const wantQc = initialTab === "qc";
+        if (!anchorLayer || (isDemo && !wantQc)) return showToast("Save picture: open a scan first");
         const setChk = (id, val) => {
           const el = document.getElementById(id);
           if (el) el.checked = !!val;
@@ -773,14 +979,20 @@
         if (scaleSel) scaleSel.value = String(pngExportCfg.scale);
         const themeSel = document.getElementById("pngOptTheme");
         if (themeSel) themeSel.value = pngExportCfg.theme;
+        // Seed QC montage from current workspace overlay when opening QC directly or first time
+        if (wantQc && typeof qcSeedFromWorkspace === "function") qcSeedFromWorkspace();
         openModal("pngExportModal");
-        renderPngExportPreview();
+        switchPngExportTab(wantQc ? "qc" : "current");
       }
 
-      // Trigger the actual high-DPI PNG export from `#pngExportModal` via `safeSaveFile()`.
+      // Trigger the active tab's high-DPI PNG export from `#pngExportModal` via `safeSaveFile()`.
       async function runPngExportFromModal() {
         closeModal("pngExportModal");
-        await savePictureFile(pngExportCfg);
+        if (pngModalTab === "qc" && typeof saveQcMontageFile === "function") {
+          await saveQcMontageFile();
+        } else {
+          await savePictureFile(pngExportCfg);
+        }
       }
 
       // Attach listeners for `#pngExportModal` once on start-up.
